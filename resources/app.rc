@@ -41,7 +41,7 @@ BEGIN
             VALUE "FileDescription", "ThreadSim"
             VALUE "FileVersion", THREAD_SIM_VERSION_STRING
             VALUE "InternalName", "thread-sim"
-            VALUE "LegalCopyright", "Copyright (C) 2026 nohuto"
+            VALUE "LegalCopyright", "(C) 2026 nohuto"
             VALUE "OriginalFilename", "thread-sim.exe"
             VALUE "ProductName", "ThreadSim"
             VALUE "ProductVersion", THREAD_SIM_VERSION_STRING
