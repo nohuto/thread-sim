@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace thread_sim::frame::window_detail
 {
@@ -49,6 +50,6 @@ inline constexpr ToolButton kToolButtons[] = {
 };
 
 double ElapsedMs(int64_t start);
-std::optional<std::wstring> FileDialog(HWND owner, bool save, const wchar_t* title, const wchar_t* filter, const std::wstring& initial_name, const std::wstring& folder);
+std::optional<std::wstring> FileDialog(HWND owner, bool save, const wchar_t* title, const wchar_t* filter, std::wstring_view initial_name, std::wstring_view folder);
 
 }

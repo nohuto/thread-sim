@@ -27,28 +27,24 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace thread_sim::frame
 {
 
-inline constexpr wchar_t kMainWindowClass[] = L"thread-sim.MainWindow";
-inline constexpr UINT kSnapshotMessage = WM_APP + 1;
-
 #if defined(THREAD_SIM_DEV)
 double MsSinceProcessStart();
 
-// development timing log as JSON lines, --dev perf log
 class PerfLog
 {
   public:
-    ~PerfLog();
     bool Open(const std::wstring& path);
     void Event(const char* name, double milliseconds, const char* detail_key = nullptr, long long detail = 0);
     void Raw(const std::string& line);
 
   private:
-    FILE* file_ = nullptr;
+    std::unique_ptr<FILE, int (*)(FILE*)> file_{nullptr, fclose};
 };
 #endif
 
@@ -70,10 +66,6 @@ class MainWindow final : public engine::NotificationSink
 
     static void RegisterClasses(HINSTANCE instance);
     bool Create(int show_command);
-    HWND hwnd() const noexcept
-    {
-        return hwnd_;
-    }
     bool PreTranslate(MSG* message);
 
     bool NotifySnapshotReady() noexcept override;
@@ -94,7 +86,6 @@ class MainWindow final : public engine::NotificationSink
     void OnCommand(int id);
     bool CommandEnabled(int id) const;
     bool CommandEnabled(int id, const std::vector<uint32_t>& selected) const;
-    bool CommandChecked(int id) const;
     bool CommandChecked(int id, const std::vector<uint32_t>& selected) const;
     std::wstring CommandText(int id) const;
     int RepresentativeThread(const std::vector<uint32_t>& selected) const;
@@ -131,7 +122,6 @@ class MainWindow final : public engine::NotificationSink
     void EditThreadActivity(engine::Field focus = engine::Field::kNone);
     void EditThreadAffinity(int command);
     void RenameThread(int thread, std::wstring name);
-    bool ThreadSettingEditable() const;
     bool ThreadSettingEditable(const std::vector<uint32_t>& selected) const;
     bool ThreadPolicyEditable(const std::vector<uint32_t>& selected) const;
     bool RunLive() const;
@@ -141,12 +131,12 @@ class MainWindow final : public engine::NotificationSink
     void ShowDurationMenu(const RECT& button);
     void ShowAbout();
     void RefreshEnvironment();
-    void ShowAllThreads(bool show); // View > Show all threads
+    void ShowAllThreads(bool show);
     void SampleOtherThreads();
     void FollowSampleInterval();
     void SetProcessPriorityClass(DWORD priority_class);
     void EditProcessPlacement(int command);
-    void SaveSettings();
+    void SaveSettings(bool report_failure = true);
     std::wstring ThemePresetsPath() const;
     void LoadThemePresets();
     void ShowThemePresetsProblem();
@@ -156,7 +146,7 @@ class MainWindow final : public engine::NotificationSink
     void RestorePlacement(int show_command);
     bool RunBusy() const;
     std::wstring DocumentName() const;
-    void SetStatusMessage(std::wstring text);
+    void SetStatusMessage(std::wstring_view text);
 
     AppOptions options_;
     ApplicationEnvironment environment_;
@@ -191,19 +181,17 @@ class MainWindow final : public engine::NotificationSink
 
     std::unique_ptr<engine::RunController> controller_;
     engine::ProcessThreadSampler other_sampler_;
-    engine::RunConfig run_config_; // config used by the current or last run
+    engine::RunConfig run_config_;
     std::shared_ptr<const engine::RunSnapshot> snapshot_;
     uint64_t ui_generation_ = 0;
     uint64_t last_sequence_ = 0;
     int64_t last_apply_qpc_ = 0;
     bool apply_timer_armed_ = false;
-    std::atomic<bool> window_alive_{false};
     std::atomic<HWND> post_target_{nullptr};
     bool results_stale_ = false;
     bool close_pending_ = false;
     bool selection_update_pending_ = false;
     bool children_ready_ = false;
-    // minimized, other threads are not visible
     bool other_sampling_paused_ = false;
     uint32_t other_threads_interval_ms_ = 0;
 #if defined(THREAD_SIM_DEV)

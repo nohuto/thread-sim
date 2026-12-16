@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace thread_sim::frame
 {
@@ -18,10 +19,10 @@ const wchar_t* ShortcutText(int command);
 HMENU BuildActivityMenu();
 HMENU BuildPriorityMenu();
 
-// Run > Duration seconds and View > Update speed milliseconds
+// duration presets in seconds, update speed presets in milliseconds
 inline constexpr uint32_t kDurationPresets[] = {10, 30, 60, 300, 900, 3600};
 inline constexpr uint32_t kUpdateSpeedPresets[] = {100, 250, 500, 1000, 2000, 5000};
-std::wstring CustomValueMenuText(const std::wstring& value);
+std::wstring CustomValueMenuText(std::wstring_view value);
 
 class MainMenu
 {
@@ -35,7 +36,7 @@ class MainMenu
     {
         return shortcuts_;
     }
-    // Run > Duration popup, also used by the Start arrow
+    // run duration popup, also opened by the start button arrow
     HMENU duration_menu() const noexcept
     {
         return duration_;

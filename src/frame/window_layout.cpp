@@ -29,7 +29,6 @@ void MainWindow::CreateChildren()
     fonts_.Create(dpi_);
     menu_.Build(hwnd_);
     CreateToolbar();
-    // shared grid setting for table and dialog lists
     win32ui::SetAllListGridLines(settings_.show_grid_lines);
     win32ui::SetListGridIcons(IDI_LIST_GRID_DARK, IDI_LIST_GRID_LIGHT);
     win32ui::SetListGridChanged([](void* context, bool shown) {
@@ -59,7 +58,6 @@ void MainWindow::CreateChildren()
         table_.SetColumnWidths(settings_.column_widths_dip, dpi_);
     }
     ApplyTheme();
-    window_alive_ = true;
     post_target_.store(hwnd_, std::memory_order_release);
 
     Revalidate();
@@ -163,8 +161,16 @@ void MainWindow::OnDpiChanged(UINT dpi, const RECT* suggested)
     dpi_ = dpi;
     // refreshes the table too, its columns follow the DPI
     ReplaceFonts(dpi_);
+    RECT before = {};
+    GetClientRect(hwnd_, &before);
     win32ui::ApplySuggestedRect(hwnd_, suggested);
-    Layout();
+    RECT after = {};
+    GetClientRect(hwnd_, &after);
+    // a size change already ran Layout through WM_SIZE
+    if (EqualRect(&before, &after))
+    {
+        Layout();
+    }
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 

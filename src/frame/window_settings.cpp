@@ -44,7 +44,6 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
     if (!text)
     {
         const platform::Error& failure = text.error();
-        // missing file means defaults
         if (failure.domain == platform::ErrorDomain::kWin32 && (failure.code == ERROR_FILE_NOT_FOUND || failure.code == ERROR_PATH_NOT_FOUND))
         {
             return UiSettings{};
@@ -94,8 +93,12 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         }
         if (key == L"window")
         {
-            settings.has_window = true;
-            return reader.Object([&](const std::wstring& field) {
+            std::set<std::wstring> fields;
+            const bool read = reader.Object([&](const std::wstring& field) {
+                if (!fields.insert(field).second)
+                {
+                    return reader.Fail(L"Duplicate key.");
+                }
                 int value = 0;
                 if (field == L"left" || field == L"top" || field == L"right" || field == L"bottom")
                 {
@@ -123,6 +126,8 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
                 }
                 return reader.Skip();
             });
+            settings.has_window = fields.contains(L"left") && fields.contains(L"top") && fields.contains(L"right") && fields.contains(L"bottom");
+            return read;
         }
         if (key == L"last_directory")
         {

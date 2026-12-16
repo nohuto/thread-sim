@@ -32,6 +32,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <ranges>
 
 namespace thread_sim::frame
 {
@@ -42,6 +43,8 @@ using namespace window_detail;
 namespace
 {
 
+constexpr wchar_t kMainWindowClass[] = L"thread-sim.MainWindow";
+constexpr UINT kSnapshotMessage = WM_APP + 1;
 constexpr wchar_t kCopyFailed[] = L"Could not copy to the clipboard";
 
 }
@@ -61,17 +64,9 @@ double MsSinceProcessStart()
     return static_cast<double>(platform::FileTimeTicks(now) - platform::FileTimeTicks(creation)) / 10000.0;
 }
 
-PerfLog::~PerfLog()
-{
-    if (file_)
-    {
-        fclose(file_);
-    }
-}
-
 bool PerfLog::Open(const std::wstring& path)
 {
-    file_ = _wfsopen(path.c_str(), L"ab", _SH_DENYWR);
+    file_.reset(_wfsopen(path.c_str(), L"ab", _SH_DENYWR));
     return file_ != nullptr;
 }
 
@@ -90,23 +85,23 @@ void PerfLog::Event(const char* name, double milliseconds, const char* detail_ke
     {
         _snprintf_s(line, _TRUNCATE, "{\"event\":\"%s\",\"ms\":%.4f}\n", name, milliseconds);
     }
-    fputs(line, file_);
-    fflush(file_);
+    fputs(line, file_.get());
+    fflush(file_.get());
 }
 
 void PerfLog::Raw(const std::string& line)
 {
     if (file_)
     {
-        fputs(line.c_str(), file_);
-        fputs("\n", file_);
-        fflush(file_);
+        fputs(line.c_str(), file_.get());
+        fputs("\n", file_.get());
+        fflush(file_.get());
     }
 }
 #endif
 
 MainWindow::MainWindow(const AppOptions& options, ApplicationEnvironment environment)
-    : options_(options), environment_(std::move(environment))
+    : options_(options), environment_(std::move(environment)), config_(engine::MakeDefaultRun()), saved_config_(config_)
 {
     engine::BackendFactory factory = [this] {
         engine::WorkloadOptions workload;
@@ -116,8 +111,6 @@ MainWindow::MainWindow(const AppOptions& options, ApplicationEnvironment environ
         return engine::MakeWorkloadBackend(workload);
     };
     controller_ = std::make_unique<engine::RunController>(std::move(factory), this);
-    config_ = engine::MakeDefaultRun();
-    saved_config_ = config_;
     if (!environment_.settings_path.empty())
     {
         if (auto loaded = LoadUiSettings(environment_.settings_path))
@@ -139,7 +132,7 @@ MainWindow::MainWindow(const AppOptions& options, ApplicationEnvironment environ
 
 MainWindow::~MainWindow()
 {
-    window_alive_ = false;
+    post_target_.store(nullptr, std::memory_order_release);
     // controller joins coordinator, keep it alive while a run is busy
     controller_.reset();
 }
@@ -220,7 +213,6 @@ LRESULT CALLBACK MainWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam, 
     }
     if (message == WM_NCDESTROY)
     {
-        self->window_alive_ = false;
         self->post_target_.store(nullptr, std::memory_order_release);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         self->hwnd_ = nullptr;
@@ -233,7 +225,7 @@ bool MainWindow::NotifySnapshotReady() noexcept
 {
     // engine thread must use the atomic copy, not hwnd_
     const HWND target = post_target_.load(std::memory_order_acquire);
-    return window_alive_.load() && target && PostMessageW(target, kSnapshotMessage, 0, 0) != FALSE;
+    return target && PostMessageW(target, kSnapshotMessage, 0, 0) != FALSE;
 }
 
 LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
@@ -293,7 +285,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         break;
     case WM_INITMENUPOPUP:
         {
-            // Windows tracks window menu state itself
+            // the system keeps the window menu state
             if (HIWORD(lparam))
             {
                 break;
@@ -372,7 +364,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             }
             if (header->hwndFrom == table_.hwnd() && header->code == NM_DBLCLK)
             {
-                // PreTranslate takes check box clicks before the list, other threads are read only
+                // check box clicks never reach the list, PreTranslate takes them, other threads are read only
                 if (reinterpret_cast<NMITEMACTIVATE*>(lparam)->iItem >= 0 && table_.FocusedThread() >= 0)
                 {
                     OnCommand(cmd::kThreadDetails);
@@ -381,8 +373,8 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             }
             if (header->hwndFrom == table_.hwnd() && header->code == LVN_BEGINLABELEDITW)
             {
-                const int thread = table_.FocusedThread();
-                const bool allowed = thread >= 0 && ThreadSettingEditable();
+                const int thread = table_.ThreadAt(reinterpret_cast<NMLVDISPINFOW*>(lparam)->item.iItem);
+                const bool allowed = thread >= 0 && !RunBusy();
                 if (allowed)
                 {
                     if (HWND edit = ListView_GetEditControl(table_.hwnd()))
@@ -400,7 +392,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
                 const auto* edit = reinterpret_cast<NMLVDISPINFOW*>(lparam);
                 if (edit->item.pszText)
                 {
-                    RenameThread(table_.FocusedThread(), edit->item.pszText);
+                    RenameThread(table_.ThreadAt(edit->item.iItem), edit->item.pszText);
                 }
                 return FALSE;
             }
@@ -431,6 +423,12 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case kSnapshotMessage:
         OnSnapshotReady();
         return 0;
+    case WM_ENDSESSION:
+        if (wparam)
+        {
+            SaveSettings(false);
+        }
+        return 0;
     case kSelectionMessage:
         // skip if OnSelectionChanged ran explicitly after posting
         if (selection_update_pending_)
@@ -452,7 +450,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             {
                 if (close_pending_ && win32ui::ModalDepth() > 0)
                 {
-                    // keep timer until modal depth reaches zero, then destroy the window
                     win32ui::CancelOpenDialogs();
                     return 0;
                 }
@@ -542,7 +539,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         KillTimer(hwnd_, kApplyTimer);
         KillTimer(hwnd_, kCloseRetryTimer);
         KillTimer(hwnd_, kOtherThreadsTimer);
-        window_alive_ = false;
         win32ui::SetListGridChanged(nullptr, nullptr);
         post_target_.store(nullptr, std::memory_order_release);
 #if defined(THREAD_SIM_DEV)
@@ -569,7 +565,7 @@ bool MainWindow::CommandEnabled(int id) const
 bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) const
 {
     const bool busy = RunBusy();
-    const bool active = snapshot_ && snapshot_->generation == ui_generation_ && !snapshot_->final && (snapshot_->state == engine::RunState::kActive || snapshot_->state == engine::RunState::kStarting);
+    const bool active = RunLive();
     auto any_state = [&](std::initializer_list<engine::ThreadRunState> states) {
         if (!snapshot_)
         {
@@ -629,7 +625,6 @@ bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) c
     case cmd::kRunDurationCustom:
     case cmd::kViewUpdateSpeedCustom:
         return !busy;
-    // process changes during a run go into the live change log of the run
     case cmd::kProcessAffinity:
     case cmd::kProcessCpuSets:
         return !busy || RunLive();
@@ -670,11 +665,6 @@ int MainWindow::RepresentativeThread(const std::vector<uint32_t>& selected) cons
         return focused;
     }
     return selected.empty() || selected.front() >= config_.threads.size() ? -1 : static_cast<int>(selected.front());
-}
-
-bool MainWindow::CommandChecked(int id) const
-{
-    return CommandChecked(id, table_.SelectedThreads());
 }
 
 bool MainWindow::CommandChecked(int id, const std::vector<uint32_t>& selected) const
@@ -770,7 +760,7 @@ void MainWindow::UpdateCommandStates()
     }
 }
 
-void MainWindow::SetStatusMessage(std::wstring text)
+void MainWindow::SetStatusMessage(std::wstring_view text)
 {
     win32ui::ShowStatusMessage(status_, text);
     UpdateStatus();
@@ -1131,7 +1121,7 @@ void MainWindow::OnCommand(int id)
         MoveThread(1);
         break;
     case cmd::kThreadRename:
-        table_.BeginRename(table_.FocusedThread());
+        table_.BeginRename(static_cast<int>(table_.SelectedThreads().front()));
         break;
     case cmd::kThreadActive:
         ToggleThreadActive(table_.SelectedThreads());
@@ -1330,8 +1320,7 @@ void MainWindow::OnSnapshotReady()
     }
     else if (!apply_timer_armed_)
     {
-        apply_timer_armed_ = true;
-        SetTimer(hwnd_, kApplyTimer, static_cast<UINT>(kMinSnapshotApplyMs - since) + 1, nullptr);
+        apply_timer_armed_ = SetTimer(hwnd_, kApplyTimer, static_cast<UINT>(kMinSnapshotApplyMs - since) + 1, nullptr) != 0;
     }
 }
 
@@ -1391,7 +1380,6 @@ void MainWindow::OnRunFinished()
     }
     else if (close_pending_)
     {
-        SaveSettings();
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);
         return;
     }
@@ -1434,15 +1422,15 @@ void MainWindow::AddThread(bool duplicate)
 
 void MainWindow::RemoveThreads()
 {
-    std::vector<uint32_t> selected = table_.SelectedThreads();
+    const std::vector<uint32_t> selected = table_.SelectedThreads();
     if (selected.empty())
     {
         return;
     }
-    for (auto it = selected.rbegin(); it != selected.rend(); ++it)
+    for (uint32_t thread : selected | std::views::reverse)
     {
-        config_.threads.erase(config_.threads.begin() + *it);
-        thread_keys_.erase(thread_keys_.begin() + *it);
+        config_.threads.erase(config_.threads.begin() + thread);
+        thread_keys_.erase(thread_keys_.begin() + thread);
     }
     OnConfigChanged(true);
     const int next = std::min<int>(static_cast<int>(selected.front()), static_cast<int>(config_.threads.size()) - 1);
@@ -1475,7 +1463,6 @@ void MainWindow::MoveThread(int delta)
 
 void MainWindow::ShowContextMenu(POINT screen)
 {
-    // WM_INITMENUPOPUP sets the item states when each popup opens
     HMENU menu = CreatePopupMenu();
     auto add = [&](int id, const wchar_t* text) {
         win32ui::AppendMenuItem(menu, MF_STRING, static_cast<UINT_PTR>(id), text, ShortcutText(id));
@@ -1523,17 +1510,12 @@ std::wstring MainWindow::ToolTipText(int command) const
 
 void MainWindow::ShowDurationMenu(const RECT& button)
 {
-    // menu bar owns the popup, WM_INITMENUPOPUP updates it like Run > Duration
+    // menu bar owns the popup, WM_INITMENUPOPUP updates it like the run duration menu
     const int command = win32ui::TrackDropdownMenu(menu_.duration_menu(), button, hwnd_);
     if (command && hwnd_)
     {
         OnCommand(command);
     }
-}
-
-bool MainWindow::ThreadSettingEditable() const
-{
-    return ThreadSettingEditable(table_.SelectedThreads());
 }
 
 bool MainWindow::ThreadSettingEditable(const std::vector<uint32_t>& selected) const
@@ -1676,7 +1658,7 @@ void MainWindow::EditThreadActivity(engine::Field focus)
 
 void MainWindow::RenameThread(int thread, std::wstring name)
 {
-    if (thread < 0 || static_cast<size_t>(thread) >= config_.threads.size() || !ThreadSettingEditable())
+    if (thread < 0 || static_cast<size_t>(thread) >= config_.threads.size() || RunBusy())
     {
         return;
     }
@@ -1705,15 +1687,15 @@ void MainWindow::EditThreadAffinity(int command)
     options.title = (command == cmd::kThreadAffinity ? L"Affinity of " : command == cmd::kThreadCpuSets ? L"CPU Sets of "
                                                                                                         : L"Ideal processor of ") +
                     scope;
-    // Windows cannot clear an ideal processor, a running thread keeps one
+    // a running thread always keeps an ideal processor, it cannot be cleared
     options.allow_none = command == cmd::kThreadIdeal && !RunLive();
+    options.errors_block_ok = RunLive();
     PickerSelection initial;
     initial.group = current.group_affinity.group;
     initial.mask = current.mode == engine::AffinityMode::kGroupAffinity ? current.group_affinity.mask : 0;
     initial.selected_cpu_set_ids = current.mode == engine::AffinityMode::kCpuSets ? current.selected_cpu_set_ids : std::vector<uint32_t>{};
     initial.processor = current.ideal_processor;
     initial.has_processor = current.ideal_processor_enabled;
-    // apply selection to a config copy for dialog validation and OK
     auto apply = [command, selected](engine::RunConfig& config, const PickerSelection& picked) {
         for (uint32_t thread : selected)
         {
@@ -1803,7 +1785,6 @@ void MainWindow::FocusFirstIssue()
         }
         if (issue.scope == engine::IssueScope::kRun)
         {
-            // dialogs show their own message
             if (issue.field == engine::Field::kRunDuration || issue.field == engine::Field::kSampleInterval)
             {
                 OnCommand(issue.field == engine::Field::kRunDuration ? cmd::kRunDurationCustom : cmd::kViewUpdateSpeedCustom);
@@ -1853,7 +1834,7 @@ void MainWindow::ShowAbout()
     win32ui::AboutSpec spec;
     spec.title = L"About ThreadSim";
     spec.rows = {
-        L"© nohuto 2026",
+        L"\u00a9 nohuto 2026",
         L"Repository: <a href=\"https://github.com/nohuto/thread-sim\">https://github.com/nohuto/thread-sim</a>",
         L"Discord: <a href=\"https://discord.noverse.dev\">https://discord.noverse.dev</a>",
         L"Website: <a href=\"https://www.noverse.dev/\">https://www.noverse.dev/</a>",
@@ -1899,6 +1880,22 @@ void MainWindow::EditProcessPlacement(int command)
     initial.group = current->group;
     initial.mask = current->affinity;
     initial.selected_cpu_set_ids = current->default_cpu_set_ids;
+    if (command == cmd::kProcessCpuSets)
+    {
+        options.validate = [this, &current](const PickerSelection& picked) {
+            platform::ProcessSettings process = current.value();
+            process.default_cpu_set_ids = picked.selected_cpu_set_ids;
+            std::vector<PickerMessage> messages;
+            for (const auto& issue : engine::Validate({}, environment_.topology, process).issues)
+            {
+                if (issue.field == engine::Field::kProcessDefaultCpuSets)
+                {
+                    messages.push_back({false, issue.message});
+                }
+            }
+            return messages;
+        };
+    }
     const auto picked = ShowProcessorPicker(hwnd_, options, environment_.topology, initial);
     if (!picked || !hwnd_)
     {
@@ -1910,6 +1907,10 @@ void MainWindow::EditProcessPlacement(int command)
         return;
     }
     const bool affinity = command == cmd::kProcessAffinity;
+    if (affinity ? picked->mask == current->affinity : picked->selected_cpu_set_ids == current->default_cpu_set_ids)
+    {
+        return;
+    }
     const auto mask = picked->mask ? picked->mask : current->system_affinity;
     const auto apply = [&] { return affinity ? platform::SetProcessAffinity(mask) : platform::SetProcessDefaultCpuSetIds(picked->selected_cpu_set_ids); };
     const auto value = [&] { return affinity ? platform::DescribeGroupAffinity(current->group, mask) : DescribeCpuSetIds(picked->selected_cpu_set_ids); };
@@ -1919,13 +1920,16 @@ void MainWindow::EditProcessPlacement(int command)
         ShowError(hwnd_, title, L"The setting could not be applied.", status.error());
         return;
     }
-    // CPU Set flags identify process defaults, validate thread affinities against process affinity
+    if (affinity && !picked->mask)
+    {
+        SetStatusMessage(L"The process affinity is set to all processors of group " + std::to_wstring(current->group));
+    }
+    // cpu set flags mark the process defaults, thread affinities validate against the new process affinity
     RefreshEnvironment();
 }
 
 void MainWindow::RefreshEnvironment()
 {
-    // CPU Set flags, process defaults and affinity may change while the app runs
     if (auto fresh = platform::QueryTopology())
     {
         environment_.topology = std::move(fresh).value();
@@ -1996,7 +2000,7 @@ void MainWindow::FollowSampleInterval()
     }
 }
 
-void MainWindow::SaveSettings()
+void MainWindow::SaveSettings(bool report_failure)
 {
     if (environment_.settings_path.empty() || !hwnd_)
     {
@@ -2009,13 +2013,15 @@ void MainWindow::SaveSettings()
         settings_.window_dpi = win32ui::DpiOverride() ? GetDpiForWindow(hwnd_) : dpi_;
         settings_.maximized = maximized;
     }
-    if (win32ui::DpiOverride())
+    if (!win32ui::DpiOverride())
     {
-        (void)SaveUiSettings(environment_.settings_path, settings_);
-        return;
+        settings_.column_widths_dip = table_.ColumnWidthsDip(dpi_);
     }
-    settings_.column_widths_dip = table_.ColumnWidthsDip(dpi_);
-    (void)SaveUiSettings(environment_.settings_path, settings_);
+    const platform::Status status = SaveUiSettings(environment_.settings_path, settings_);
+    if (!status && report_failure)
+    {
+        ShowError(hwnd_, L"Save settings", L"The settings could not be saved.", status.error());
+    }
 }
 
 }

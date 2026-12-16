@@ -61,6 +61,7 @@ class ThreadTable
     std::vector<uint32_t> SelectedThreads() const;
     size_t SelectedCount() const;
     int FocusedThread() const;
+    int ThreadAt(int row) const;
     void SelectThread(int thread, bool exclusive);
     void BeginRename(int thread);
     std::wstring ThreadIdsText() const;
@@ -73,7 +74,6 @@ class ThreadTable
 
   private:
     int RowOf(int thread) const;
-    int ThreadAt(int row) const;
     const engine::OtherThreadSnapshot* OtherAt(int row) const;
     std::wstring RowText(int row, TableColumn column) const;
     void KeepOtherSelection();

@@ -32,6 +32,17 @@ void AppendRadio(HMENU menu, int command, const std::wstring& text)
     win32ui::AppendRadioItem(menu, static_cast<UINT_PTR>(command), text.c_str());
 }
 
+std::wstring ActivityMenuText(int command)
+{
+    if (command == cmd::kThreadActivityCustom)
+    {
+        return L"&Custom...";
+    }
+    static const wchar_t* const kTexts[] = {L"&Low", L"&Medium", L"&Busy", L"Ma&ximum"};
+    const int index = command - cmd::kThreadActivityFirst;
+    return std::wstring(kTexts[index]) + L" (" + std::to_wstring(engine::ActivityLevelWork(static_cast<engine::ActivityLevel>(index))) + L" %)";
+}
+
 constexpr win32ui::Shortcut kShortcuts[] = {
     {cmd::kFileNew, FCONTROL, 'N', L"Ctrl+N"},
     {cmd::kFileOpen, FCONTROL, 'O', L"Ctrl+O"},
@@ -65,20 +76,9 @@ const wchar_t* ShortcutText(int command)
     return win32ui::ShortcutText(kShortcuts, command);
 }
 
-std::wstring ActivityMenuText(int command)
+std::wstring CustomValueMenuText(std::wstring_view value)
 {
-    if (command == cmd::kThreadActivityCustom)
-    {
-        return L"&Custom...";
-    }
-    static const wchar_t* const kTexts[] = {L"&Low", L"&Medium", L"&Busy", L"Ma&ximum"};
-    const int index = command - cmd::kThreadActivityFirst;
-    return std::wstring(kTexts[index]) + L" (" + std::to_wstring(engine::ActivityLevelWork(static_cast<engine::ActivityLevel>(index))) + L" %)";
-}
-
-std::wstring CustomValueMenuText(const std::wstring& value)
-{
-    return value.empty() ? L"&Custom..." : L"&Custom (" + value + L")...";
+    return value.empty() ? L"&Custom..." : L"&Custom (" + std::wstring(value) + L")...";
 }
 
 HMENU BuildActivityMenu()

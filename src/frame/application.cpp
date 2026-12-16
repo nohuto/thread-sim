@@ -35,7 +35,7 @@ int Fail(const std::wstring& text)
 
 int RunApplication(HINSTANCE instance, const AppOptions& options, int show_command)
 {
-    // thread name shown by View > Show all threads
+    // name shown when all threads are listed
     win32ui::NameThread(GetCurrentThread(), L"GUIThread");
     const win32ui::GuiRuntime runtime;
     if (!runtime.com_ok())

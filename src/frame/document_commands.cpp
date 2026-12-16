@@ -19,7 +19,7 @@ namespace thread_sim::frame
 using namespace ui;
 using namespace window_detail;
 
-std::optional<std::wstring> window_detail::FileDialog(HWND owner, bool save, const wchar_t* title, const wchar_t* filter, const std::wstring& initial_name, const std::wstring& folder)
+std::optional<std::wstring> window_detail::FileDialog(HWND owner, bool save, const wchar_t* title, const wchar_t* filter, std::wstring_view initial_name, std::wstring_view folder)
 {
     std::wstring path;
     const win32ui::FileDialogSpec spec = {.filter = filter, .title = title, .initial_name = initial_name, .folder = folder};
@@ -96,14 +96,8 @@ void MainWindow::NewDocument()
     saved_config_ = config_;
     document_path_.clear();
     ResetThreadKeys();
-    Revalidate();
-    table_.SetData(&config_, nullptr);
-    results_stale_ = snapshot_ != nullptr;
-    table_.RefreshAll();
+    OnConfigChanged(true);
     table_.SelectThread(0, true);
-    UpdateDetails();
-    UpdateTitle();
-    FollowSampleInterval();
 }
 
 void MainWindow::OpenDocument(const std::wstring& path)
@@ -119,14 +113,8 @@ void MainWindow::OpenDocument(const std::wstring& path)
     document_path_ = path;
     settings_.last_directory = win32ui::ParentDirectory(path);
     ResetThreadKeys();
-    Revalidate();
-    results_stale_ = snapshot_ != nullptr;
-    table_.SetData(&config_, nullptr);
-    table_.RefreshAll();
+    OnConfigChanged(true);
     table_.SelectThread(0, true);
-    UpdateDetails();
-    UpdateTitle();
-    FollowSampleInterval();
     std::wstring notes;
     for (const auto& warning : loaded->warnings)
     {

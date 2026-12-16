@@ -197,7 +197,7 @@ class PickerDialog final : public win32ui::DialogWindow
             if (code == BN_CLICKED || code == 0)
             {
                 Collect();
-                if (mode_ == PickerMode::kSingleProcessor && !selection_.has_processor && !options_.allow_none)
+                if (!IsWindowEnabled(ok_))
                 {
                     return true;
                 }
@@ -234,7 +234,7 @@ class PickerDialog final : public win32ui::DialogWindow
         else if (header->code == NM_DBLCLK && mode_ == PickerMode::kSingleProcessor)
         {
             Collect();
-            if (selection_.has_processor)
+            if (selection_.has_processor && IsWindowEnabled(ok_))
             {
                 End(IDOK);
             }
@@ -386,10 +386,6 @@ class PickerDialog final : public win32ui::DialogWindow
             {
                 selection_.processor = topology_.processors[SourceOf(row)].id;
             }
-            if (ok_)
-            {
-                EnableWindow(ok_, row >= 0 || options_.allow_none);
-            }
         }
         std::wstring errors;
         std::wstring warnings;
@@ -401,6 +397,8 @@ class PickerDialog final : public win32ui::DialogWindow
                 target += (target.empty() ? L"" : L"\n") + message.text;
             }
         }
+        const bool complete = mode_ != PickerMode::kSingleProcessor || selection_.has_processor || options_.allow_none;
+        EnableWindow(ok_, complete && (errors.empty() || !options_.errors_block_ok));
         const bool errors_changed = SetTextIfChanged(errors_, errors.c_str());
         const bool warnings_changed = SetTextIfChanged(warnings_, warnings.c_str());
         if (errors_changed || warnings_changed)
