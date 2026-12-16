@@ -48,13 +48,20 @@ platform::Result<std::vector<OtherThreadSnapshot>> ProcessThreadSampler::Sample(
     {
         return system.error();
     }
-    return SampleThreads(exclude, system.value(), now, system_query_);
+    return SampleThreads(exclude, system.value(), now, system_query_, true);
 }
 
-std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query)
+std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance)
 {
     std::lock_guard lock(mutex_);
-    return SampleThreads(exclude, threads, sample_qpc, query);
+    return SampleThreads(exclude, threads, sample_qpc, query, advance);
+}
+
+void ProcessThreadSampler::Reset()
+{
+    std::lock_guard lock(mutex_);
+    cache_.clear();
+    system_query_ = {};
 }
 
 size_t ProcessThreadSampler::cached_handle_count() const
@@ -69,7 +76,7 @@ int64_t ProcessThreadSampler::last_query_ticks() const
     return system_query_.last_call_ticks();
 }
 
-std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query)
+std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance)
 {
     const auto excluded = [&](uint32_t id) { return std::find(exclude.begin(), exclude.end(), id) != exclude.end(); };
     std::erase_if(cache_, [&](const auto& cached) {
@@ -151,7 +158,7 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
         else
         {
             ReadName(*found, snapshot, sample_qpc);
-            ReadThread(*found, snapshot, query);
+            ReadThread(*found, snapshot, query, advance);
         }
         result.push_back(std::move(snapshot));
     }
@@ -196,7 +203,7 @@ void ProcessThreadSampler::ReadName(CachedThread& cached, OtherThreadSnapshot& s
     snapshot.name = cached.name;
 }
 
-void ProcessThreadSampler::ReadThread(CachedThread& cached, OtherThreadSnapshot& snapshot, const platform::SystemThreadQuery& query)
+void ProcessThreadSampler::ReadThread(CachedThread& cached, OtherThreadSnapshot& snapshot, const platform::SystemThreadQuery& query, bool advance)
 {
     const HANDLE handle = cached.handle.get();
     AppliedSettings applied;
@@ -223,10 +230,6 @@ void ProcessThreadSampler::ReadThread(CachedThread& cached, OtherThreadSnapshot&
     if (QueryThreadCycleTime(handle, &cycles))
     {
         snapshot.cycles_total = cycles;
-        if (cached.cycles && cached.system_cycles && query.system_cycles())
-        {
-            snapshot.cpu_percent_one_logical_processor = CpuPercent(*cached.cycles, cycles, *query.system_cycles() - *cached.system_cycles, query.processor_count());
-        }
     }
     else
     {
@@ -242,8 +245,17 @@ void ProcessThreadSampler::ReadThread(CachedThread& cached, OtherThreadSnapshot&
     {
         read_error(L"GetThreadTimes");
     }
-    cached.cycles = snapshot.cycles_total;
-    cached.system_cycles = query.system_cycles();
+    if (advance)
+    {
+        cached.cpu_percent.reset();
+        if (snapshot.cycles_total && cached.cycles && cached.system_cycles && query.system_cycles())
+        {
+            cached.cpu_percent = CpuPercent(*cached.cycles, *snapshot.cycles_total, *query.system_cycles() - *cached.system_cycles, query.processor_count());
+        }
+        cached.cycles = snapshot.cycles_total;
+        cached.system_cycles = query.system_cycles();
+    }
+    snapshot.cpu_percent_one_logical_processor = cached.cpu_percent;
 }
 
 }

@@ -5,6 +5,8 @@
 
 #include "platform/error.h"
 
+#include <win32ui/handle_owner.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -36,6 +38,8 @@ struct ProcessCycles
     uint32_t process_id = 0;
     int64_t create_time = 0;
     uint64_t cycle_time = 0;
+    uint32_t thread_count = 0;
+    win32ui::UniqueHandle handle;
 };
 
 Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* process = nullptr, std::vector<ProcessCycles>* cycles = nullptr);
@@ -58,7 +62,7 @@ class SystemThreadQuery
     {
         return process_;
     }
-    // cycles of all processors since the first query, the denominator of cpu shares as in system informer
+    // only differences between queries are cpu time, the first query counts the lifetime cycles of every process
     std::optional<uint64_t> system_cycles() const noexcept
     {
         return system_cycles_;

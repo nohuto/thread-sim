@@ -1910,6 +1910,7 @@ void MainWindow::ShowAllThreads(bool show)
     {
         KillTimer(hwnd_, kOtherThreadsTimer);
         other_threads_interval_ms_ = 0;
+        other_sampler_.Reset();
         table_.SetOtherThreads(nullptr);
         table_.RefreshVisible();
         UpdateStatus();
@@ -1929,6 +1930,8 @@ void MainWindow::SampleOtherThreads()
     {
         KillTimer(hwnd_, kOtherThreadsTimer);
         other_threads_interval_ms_ = 0;
+        // held process handles would keep exited processes alive
+        other_sampler_.Reset();
         return;
     }
     // without a run, all process threads count as other threads

@@ -5,6 +5,7 @@
 
 #include "platform/clock.h"
 
+#include <win32ui/system/date_time.h>
 #include <win32ui/system_api.h>
 
 #include <algorithm>
@@ -85,6 +86,19 @@ Error QueryError(LONG status, std::wstring_view operation)
     return NtStatusError(status, operation);
 }
 
+// the handle was opened after the listing, so the pid may name a newer process
+uint64_t FinalCycles(const ProcessCycles& process)
+{
+    FILETIME created{}, exited{}, kernel{}, user{};
+    ULONG64 cycles = 0;
+    if (!process.handle || !GetProcessTimes(process.handle.get(), &created, &exited, &kernel, &user) || win32ui::FileTimeTicks(created) != static_cast<uint64_t>(process.create_time) ||
+        !QueryProcessCycleTime(process.handle.get(), &cycles) || cycles < process.cycle_time)
+    {
+        return 0;
+    }
+    return cycles - process.cycle_time;
+}
+
 }
 
 Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* summary, std::vector<ProcessCycles>* cycles)
@@ -111,7 +125,7 @@ Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> 
         }
         if (cycles)
         {
-            cycles->push_back({static_cast<uint32_t>(reinterpret_cast<uintptr_t>(process.process_id)), process.create_time.QuadPart, process.cycle_time});
+            cycles->push_back({static_cast<uint32_t>(reinterpret_cast<uintptr_t>(process.process_id)), process.create_time.QuadPart, process.cycle_time, process.number_of_threads});
         }
         if (reinterpret_cast<uintptr_t>(process.process_id) == process_id)
         {
@@ -198,22 +212,41 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
 
 void SystemThreadQuery::AddSystemCycles()
 {
-    // per process deltas, a new process adds all its cycles, an exited one misses its last interval
+    // a new process adds all its cycles, an exited one its final cycles through the handle kept since its listing, as system informer does
     std::sort(cycles_.begin(), cycles_.end(), [](const auto& left, const auto& right) { return left.process_id < right.process_id; });
     uint64_t total = system_cycles_.value_or(0);
-    for (const auto& process : cycles_)
+    auto previous = previous_cycles_.begin();
+    for (auto& process : cycles_)
     {
-        const auto previous = std::lower_bound(previous_cycles_.begin(), previous_cycles_.end(), process.process_id, [](const auto& entry, uint32_t id) { return entry.process_id < id; });
-        if (previous == previous_cycles_.end() || previous->process_id != process.process_id || previous->create_time != process.create_time)
+        for (; previous != previous_cycles_.end() && previous->process_id < process.process_id; ++previous)
         {
-            total += process.cycle_time;
+            total += FinalCycles(*previous);
         }
-        else if (process.cycle_time > previous->cycle_time)
+        if (previous != previous_cycles_.end() && previous->process_id == process.process_id)
         {
-            total += process.cycle_time - previous->cycle_time;
+            if (previous->create_time == process.create_time)
+            {
+                total += process.cycle_time > previous->cycle_time ? process.cycle_time - previous->cycle_time : 0;
+                process.handle = std::move(previous->handle);
+                ++previous;
+                continue;
+            }
+            total += FinalCycles(*previous);
+            ++previous;
+        }
+        total += process.cycle_time;
+        // snapshot processes have no threads and never exit while a handle is open
+        if (process.thread_count)
+        {
+            process.handle.reset(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process.process_id));
         }
     }
+    for (; previous != previous_cycles_.end(); ++previous)
+    {
+        total += FinalCycles(*previous);
+    }
     previous_cycles_.swap(cycles_);
+    cycles_.clear();
     // interrupt and dpc cycles belong to no process
     using QueryFunction = LONG(NTAPI*)(ULONG, PVOID, ULONG, PVOID, ULONG, PULONG);
     static const auto query = win32ui::ImportProc<QueryFunction>(L"ntdll.dll", "NtQuerySystemInformationEx");

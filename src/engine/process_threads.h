@@ -19,7 +19,8 @@ class ProcessThreadSampler
 {
   public:
     platform::Result<std::vector<OtherThreadSnapshot>> Sample(std::span<const uint32_t> exclude);
-    std::vector<OtherThreadSnapshot> SampleFromSystemThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query);
+    std::vector<OtherThreadSnapshot> SampleFromSystemThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance);
+    void Reset();
     size_t cached_handle_count() const;
     int64_t last_query_ticks() const;
 
@@ -35,11 +36,12 @@ class ProcessThreadSampler
         int64_t description_qpc = 0;
         std::optional<uint64_t> cycles;
         std::optional<uint64_t> system_cycles;
+        std::optional<double> cpu_percent;
     };
 
-    std::vector<OtherThreadSnapshot> SampleThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query);
+    std::vector<OtherThreadSnapshot> SampleThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance);
     void ReadName(CachedThread& cached, OtherThreadSnapshot& snapshot, int64_t now);
-    void ReadThread(CachedThread& cached, OtherThreadSnapshot& snapshot, const platform::SystemThreadQuery& query);
+    void ReadThread(CachedThread& cached, OtherThreadSnapshot& snapshot, const platform::SystemThreadQuery& query, bool advance);
 
     mutable std::mutex mutex_;
     platform::SystemThreadQuery system_query_;

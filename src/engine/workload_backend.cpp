@@ -1380,7 +1380,7 @@ class Execution
                     other_exclude_.push_back(thread.thread_id);
                 }
             }
-            base_.other_threads = system ? other_sampler_->SampleFromSystemThreads(other_exclude_, system.value(), queried, system_query_) : std::vector<OtherThreadSnapshot>{};
+            base_.other_threads = system ? other_sampler_->SampleFromSystemThreads(other_exclude_, system.value(), queried, system_query_, advance) : std::vector<OtherThreadSnapshot>{};
         }
         else
         {
