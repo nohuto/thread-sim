@@ -40,6 +40,10 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     // thread name shown by View > Show all threads
     win32ui::NameThread(GetCurrentThread(), L"GUIThread");
     const win32ui::GuiRuntime runtime;
+    if (!runtime.com_ok())
+    {
+        return Fail(L"COM initialization failed.");
+    }
 
     ApplicationEnvironment environment;
     environment.data_dir = options.data_dir.empty() ? platform::DefaultDataDirectory() : options.data_dir;

@@ -24,7 +24,7 @@ ParseResult ParseCommandLine()
 {
     ParseResult result;
     DWORD parse_error = ERROR_SUCCESS;
-    const std::vector<std::wstring> args = win32ui::CommandLineArgs(nullptr, &parse_error);
+    const std::vector<std::wstring> args = win32ui::CommandLineArgs(&parse_error);
     if (parse_error != ERROR_SUCCESS)
     {
         result.error = L"The command line couldnt be parsed";
