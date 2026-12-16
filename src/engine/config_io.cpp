@@ -122,7 +122,7 @@ class ConfigParser
 {
   public:
     ConfigParser(std::wstring_view text, std::wstring* error)
-        : reader_(text, win32ui::JsonErrorText(error))
+        : reader_(text, error)
     {
     }
 

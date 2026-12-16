@@ -57,7 +57,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         return settings;
     }
     std::wstring error;
-    win32ui::JsonReader reader(text.value(), win32ui::JsonErrorText(&error));
+    win32ui::JsonReader reader(text.value(), &error);
     bool format_ok = false;
     std::set<std::wstring> seen;
     const bool ok = reader.Object([&](const std::wstring& key) {

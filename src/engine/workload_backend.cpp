@@ -500,10 +500,10 @@ class Execution
         observed.thread_id = id;
         thread.id = id;
         const std::wstring name = L"WorkerThread " + std::to_wstring(thread.index + 1) + L": " + config.name;
-        const HRESULT named = win32ui::NameThread(thread.handle.get(), name.c_str());
-        if (FAILED(named))
+        const DWORD named = win32ui::NameThread(thread.handle.get(), name.c_str());
+        if (named != ERROR_SUCCESS)
         {
-            observed.warning = platform::HResultError(named, L"SetThreadDescription").WithContext(identity).Describe();
+            observed.warning = platform::Win32Error(named, L"SetThreadDescription").WithContext(identity).Describe();
         }
         auto policy = ApplyThreadPolicy(thread.handle.get(), config, thread.index, observed.applied, options_.force_setter_failure_thread == thread.index ? std::optional(options_.forced_setting) : std::nullopt);
         if (!policy)
@@ -606,10 +606,10 @@ class Execution
 
     void WakeWorkers()
     {
-        const HRESULT named = win32ui::NameThread(GetCurrentThread(), L"WakerThread");
-        if (FAILED(named))
+        const DWORD named = win32ui::NameThread(GetCurrentThread(), L"WakerThread");
+        if (named != ERROR_SUCCESS)
         {
-            FailWaker(platform::HResultError(named, L"SetThreadDescription (waker)"));
+            FailWaker(platform::Win32Error(named, L"SetThreadDescription (waker)"));
             return;
         }
         if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL))
