@@ -10,24 +10,10 @@ namespace thread_sim::ui
 
 static_assert(ids::kDialogMessage == win32ui::kMessageTextId && ids::kDialogDetails == win32ui::kMessageDetailsId && ids::kDialogCopy == win32ui::kMessageCopyId && ids::kAboutLineFirst == win32ui::kAboutFirstRowId);
 
-void RegisterDialogClass(HINSTANCE instance, int icon)
-{
-    win32ui::RegisterDialogClass(instance, kDialogClass, win32ui::ThemeDialogHooks(), icon);
-}
-
 INT_PTR ShowMessage(HWND owner, win32ui::MessageSpec spec)
 {
     spec.copy_text = L"&Copy details";
     return win32ui::ShowMessage(owner, spec);
-}
-
-void ShowAbout(HWND owner, std::wstring_view title, std::vector<std::wstring> lines)
-{
-    win32ui::AboutSpec spec;
-    spec.title = title;
-    spec.rows = std::move(lines);
-    spec.ok_text = L"OK";
-    win32ui::ShowAbout(owner, spec);
 }
 
 void ShowError(HWND owner, std::wstring_view title, std::wstring_view summary, const platform::Error& error)
@@ -35,7 +21,6 @@ void ShowError(HWND owner, std::wstring_view title, std::wstring_view summary, c
     win32ui::MessageSpec spec;
     spec.title = title;
     spec.message = summary;
-    // context, operation, reason and code, each once
     spec.details = error.Describe();
     spec.wrap_details = true;
     spec.buttons = {{IDOK, L"OK"}};

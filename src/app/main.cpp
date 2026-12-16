@@ -3,10 +3,10 @@
 
 #include "frame/application.h"
 
-#include "platform/text.h"
-
 #include <win32ui/system/app_runtime.h>
+#include <win32ui/system/error_text.h>
 #include <win32ui/system/process_launch.h>
+#include <win32ui/system/strings.h>
 
 #include <string>
 #include <vector>
@@ -27,7 +27,7 @@ ParseResult ParseCommandLine()
     const std::vector<std::wstring> args = win32ui::CommandLineArgs(&parse_error);
     if (parse_error != ERROR_SUCCESS)
     {
-        result.error = L"The command line couldnt be parsed";
+        result.error = L"The command line could not be parsed.\n" + win32ui::FormatWin32Error(parse_error);
         return result;
     }
 
@@ -62,7 +62,7 @@ ParseResult ParseCommandLine()
         {
             if (const auto* text = value())
             {
-                const auto parsed = thread_sim::platform::ParseUnsigned(*text);
+                const auto parsed = win32ui::ParseUnsigned(*text);
                 if (!parsed || *parsed < 1)
                 {
                     result.error = L"--dev-fail-setter needs a thread number from 1";
@@ -77,7 +77,7 @@ ParseResult ParseCommandLine()
         {
             if (const auto* text = value())
             {
-                const auto parsed = thread_sim::platform::ParseUnsigned(*text);
+                const auto parsed = win32ui::ParseUnsigned(*text);
                 if (!parsed || *parsed < 72 || *parsed > 480)
                 {
                     result.error = L"--dev-dpi must be 72-480";
@@ -92,7 +92,7 @@ ParseResult ParseCommandLine()
         {
             if (const auto* text = value())
             {
-                const auto parsed = thread_sim::platform::ParseUnsigned(*text);
+                const auto parsed = win32ui::ParseUnsigned(*text);
                 if (!parsed || *parsed < 6 || *parsed > 72)
                 {
                     result.error = L"--dev-font must be 6-72 points";
@@ -107,7 +107,7 @@ ParseResult ParseCommandLine()
         {
             if (const auto* text = value())
             {
-                const auto parsed = thread_sim::platform::ParseUnsigned(*text);
+                const auto parsed = win32ui::ParseUnsigned(*text);
                 if (!parsed || *parsed < 2 || *parsed > 4)
                 {
                     result.error = L"--dev-groups must be 2-4";

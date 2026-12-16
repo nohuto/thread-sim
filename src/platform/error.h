@@ -18,10 +18,10 @@ namespace thread_sim::platform
 enum class ErrorDomain : uint8_t
 {
     kNone = 0,
-    kWin32,      // GetLastError / DWORD
-    kHResult,    // HRESULT
-    kNtStatus,   // ntstatus
-    kCrt,        // errno
+    kWin32,
+    kHResult,
+    kNtStatus,
+    kCrt,
     kValidation, // rejected input, code is unused
     kFormat,     // malformed file or record
     kUnsupported,

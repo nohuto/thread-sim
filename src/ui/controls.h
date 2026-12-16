@@ -3,8 +3,6 @@
 
 #pragma once
 
-#include "ui/theme.h"
-
 #include <win32ui/accessible_name.h>
 #include <win32ui/window.h>
 

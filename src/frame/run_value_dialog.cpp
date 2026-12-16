@@ -7,7 +7,6 @@
 
 #include "ui/controls.h"
 #include "ui/dialog.h"
-#include "ui/theme.h"
 
 #include "platform/text.h"
 

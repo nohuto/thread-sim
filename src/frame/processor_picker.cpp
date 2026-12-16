@@ -7,7 +7,6 @@
 
 #include "ui/controls.h"
 #include "ui/dialog.h"
-#include "ui/theme.h"
 
 #include "platform/text.h"
 
@@ -18,6 +17,7 @@
 #include <win32ui/dialog/dialog_metrics.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
+#include <win32ui/theme/theme.h>
 
 #include <algorithm>
 

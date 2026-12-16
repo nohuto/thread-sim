@@ -66,32 +66,25 @@ std::wstring Error::Describe() const
         text += operation;
         text += L" failed";
     }
-    std::wstring explanation = detail;
-    if (explanation.empty() && domain == ErrorDomain::kWin32)
+    std::wstring system;
+    if (domain == ErrorDomain::kWin32 || domain == ErrorDomain::kHResult)
     {
-        explanation = win32ui::FormatWin32Error(static_cast<DWORD>(code));
+        system = win32ui::FormatWin32Error(static_cast<DWORD>(code));
     }
-    if (explanation.empty() && domain == ErrorDomain::kHResult)
+    else if (domain == ErrorDomain::kNtStatus)
     {
-        explanation = win32ui::FormatWin32Error(static_cast<DWORD>(code));
+        system = FormatNtStatus(static_cast<LONG>(code));
     }
-    if (explanation.empty() && domain == ErrorDomain::kNtStatus)
-    {
-        explanation = FormatNtStatus(static_cast<LONG>(code));
-    }
+    const std::wstring& explanation = detail.empty() ? system : detail;
     if (!explanation.empty())
     {
         text += operation.empty() ? L"" : L": ";
         text += explanation;
     }
     std::wstring code_text = CodeText();
-    if (!code_text.empty() && !detail.empty() && (domain == ErrorDomain::kWin32 || domain == ErrorDomain::kHResult || domain == ErrorDomain::kNtStatus))
+    if (!detail.empty() && !system.empty())
     {
-        const std::wstring system = domain == ErrorDomain::kNtStatus ? FormatNtStatus(static_cast<LONG>(code)) : win32ui::FormatWin32Error(static_cast<DWORD>(code));
-        if (!system.empty())
-        {
-            code_text += L": " + system;
-        }
+        code_text += L": " + system;
     }
     if (!code_text.empty())
     {

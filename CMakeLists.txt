@@ -7,8 +7,8 @@ set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT ProgramDatabase)
 
 option(THREAD_SIM_DEV "Build development-only test hooks" OFF)
 
-if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "thread-sim targets 64-bit Windows only.")
+if (NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+    message(FATAL_ERROR "thread-sim targets x64 Windows only, it reads the TSC and CPUID through x64 intrinsics.")
 endif()
 
 include(FetchContent)
@@ -38,11 +38,7 @@ add_executable(thread-sim WIN32
 )
 thread_sim_configure_executable(thread-sim)
 target_include_directories(thread-sim PRIVATE "${PROJECT_SOURCE_DIR}/resources")
-target_link_libraries(thread-sim PRIVATE
-    thread_sim_frame
-    thread_sim_ui
-    thread_sim_platform
-)
+target_link_libraries(thread-sim PRIVATE thread_sim_frame)
 target_link_options(thread-sim PRIVATE /MANIFEST:NO /DEPENDENTLOADFLAG:0x800)
 set_property(TARGET thread-sim PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 
@@ -56,5 +52,5 @@ thread_sim_verify_layers(
     "engine:platform"
     "ui:platform"
     "frame:ui,engine,platform"
-    "app:frame,ui,platform"
+    "app:frame"
 )

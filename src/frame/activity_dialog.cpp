@@ -7,7 +7,6 @@
 
 #include "ui/controls.h"
 #include "ui/dialog.h"
-#include "ui/theme.h"
 
 #include "engine/validation.h"
 
@@ -17,6 +16,7 @@
 
 #include <win32ui/dialog/combo_box.h>
 #include <win32ui/dialog/dialog_layout.h>
+#include <win32ui/theme/theme.h>
 
 #include <windowsx.h>
 

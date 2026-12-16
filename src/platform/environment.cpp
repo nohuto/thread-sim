@@ -11,6 +11,7 @@
 
 #include <intrin.h>
 
+#include <algorithm>
 #include <cstdio>
 
 namespace thread_sim::platform
@@ -24,6 +25,12 @@ std::wstring RegistryString(HKEY root, const wchar_t* path, const wchar_t* name)
     std::wstring value;
     win32ui::ReadRegistryString(root, path, name, &value);
     return win32ui::TrimWhitespace(value);
+}
+
+const PriorityClassInfo* FindPriorityClass(uint32_t priority_class)
+{
+    const auto* name = std::ranges::find(kPriorityClasses, priority_class, &PriorityClassInfo::value);
+    return name != std::end(kPriorityClasses) ? name : nullptr;
 }
 
 }
@@ -107,23 +114,14 @@ Environment QueryEnvironment()
 
 const wchar_t* PriorityClassKey(uint32_t priority_class)
 {
-    switch (priority_class)
-    {
-    case IDLE_PRIORITY_CLASS:
-        return L"idle";
-    case BELOW_NORMAL_PRIORITY_CLASS:
-        return L"below_normal";
-    case NORMAL_PRIORITY_CLASS:
-        return L"normal";
-    case ABOVE_NORMAL_PRIORITY_CLASS:
-        return L"above_normal";
-    case HIGH_PRIORITY_CLASS:
-        return L"high";
-    case REALTIME_PRIORITY_CLASS:
-        return L"realtime";
-    default:
-        return L"unknown";
-    }
+    const auto* name = FindPriorityClass(priority_class);
+    return name ? name->key : L"unknown";
+}
+
+std::wstring PriorityClassLabel(uint32_t priority_class)
+{
+    const auto* name = FindPriorityClass(priority_class);
+    return name ? name->label : L"Class " + std::to_wstring(priority_class);
 }
 
 }

@@ -45,7 +45,6 @@ struct LogicalProcessorInfo
 {
     ProcessorNumber id;
     uint32_t core_record_index = kUnknownIndex;
-    uint32_t package_record_index = kUnknownIndex;
     uint32_t numa_node_number = kUnknownIndex;
     uint32_t l2_cache_record_index = kUnknownIndex;
     uint32_t l3_cache_record_index = kUnknownIndex;
@@ -63,9 +62,6 @@ struct CoreInfo
 struct CacheInfo
 {
     uint8_t level = 0;
-    uint8_t associativity = 0;
-    uint16_t line_size = 0;
-    uint32_t size_bytes = 0;
     uint8_t type = 0; // PROCESSOR_CACHE_TYPE
     std::vector<GroupAffinity> processors;
 };
@@ -73,11 +69,6 @@ struct CacheInfo
 struct NumaNodeInfo
 {
     uint32_t node_number = 0;
-    std::vector<GroupAffinity> processors;
-};
-
-struct PackageInfo
-{
     std::vector<GroupAffinity> processors;
 };
 
@@ -95,7 +86,6 @@ struct CpuSetInfo
     bool allocated = false;
     bool allocated_to_target_process = false;
     bool realtime = false;
-    uint64_t allocation_tag = 0;
 };
 
 struct Topology
@@ -105,7 +95,6 @@ struct Topology
     std::vector<CoreInfo> cores;
     std::vector<CacheInfo> caches;
     std::vector<NumaNodeInfo> numa_nodes;
-    std::vector<PackageInfo> packages;
     std::vector<CpuSetInfo> cpu_sets; // empty when the CPU Set API is unavailable or failed
     bool cpu_sets_known = false;
     std::vector<uint32_t> process_default_cpu_set_ids; // empty = no process default restriction

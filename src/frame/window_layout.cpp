@@ -7,7 +7,6 @@
 
 #include "ui/controls.h"
 #include "ui/dialog.h"
-#include "ui/theme.h"
 
 #include "platform/clock.h"
 
@@ -43,7 +42,7 @@ void MainWindow::CreateChildren()
     },
                                 this);
     table_.Create(hwnd_, ids::kThreadTable);
-    status_hooks_ = StatusBarHooks();
+    status_hooks_.frame = win32ui::ThemeDialogHooks();
     status_hooks_.context = this;
     // first part shows run details, others show full text when truncated
     status_hooks_.part_tip = [](void* context, int part) { return part == 0 ? static_cast<const MainWindow*>(context)->RunTipText() : std::wstring(); };
@@ -80,7 +79,7 @@ void MainWindow::CreateChildren()
 
 void MainWindow::CreateToolbar()
 {
-    toolbar_hooks_ = ToolbarHooks();
+    toolbar_hooks_.frame = win32ui::ThemeDialogHooks();
     toolbar_hooks_.context = this;
     toolbar_hooks_.icon = [](void*, int command, UINT dpi) -> HICON {
         const auto button = std::ranges::find(kToolButtons, command, &ToolButton::command);

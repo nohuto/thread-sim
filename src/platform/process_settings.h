@@ -21,7 +21,7 @@ struct ProcessSettings
 };
 
 Result<ProcessSettings> QueryProcessSettings();
-Status SetProcessPriorityClassValue(DWORD priority_class);
+Status SetProcessPriorityClassValue(DWORD requested, DWORD* applied);
 Status SetProcessAffinity(uint64_t mask);
 Status SetProcessDefaultCpuSetIds(std::span<const uint32_t> ids);
 

@@ -144,14 +144,6 @@ Status ParseProcessorRecord(const RawRecord& record, Topology& topology)
         }
         topology.cores.push_back({masks->front(), efficiency_class, (flags & LTP_PC_SMT) != 0});
     }
-    else if (record.type == RelationProcessorPackage)
-    {
-        if (group_count == 0)
-        {
-            return RecordError(kInfoLayout.kind, record.offset, L"a processor package must report at least one group mask.");
-        }
-        topology.packages.push_back({std::move(masks).value()});
-    }
     return Status::Ok();
 }
 
@@ -185,7 +177,6 @@ Status ParseNumaRecord(const RawRecord& record, Topology& topology)
     {
         return masks.error();
     }
-    // RelationNumaNode and RelationNumaNodeEx describe the same node, merge them
     const auto existing = std::find_if(topology.numa_nodes.begin(), topology.numa_nodes.end(), [&](const NumaNodeInfo& node) { return node.node_number == node_number; });
     if (existing != topology.numa_nodes.end())
     {
@@ -213,9 +204,6 @@ Status ParseCacheRecord(const RawRecord& record, Topology& topology)
     }
     CacheInfo cache;
     cache.level = Load<BYTE>(record.bytes, body + offsetof(CACHE_RELATIONSHIP, Level));
-    cache.associativity = Load<BYTE>(record.bytes, body + offsetof(CACHE_RELATIONSHIP, Associativity));
-    cache.line_size = Load<WORD>(record.bytes, body + offsetof(CACHE_RELATIONSHIP, LineSize));
-    cache.size_bytes = Load<DWORD>(record.bytes, body + offsetof(CACHE_RELATIONSHIP, CacheSize));
     cache.type = static_cast<uint8_t>(Load<DWORD>(record.bytes, body + offsetof(CACHE_RELATIONSHIP, Type)));
     cache.processors = std::move(masks).value();
     topology.caches.push_back(std::move(cache));
@@ -286,11 +274,10 @@ Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology&
         case RelationProcessorDie:
         case RelationProcessorModule:
         case RelationProcessorSharedComputeUnit:
-            // die, module and shared compute unit records are validated but not stored
+            // package, die, module and shared compute unit records are validated but not stored
             status = ParseProcessorRecord(record, topology);
             break;
         case RelationNumaNode:
-        case RelationNumaNodeEx:
             status = ParseNumaRecord(record, topology);
             break;
         case RelationCache:
@@ -316,7 +303,8 @@ Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology&
     return Status::Ok();
 }
 
-LogicalProcessorInfo* FindMutableProcessor(std::vector<LogicalProcessorInfo>& processors, ProcessorNumber id) noexcept
+template <typename Processors>
+auto FindProcessorIn(Processors& processors, ProcessorNumber id) noexcept
 {
     const auto it = std::lower_bound(processors.begin(), processors.end(), id, [](const LogicalProcessorInfo& processor, ProcessorNumber value) { return processor.id < value; });
     return it != processors.end() && it->id == id ? &*it : nullptr;
@@ -331,7 +319,7 @@ bool ForEachMaskProcessor(std::vector<LogicalProcessorInfo>& processors, std::sp
         for (uint64_t bits = mask.mask; bits != 0; bits &= bits - 1)
         {
             const auto number = static_cast<uint8_t>(std::countr_zero(bits));
-            if (auto* processor = FindMutableProcessor(processors, {mask.group, number}))
+            if (auto* processor = FindProcessorIn(processors, {mask.group, number}))
             {
                 apply(*processor);
             }
@@ -379,10 +367,6 @@ void BuildProcessors(Topology& topology)
     for (uint32_t index = 0; index < topology.cores.size(); ++index)
     {
         AssignIndex(topology, std::span(&topology.cores[index].processors, 1), &LogicalProcessorInfo::core_record_index, index, L"Core " + std::to_wstring(index));
-    }
-    for (uint32_t index = 0; index < topology.packages.size(); ++index)
-    {
-        AssignIndex(topology, topology.packages[index].processors, &LogicalProcessorInfo::package_record_index, index, L"Package " + std::to_wstring(index));
     }
     for (const auto& node : topology.numa_nodes)
     {
@@ -436,7 +420,6 @@ Status ParseCpuSetRecords(std::span<const std::byte> buffer, Topology& topology)
         set.numa_node_index = Load<BYTE>(bytes, offsetof(SYSTEM_CPU_SET_INFORMATION, CpuSet.NumaNodeIndex));
         set.efficiency_class = Load<BYTE>(bytes, offsetof(SYSTEM_CPU_SET_INFORMATION, CpuSet.EfficiencyClass));
         set.scheduling_class = Load<BYTE>(bytes, offsetof(SYSTEM_CPU_SET_INFORMATION, CpuSet.SchedulingClass));
-        set.allocation_tag = Load<uint64_t>(bytes, offsetof(SYSTEM_CPU_SET_INFORMATION, CpuSet.AllocationTag));
         const BYTE flags = Load<BYTE>(bytes, offsetof(SYSTEM_CPU_SET_INFORMATION, CpuSet.AllFlags));
         set.parked = (flags & SYSTEM_CPU_SET_INFORMATION_PARKED) != 0;
         set.allocated = (flags & SYSTEM_CPU_SET_INFORMATION_ALLOCATED) != 0;
@@ -461,7 +444,7 @@ void MapCpuSets(Topology& topology)
     for (const auto& set : topology.cpu_sets)
     {
         const ProcessorNumber id = {set.group, set.logical_processor_index};
-        LogicalProcessorInfo* processor = FindMutableProcessor(topology.processors, id);
+        LogicalProcessorInfo* processor = FindProcessorIn(topology.processors, id);
         if (!processor)
         {
             topology.warnings.push_back(L"CPU Set " + FormatHex(set.id) + L" refers to " + FormatProcessorNumber(id) + L", which is not an active processor.");
@@ -483,79 +466,43 @@ uint64_t RangeMask(unsigned first, unsigned last) noexcept
     return (count >= 64 ? ~0ull : (1ull << count) - 1) << first;
 }
 
-// variable length records need 8 byte aligned storage
-struct RecordBuffer
+template <typename Query>
+Result<std::vector<std::byte>> QueryRecords(std::wstring_view operation, Query query)
 {
-    std::vector<uint64_t> storage;
-    size_t length = 0;
-
-    void Resize(size_t bytes)
-    {
-        storage.assign((bytes + sizeof(uint64_t) - 1) / sizeof(uint64_t), 0);
-    }
-    size_t Capacity() const noexcept
-    {
-        return storage.size() * sizeof(uint64_t);
-    }
-    void* Data() noexcept
-    {
-        return storage.empty() ? nullptr : storage.data();
-    }
-    std::span<const std::byte> Bytes() const noexcept
-    {
-        return std::as_bytes(std::span(storage)).first(length);
-    }
-};
-
-Result<RecordBuffer> QueryLogicalProcessorRecords()
-{
-    RecordBuffer buffer;
+    std::vector<std::byte> buffer;
     for (int attempt = 0; attempt < kQueryAttempts; ++attempt)
     {
-        DWORD length = static_cast<DWORD>(buffer.Capacity());
-        if (GetLogicalProcessorInformationEx(RelationAll, static_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buffer.Data()), &length))
+        DWORD length = static_cast<DWORD>(buffer.size());
+        if (query(buffer.empty() ? nullptr : buffer.data(), &length))
         {
-            if (length > buffer.Capacity())
+            if (length > buffer.size())
             {
-                return InternalError(L"GetLogicalProcessorInformationEx", L"Returned length exceeds the buffer.");
+                return InternalError(operation, L"Returned length exceeds the buffer.");
             }
-            buffer.length = length;
+            buffer.resize(length);
             return buffer;
         }
-        Error error = LastWin32Error(L"GetLogicalProcessorInformationEx");
+        Error error = LastWin32Error(operation);
         if (error.code != ERROR_INSUFFICIENT_BUFFER || length == 0)
         {
             return error;
         }
-        buffer.Resize(length);
+        buffer.resize(length);
     }
-    return InternalError(L"GetLogicalProcessorInformationEx", L"Required size kept growing across retries.");
+    return InternalError(operation, L"Required size kept growing across retries.");
 }
 
-Result<RecordBuffer> QuerySystemCpuSetRecords()
+Result<std::vector<std::byte>> QueryLogicalProcessorRecords()
 {
-    RecordBuffer buffer;
-    for (int attempt = 0; attempt < kQueryAttempts; ++attempt)
-    {
-        ULONG length = 0;
+    return QueryRecords(L"GetLogicalProcessorInformationEx", [](std::byte* data, DWORD* length) { return GetLogicalProcessorInformationEx(RelationAll, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(data), length); });
+}
+
+Result<std::vector<std::byte>> QuerySystemCpuSetRecords()
+{
+    return QueryRecords(L"GetSystemCpuSetInformation", [](std::byte* data, DWORD* length) {
         // passing this process fills AllocatedToTargetProcess for our CPU Set reservations
-        if (GetSystemCpuSetInformation(static_cast<PSYSTEM_CPU_SET_INFORMATION>(buffer.Data()), static_cast<ULONG>(buffer.Capacity()), &length, GetCurrentProcess(), 0))
-        {
-            if (length > buffer.Capacity())
-            {
-                return InternalError(L"GetSystemCpuSetInformation", L"Returned length exceeds the buffer.");
-            }
-            buffer.length = length;
-            return buffer;
-        }
-        Error error = LastWin32Error(L"GetSystemCpuSetInformation");
-        if (error.code != ERROR_INSUFFICIENT_BUFFER || length == 0)
-        {
-            return error;
-        }
-        buffer.Resize(length);
-    }
-    return InternalError(L"GetSystemCpuSetInformation", L"Required size kept growing across retries.");
+        return GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(data), *length, length, GetCurrentProcess(), 0);
+    });
 }
 
 }
@@ -586,8 +533,7 @@ Result<std::vector<uint32_t>> QueryProcessDefaultCpuSets()
 
 const LogicalProcessorInfo* Topology::FindProcessor(ProcessorNumber id) const noexcept
 {
-    const auto it = std::lower_bound(processors.begin(), processors.end(), id, [](const LogicalProcessorInfo& processor, ProcessorNumber value) { return processor.id < value; });
-    return it != processors.end() && it->id == id ? &*it : nullptr;
+    return FindProcessorIn(processors, id);
 }
 
 const CpuSetInfo* Topology::FindCpuSet(uint32_t id) const noexcept
@@ -653,9 +599,9 @@ Result<Topology> QueryTopology()
     {
         warnings.push_back(L"Process default CPU Sets unavailable: " + defaults.error().Describe());
     }
-    const auto cpu_set_bytes = cpu_sets ? cpu_sets->Bytes() : std::span<const std::byte>();
+    const auto cpu_set_bytes = cpu_sets ? std::span<const std::byte>(cpu_sets.value()) : std::span<const std::byte>();
     const auto default_ids = defaults ? std::span<const uint32_t>(defaults.value()) : std::span<const uint32_t>();
-    auto topology = ParseTopology(information->Bytes(), cpu_set_bytes, default_ids, cpu_sets.ok(), defaults.ok());
+    auto topology = ParseTopology(information.value(), cpu_set_bytes, default_ids, cpu_sets.ok(), defaults.ok());
     if (!topology)
     {
         return std::move(topology).error().WithContext(L"live topology");

@@ -41,12 +41,19 @@ Result<ProcessSettings> QueryProcessSettings()
     return settings;
 }
 
-Status SetProcessPriorityClassValue(DWORD priority_class)
+Status SetProcessPriorityClassValue(DWORD requested, DWORD* applied)
 {
-    if (!SetPriorityClass(GetCurrentProcess(), priority_class))
+    if (!SetPriorityClass(GetCurrentProcess(), requested))
     {
         return LastWin32Error(L"SetPriorityClass");
     }
+    // without SeIncreaseBasePriorityPrivilege, Windows applies High for Realtime and still succeeds
+    const DWORD current = GetPriorityClass(GetCurrentProcess());
+    if (!current)
+    {
+        return LastWin32Error(L"GetPriorityClass");
+    }
+    *applied = current;
     return Status::Ok();
 }
 

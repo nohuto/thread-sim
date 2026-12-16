@@ -18,7 +18,7 @@ namespace thread_sim::platform
 using win32ui::FileTimeTicks;
 using win32ui::QpcClock;
 
-// cycle to time conversion requires a time stamp counter invariant across frequency & power states
+// cycle to time conversion requires a time stamp counter invariant across frequency and power states
 inline bool InvariantTimeStampCounter() noexcept
 {
     static const bool invariant = [] {

@@ -81,9 +81,26 @@ static_assert(offsetof(SystemThreadInformation, wait_reason) == 72);
 static_assert(sizeof(ThreadBasicInformation) == 48);
 static_assert(offsetof(ThreadBasicInformation, priority) == 40);
 
-Error QueryError(LONG status, std::wstring_view operation)
+constexpr ULONG kSystemProcessInformation = 5;
+constexpr ULONG kSystemProcessorCycleTimeInformation = 108;
+constexpr ULONG kThreadBasicInformation = 0;
+constexpr ULONG kThreadQuerySetWin32StartAddress = 9;
+constexpr LONG kStatusInfoLengthMismatch = static_cast<LONG>(0xC0000004u);
+
+Status QueryThreadInformation(HANDLE thread, ULONG information_class, void* buffer, ULONG size, std::wstring_view operation)
 {
-    return NtStatusError(status, operation);
+    using QueryFunction = LONG(NTAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+    static const auto query = win32ui::ImportProc<QueryFunction>(L"ntdll.dll", "NtQueryInformationThread");
+    if (!query)
+    {
+        return UnsupportedError(L"NtQueryInformationThread", L"The thread query is unavailable.");
+    }
+    const LONG status = query(thread, information_class, buffer, size, nullptr);
+    if (status < 0)
+    {
+        return NtStatusError(status, operation);
+    }
+    return Status::Ok();
 }
 
 // the handle was opened after the listing, so the pid may name a newer process
@@ -174,11 +191,11 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
         ULONG returned = 0;
         const int64_t started = QpcClock::Now();
         const LONG status = options_.query_system_information
-                                ? options_.query_system_information(5, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned)
-                                : query(5, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
+                                ? options_.query_system_information(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned)
+                                : query(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
         last_call_ticks_ = QpcClock::Now() - started;
         returned_size_ = returned;
-        if (status == static_cast<LONG>(0xC0000004u))
+        if (status == kStatusInfoLengthMismatch)
         {
             const size_t needed = std::max<size_t>(returned, buffer_.size());
             const size_t grown = needed + needed / 4 + 65536;
@@ -191,7 +208,7 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
         }
         if (status < 0)
         {
-            return QueryError(status, L"NtQuerySystemInformation");
+            return NtStatusError(status, L"NtQuerySystemInformation");
         }
         if (returned > buffer_.size())
         {
@@ -257,7 +274,7 @@ void SystemThreadQuery::AddSystemCycles()
     {
         processor_cycles_.assign(GetActiveProcessorCount(group), 0);
         processor_count_ += static_cast<uint32_t>(processor_cycles_.size());
-        counted = counted && query(108, &group, sizeof(group), processor_cycles_.data(), static_cast<ULONG>(processor_cycles_.size() * sizeof(uint64_t)), nullptr) >= 0;
+        counted = counted && query(kSystemProcessorCycleTimeInformation, &group, sizeof(group), processor_cycles_.data(), static_cast<ULONG>(processor_cycles_.size() * sizeof(uint64_t)), nullptr) >= 0;
         for (uint64_t cycles : processor_cycles_)
         {
             interrupts += cycles;
@@ -276,34 +293,20 @@ void SystemThreadQuery::AddSystemCycles()
 
 Result<int32_t> QueryRunningThreadPriority()
 {
-    using QueryFunction = LONG(NTAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
-    static const auto query = win32ui::ImportProc<QueryFunction>(L"ntdll.dll", "NtQueryInformationThread");
-    if (!query)
-    {
-        return UnsupportedError(L"NtQueryInformationThread", L"The thread query is unavailable.");
-    }
     ThreadBasicInformation information{};
-    const LONG status = query(GetCurrentThread(), 0, &information, sizeof(information), nullptr);
-    if (status < 0)
+    if (Status status = QueryThreadInformation(GetCurrentThread(), kThreadBasicInformation, &information, sizeof(information), L"NtQueryInformationThread"); !status)
     {
-        return QueryError(status, L"NtQueryInformationThread");
+        return status.error();
     }
     return information.priority;
 }
 
 Result<uintptr_t> QueryThreadStartAddress(HANDLE thread)
 {
-    using QueryFunction = LONG(NTAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
-    static const auto query = win32ui::ImportProc<QueryFunction>(L"ntdll.dll", "NtQueryInformationThread");
-    if (!query)
-    {
-        return UnsupportedError(L"NtQueryInformationThread", L"The thread query is unavailable.");
-    }
     void* address = nullptr;
-    const LONG status = query(thread, 9, &address, sizeof(address), nullptr);
-    if (status < 0)
+    if (Status status = QueryThreadInformation(thread, kThreadQuerySetWin32StartAddress, &address, sizeof(address), L"NtQueryInformationThread (start address)"); !status)
     {
-        return QueryError(status, L"NtQueryInformationThread (start address)");
+        return status.error();
     }
     return reinterpret_cast<uintptr_t>(address);
 }

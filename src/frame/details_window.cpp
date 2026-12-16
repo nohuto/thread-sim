@@ -7,7 +7,6 @@
 #include "frame/formatting.h"
 
 #include "ui/controls.h"
-#include "ui/theme.h"
 
 #include "engine/validation.h"
 
@@ -19,6 +18,7 @@
 #include <win32ui/dialog/dialog_metrics.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
+#include <win32ui/theme/theme.h>
 #include <win32ui/window_metrics.h>
 
 #include <algorithm>

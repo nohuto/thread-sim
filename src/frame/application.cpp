@@ -17,6 +17,7 @@
 #include <win32ui/system/app_runtime.h>
 #include <win32ui/system/paths.h>
 #include <win32ui/system/worker.h>
+#include <win32ui/theme/theme.h>
 #include <win32ui/window_metrics.h>
 
 namespace thread_sim::frame
@@ -91,7 +92,7 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
         }
     }
 
-    RegisterDialogClass(instance, IDI_APPICON);
+    win32ui::RegisterDialogClass(instance, L"thread-sim.Dialog", win32ui::ThemeDialogHooks(), IDI_APPICON);
     MainWindow::RegisterClasses(instance);
 
     int exit_code = 0;

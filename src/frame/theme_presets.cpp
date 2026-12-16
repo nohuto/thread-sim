@@ -6,7 +6,6 @@
 #include "frame/window_detail.h"
 
 #include "ui/dialog.h"
-#include "ui/theme.h"
 
 #include <win32ui/dialog/text_prompt.h>
 #include <win32ui/system/paths.h>

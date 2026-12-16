@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <windows.h>
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -27,7 +29,24 @@ struct Environment
     std::wstring computer_name_hash;
 };
 
+struct PriorityClassInfo
+{
+    DWORD value;
+    const wchar_t* key;
+    const wchar_t* label;
+};
+
+inline constexpr PriorityClassInfo kPriorityClasses[] = {
+    {IDLE_PRIORITY_CLASS, L"idle", L"Idle"},
+    {BELOW_NORMAL_PRIORITY_CLASS, L"below_normal", L"Below normal"},
+    {NORMAL_PRIORITY_CLASS, L"normal", L"Normal"},
+    {ABOVE_NORMAL_PRIORITY_CLASS, L"above_normal", L"Above normal"},
+    {HIGH_PRIORITY_CLASS, L"high", L"High"},
+    {REALTIME_PRIORITY_CLASS, L"realtime", L"Realtime"},
+};
+
 Environment QueryEnvironment();
 const wchar_t* PriorityClassKey(uint32_t priority_class);
+std::wstring PriorityClassLabel(uint32_t priority_class);
 
 }

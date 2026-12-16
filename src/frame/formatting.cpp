@@ -10,27 +10,6 @@
 namespace thread_sim::frame
 {
 
-std::wstring PriorityClassName(DWORD priority_class)
-{
-    switch (priority_class)
-    {
-    case IDLE_PRIORITY_CLASS:
-        return L"Idle";
-    case BELOW_NORMAL_PRIORITY_CLASS:
-        return L"Below normal";
-    case NORMAL_PRIORITY_CLASS:
-        return L"Normal";
-    case ABOVE_NORMAL_PRIORITY_CLASS:
-        return L"Above normal";
-    case HIGH_PRIORITY_CLASS:
-        return L"High";
-    case REALTIME_PRIORITY_CLASS:
-        return L"Realtime";
-    default:
-        return L"Class " + std::to_wstring(priority_class);
-    }
-}
-
 std::wstring ThreadStateText(const engine::ThreadSnapshot& thread, uint32_t windows_build)
 {
     if (!thread.active)

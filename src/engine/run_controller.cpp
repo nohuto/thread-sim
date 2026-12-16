@@ -241,7 +241,7 @@ void RunContext::RecordLiveChange(LiveChange change)
     published_changes_.reset();
 }
 
-platform::Status RunContext::ApplyProcessChange(std::wstring setting, std::wstring value, const std::function<platform::Status()>& apply)
+platform::Status RunContext::ApplyProcessChange(std::wstring setting, const std::function<std::wstring()>& value, const std::function<platform::Status()>& apply)
 {
     platform::Status status;
     {
@@ -254,7 +254,7 @@ platform::Status RunContext::ApplyProcessChange(std::wstring setting, std::wstri
         LiveChange change;
         change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(platform::QpcClock::Now()) : 0;
         change.setting = std::move(setting);
-        change.value = std::move(value);
+        change.value = value();
         change.succeeded = status.ok();
         if (!status)
         {
@@ -502,9 +502,9 @@ void RunController::ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& s
     }
 }
 
-platform::Status RunController::ApplyProcessChange(std::wstring setting, std::wstring value, const std::function<platform::Status()>& apply)
+platform::Status RunController::ApplyProcessChange(std::wstring setting, const std::function<std::wstring()>& value, const std::function<platform::Status()>& apply)
 {
-    return state_ && state_->context ? state_->context->ApplyProcessChange(std::move(setting), std::move(value), apply) : apply();
+    return state_ && state_->context ? state_->context->ApplyProcessChange(std::move(setting), value, apply) : apply();
 }
 
 void RunController::SetSampleOtherThreads(bool enabled) noexcept

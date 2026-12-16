@@ -12,7 +12,6 @@
 
 #include "ui/controls.h"
 #include "ui/dialog.h"
-#include "ui/theme.h"
 
 #include "engine/workload_backend.h"
 
@@ -27,6 +26,7 @@
 #include <win32ui/menu/popup_menu.h>
 #include <win32ui/system/paths.h>
 #include <win32ui/system/process_token.h>
+#include <win32ui/theme/theme.h>
 #include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
 #include <win32ui/window_placement.h>
@@ -687,7 +687,7 @@ bool MainWindow::CommandChecked(int id, const std::vector<uint32_t>& selected) c
     }
     if (id >= cmd::kProcessPriorityFirst && id <= cmd::kProcessPriorityLast)
     {
-        return GetPriorityClass(GetCurrentProcess()) == kPriorityClasses[id - cmd::kProcessPriorityFirst];
+        return GetPriorityClass(GetCurrentProcess()) == platform::kPriorityClasses[id - cmd::kProcessPriorityFirst].value;
     }
     if (id >= cmd::kViewUpdateSpeedFirst && id <= cmd::kViewUpdateSpeedLast)
     {
@@ -800,7 +800,7 @@ void MainWindow::UpdateStatus()
     const size_t others = table_.OtherCount();
     const std::wstring threads = std::to_wstring(config_.threads.size()) + (config_.threads.size() == 1 ? L" thread, " : L" threads, ") + std::to_wstring(active) + L" active" +
                                  (others ? L", " + std::to_wstring(others) + L" other" : L"") + (selected > 1 ? L", " + std::to_wstring(selected) + L" selected" : L"");
-    const std::wstring process = L"PID " + std::to_wstring(GetCurrentProcessId()) + L", " + PriorityClassName(GetPriorityClass(GetCurrentProcess())) + process_cpu;
+    const std::wstring process = L"PID " + std::to_wstring(GetCurrentProcessId()) + L", " + platform::PriorityClassLabel(GetPriorityClass(GetCurrentProcess())) + process_cpu;
     // show validation issues first, otherwise last message, name one error and count the rest
     std::wstring issues = win32ui::StatusMessage(status_);
     if (validation_.ErrorCount() == 1)
@@ -1262,7 +1262,7 @@ void MainWindow::OnCommand(int id)
         }
         else if (id >= cmd::kProcessPriorityFirst && id <= cmd::kProcessPriorityLast)
         {
-            SetProcessPriorityClass(kPriorityClasses[id - cmd::kProcessPriorityFirst]);
+            SetProcessPriorityClass(platform::kPriorityClasses[id - cmd::kProcessPriorityFirst].value);
         }
 #if defined(THREAD_SIM_DEV)
         if (id >= cmd::kDevSimulateDpiFirst && id <= cmd::kDevSimulateDpiLast)
@@ -1829,29 +1829,32 @@ void MainWindow::FocusFirstIssue()
 
 void MainWindow::ShowAbout()
 {
-    ui::ShowAbout(hwnd_, L"About ThreadSim", {
-                                                 L"© nohuto 2026",
-                                                 L"Repository: <a href=\"https://github.com/nohuto/thread-sim\">https://github.com/nohuto/thread-sim</a>",
-                                                 L"Discord: <a href=\"https://discord.noverse.dev\">https://discord.noverse.dev</a>",
-                                                 L"Website: <a href=\"https://www.noverse.dev/\">https://www.noverse.dev/</a>",
-                                                 L"Email: <a href=\"mailto:contact@noverse.dev\">contact@noverse.dev</a>",
-                                             });
+    win32ui::AboutSpec spec;
+    spec.title = L"About ThreadSim";
+    spec.rows = {
+        L"© nohuto 2026",
+        L"Repository: <a href=\"https://github.com/nohuto/thread-sim\">https://github.com/nohuto/thread-sim</a>",
+        L"Discord: <a href=\"https://discord.noverse.dev\">https://discord.noverse.dev</a>",
+        L"Website: <a href=\"https://www.noverse.dev/\">https://www.noverse.dev/</a>",
+        L"Email: <a href=\"mailto:contact@noverse.dev\">contact@noverse.dev</a>",
+    };
+    spec.ok_text = L"OK";
+    win32ui::ShowAbout(hwnd_, spec);
 }
 
 void MainWindow::SetProcessPriorityClass(DWORD priority_class)
 {
-    const auto apply = [&] { return platform::SetProcessPriorityClassValue(priority_class); };
-    const platform::Status status = RunLive() ? controller_->ApplyProcessChange(L"priority_class", PriorityClassName(priority_class), apply) : apply();
+    DWORD applied = priority_class;
+    const auto apply = [&] { return platform::SetProcessPriorityClassValue(priority_class, &applied); };
+    const platform::Status status = RunLive() ? controller_->ApplyProcessChange(L"priority_class", [&] { return platform::PriorityClassLabel(applied); }, apply) : apply();
     if (!status)
     {
         ShowError(hwnd_, L"Priority Class", L"The priority class could not be set.", status.error());
         return;
     }
-    // without SeIncreaseBasePriorityPrivilege, Windows substitutes High for Realtime
-    const DWORD actual = GetPriorityClass(GetCurrentProcess());
-    if (actual != priority_class)
+    if (applied != priority_class)
     {
-        SetStatusMessage(L"Windows set " + PriorityClassName(actual) + L", " + PriorityClassName(priority_class) + L" needs SeIncreaseBasePriorityPrivilege");
+        SetStatusMessage(L"Windows set " + platform::PriorityClassLabel(applied) + L", " + platform::PriorityClassLabel(priority_class) + L" needs SeIncreaseBasePriorityPrivilege");
     }
 }
 
@@ -1885,8 +1888,8 @@ void MainWindow::EditProcessPlacement(int command)
     const bool affinity = command == cmd::kProcessAffinity;
     const auto mask = picked->mask ? picked->mask : current->system_affinity;
     const auto apply = [&] { return affinity ? platform::SetProcessAffinity(mask) : platform::SetProcessDefaultCpuSetIds(picked->selected_cpu_set_ids); };
-    const platform::Status status = RunLive() ? controller_->ApplyProcessChange(affinity ? L"process_affinity" : L"process_default_cpu_sets", affinity ? platform::DescribeGroupAffinity(current->group, mask) : DescribeCpuSetIds(picked->selected_cpu_set_ids), apply)
-                                              : apply();
+    const auto value = [&] { return affinity ? platform::DescribeGroupAffinity(current->group, mask) : DescribeCpuSetIds(picked->selected_cpu_set_ids); };
+    const platform::Status status = RunLive() ? controller_->ApplyProcessChange(affinity ? L"process_affinity" : L"process_default_cpu_sets", value, apply) : apply();
     if (!status)
     {
         ShowError(hwnd_, title, L"The setting could not be applied.", status.error());

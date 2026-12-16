@@ -9,6 +9,8 @@
 #include "engine/config.h"
 #include "engine/snapshot.h"
 
+#include "platform/environment.h"
+
 #include <win32ui/menu/popup_menu.h>
 
 namespace thread_sim::frame
@@ -165,11 +167,10 @@ void MainMenu::Build(HWND window)
 
     HMENU process = CreatePopupMenu();
     HMENU priority_class = CreatePopupMenu();
-    static_assert(std::size(kPriorityClasses) == cmd::kProcessPriorityLast - cmd::kProcessPriorityFirst + 1);
-    static const wchar_t* const kClassTexts[] = {L"&Idle", L"&Below normal", L"&Normal", L"&Above normal", L"&High", L"&Realtime"};
-    for (int index = 0; index < static_cast<int>(std::size(kPriorityClasses)); ++index)
+    static_assert(std::size(platform::kPriorityClasses) == cmd::kProcessPriorityLast - cmd::kProcessPriorityFirst + 1);
+    for (int index = 0; index < static_cast<int>(std::size(platform::kPriorityClasses)); ++index)
     {
-        AppendRadio(priority_class, cmd::kProcessPriorityFirst + index, kClassTexts[index]);
+        AppendRadio(priority_class, cmd::kProcessPriorityFirst + index, L"&" + std::wstring(platform::kPriorityClasses[index].label));
     }
     AppendMenuW(process, MF_POPUP, reinterpret_cast<UINT_PTR>(priority_class), L"&Priority Class");
     Append(process, cmd::kProcessAffinity, L"&Affinity...");
