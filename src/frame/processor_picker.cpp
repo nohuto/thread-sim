@@ -13,6 +13,7 @@
 #include <win32ui/dialog/dialog_metrics.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
+#include <win32ui/system/strings.h>
 #include <win32ui/theme/theme.h>
 
 #include <algorithm>
@@ -30,12 +31,6 @@ constexpr UINT_PTR kRunStateTimer = 1;
 std::wstring IndexText(uint32_t value)
 {
     return value == platform::kUnknownIndex ? std::wstring() : std::to_wstring(value);
-}
-
-int TextHeight(HWND control, HFONT font, int width)
-{
-    const std::wstring text = WindowText(control);
-    return text.empty() || width <= 0 ? 0 : win32ui::TextHeight(control, font, text, width, DT_WORDBREAK);
 }
 
 class PickerDialog final : public win32ui::DialogWindow
@@ -86,9 +81,6 @@ class PickerDialog final : public win32ui::DialogWindow
             SetWindowLongPtrW(list_, GWL_STYLE, GetWindowLongPtrW(list_, GWL_STYLE) | LVS_SINGLESEL);
         }
         win32ui::SetupDialogList(list_, nullptr, multi ? LVS_EX_CHECKBOXES : 0, PickerColumns());
-        errors_ = GetDlgItem(hwnd(), IDC_PICKER_VALIDATION);
-        win32ui::SetTextRole(errors_, win32ui::TextRole::kError);
-        warnings_ = GetDlgItem(hwnd(), IDC_PICKER_WARNINGS);
         select_all_ = keep(IDC_PICKER_SELECT_ALL, multi);
         clear_ = keep(IDC_PICKER_CLEAR, multi || mode_ == PickerMode::kSingleProcessor);
         ok_ = GetDlgItem(hwnd(), IDOK);
@@ -141,28 +133,7 @@ class PickerDialog final : public win32ui::DialogWindow
         }
         const int button_height = TextPx(kButtonHeight);
         const int buttons_top = height - Px(kDialogButtonBottomMargin) - button_height;
-        const int text_width = width - 2 * margin;
-        int bottom = buttons_top - Px(kBlockGap);
-        // long validation output is clipped to half of the list area
-        const int room = std::max(0, bottom - top) / 2;
-        const int error_height = std::min(TextHeight(errors_, fonts().ui(), text_width), room);
-        const int warning_height = std::min(TextHeight(warnings_, fonts().ui(), text_width), room - error_height);
-        if (warning_height > 0)
-        {
-            bottom -= warning_height;
-            win32ui::Place(warnings_, margin, bottom, text_width, warning_height);
-            bottom -= Px(kRowGap);
-        }
-        SetVisible(warnings_, warning_height > 0);
-        if (error_height > 0)
-        {
-            bottom -= error_height;
-            win32ui::Place(errors_, margin, bottom, text_width, error_height);
-            bottom -= Px(kRowGap);
-        }
-        SetVisible(errors_, error_height > 0);
-        bottom -= gap;
-        win32ui::Place(list_, margin, top, text_width, std::max<int>(Px(60), bottom - top));
+        win32ui::Place(list_, margin, top, width - 2 * margin, std::max<int>(Px(60), buttons_top - Px(kBlockGap) - top));
         int x = margin;
         for (HWND button : {select_all_, clear_})
         {
@@ -211,9 +182,9 @@ class PickerDialog final : public win32ui::DialogWindow
             }
             return true;
         case IDOK:
-            if (code == BN_CLICKED && Collect())
+            if (code == BN_CLICKED)
             {
-                End(IDOK);
+                Accept();
             }
             return true;
         default:
@@ -245,9 +216,9 @@ class PickerDialog final : public win32ui::DialogWindow
         }
         else if (header->code == NM_DBLCLK && mode_ == PickerMode::kSingleProcessor)
         {
-            if (Collect() && selection_.has_processor)
+            if (selection_.has_processor)
             {
-                End(IDOK);
+                Accept();
             }
             *handled = true;
         }
@@ -398,32 +369,32 @@ class PickerDialog final : public win32ui::DialogWindow
                 selection_.processor = topology_.processors[SourceOf(row)].id;
             }
         }
-        std::wstring errors;
-        std::wstring warnings;
-        if (options_.validate && mode_ != PickerMode::kBrowse)
-        {
-            for (const PickerMessage& message : options_.validate(selection_))
-            {
-                std::wstring& target = message.error ? errors : warnings;
-                target += (target.empty() ? L"" : L"\n") + message.text;
-            }
-        }
         live_ = options_.run_live && options_.run_live();
         // a running thread always keeps an ideal processor
         const bool complete = mode_ != PickerMode::kSingleProcessor || selection_.has_processor || !live_;
-        const bool accept = complete && (errors.empty() || !live_);
-        EnableWindow(ok_, accept);
+        EnableWindow(ok_, complete);
         if (mode_ == PickerMode::kSingleProcessor)
         {
             EnableWindow(clear_, !live_);
         }
-        const bool errors_changed = SetTextIfChanged(errors_, errors.c_str());
-        const bool warnings_changed = SetTextIfChanged(warnings_, warnings.c_str());
-        if (errors_changed || warnings_changed)
+        return complete;
+    }
+
+    // without a run the main window reports the issues of the closed picker
+    void Accept()
+    {
+        if (!Collect())
         {
-            Relayout();
+            return;
         }
-        return accept;
+        const std::vector<std::wstring> errors = live_ && options_.validate ? options_.validate(selection_) : std::vector<std::wstring>();
+        if (!errors.empty())
+        {
+            ShowError(hwnd(), options_.title, L"The selection cannot be applied to the running threads.", platform::ValidationError({}, win32ui::JoinLines(errors)));
+            SendMessageW(hwnd(), WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(list_), TRUE);
+            return;
+        }
+        End(IDOK);
     }
 
     PickerOptions options_;
@@ -433,8 +404,6 @@ class PickerDialog final : public win32ui::DialogWindow
     HWND group_label_ = nullptr;
     HWND group_ = nullptr;
     HWND list_ = nullptr;
-    HWND errors_ = nullptr;
-    HWND warnings_ = nullptr;
     HWND select_all_ = nullptr;
     HWND clear_ = nullptr;
     HWND ok_ = nullptr;

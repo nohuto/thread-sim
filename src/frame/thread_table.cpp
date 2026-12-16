@@ -59,7 +59,6 @@ std::wstring ActivityText(const engine::ActivityConfig& activity, bool uses_shar
     return DescribeActivity(activity, uses_shared_mutex) + (engine::RelevanceOf(activity, uses_shared_mutex).waitable_timer_kind && activity.waitable_timer_kind == engine::WaitableTimerKind::kHighResolution ? L", high resolution timer" : L"");
 }
 
-// the priority column sorts by level, its cells show the label
 std::wstring PriorityText(std::optional<int32_t> priority, bool sort_key)
 {
     if (!priority)
@@ -234,7 +233,7 @@ void ThreadTable::RefreshAll(bool others_only)
         KeepOtherSelection();
     }
     const size_t threads = config_ ? config_->threads.size() : 0;
-    // configured threads keep row order, including after rename
+    // other-thread refreshes keep the configured row order, including after rename
     others_only = others_only && view_.size() == threads;
     if (!others_only)
     {
@@ -313,7 +312,6 @@ void ThreadTable::RefreshVisible(bool others_only)
         return;
     }
     const int last = std::min(count - 1, top + page);
-    // other threads follow configured threads in every sort order
     const int first = others_only ? std::max(top, static_cast<int>(view_.size())) : top;
     if (first > last)
     {
@@ -409,8 +407,9 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
     const engine::ThreadConfig& config = config_->threads[static_cast<size_t>(thread)];
     const engine::ThreadSnapshot* observed = Observed(thread);
     const engine::ThreadSample* sample = observed && observed->sample ? &*observed->sample : nullptr;
-    // during a run the settings columns show what Windows reports, the requested values are in Details
+    // during a run the settings columns of started threads show what Windows reports, the requested values are in Details
     const engine::AppliedSettings* applied = snapshot_ && !engine::IsTerminal(snapshot_->state) && observed && observed->thread_id ? &observed->applied : nullptr;
+    const auto sample_text = [&](int64_t value) { return sort_key ? std::to_wstring(value) : DescribeSampleValue(*sample, value); };
     switch (column)
     {
     case TableColumn::kName:
@@ -424,9 +423,9 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
     case TableColumn::kRelativePriority:
         return PriorityText(applied ? applied->relative_priority_readback : static_cast<int32_t>(config.scheduling.relative_priority), sort_key);
     case TableColumn::kBasePriority:
-        return sample && sample->base_priority ? DescribeSampleValue(*sample, *sample->base_priority) : std::wstring();
+        return sample && sample->base_priority ? sample_text(*sample->base_priority) : std::wstring();
     case TableColumn::kCurrentPriority:
-        return sample && sample->current_priority ? DescribeSampleValue(*sample, *sample->current_priority) : std::wstring();
+        return sample && sample->current_priority ? sample_text(*sample->current_priority) : std::wstring();
     case TableColumn::kPriorityBoost:
         if (applied)
         {
@@ -437,7 +436,13 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
         {
             if (applied)
             {
-                return applied->group_affinity_readback ? DescribeAffinityReadback(*applied->group_affinity_readback) : std::wstring();
+                const auto& readback = applied->group_affinity_readback;
+                if (!readback)
+                {
+                    return {};
+                }
+                // sorts with the configured rows by group and mask
+                return sort_key ? platform::DescribeGroupAffinity(readback->group, readback->mask) : DescribeAffinityReadback(*readback);
             }
             const engine::ThreadAffinityConfig& affinity_config = config.affinity;
             return affinity_config.mode == engine::AffinityMode::kGroupAffinity ? platform::DescribeGroupAffinity(affinity_config.group_affinity.group, affinity_config.group_affinity.mask) : std::wstring();
@@ -473,7 +478,7 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
         }
         return {};
     case TableColumn::kContextSwitches:
-        return sample && sample->context_switches ? DescribeSampleValue(*sample, *sample->context_switches) : std::wstring();
+        return sample && sample->context_switches ? sample_text(*sample->context_switches) : std::wstring();
     default:
         return {};
     }

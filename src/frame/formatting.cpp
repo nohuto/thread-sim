@@ -91,7 +91,6 @@ std::wstring DescribeAffinityReadback(const platform::GroupAffinity& affinity)
     return L"Primary group " + std::to_wstring(affinity.group) + L", mask " + platform::FormatHex(affinity.mask, 16);
 }
 
-// digit-only text past the maximum saturates, overflow included
 std::optional<uint32_t> ParseClamped(std::wstring_view text, uint32_t minimum, uint32_t maximum)
 {
     if (const auto parsed = platform::ParseUnsigned(text))
@@ -99,7 +98,7 @@ std::optional<uint32_t> ParseClamped(std::wstring_view text, uint32_t minimum, u
         return static_cast<uint32_t>(std::clamp<uint64_t>(*parsed, minimum, maximum));
     }
     const std::wstring_view digits = win32ui::TrimView(text);
-    if (!digits.empty() && std::ranges::all_of(digits, [](wchar_t digit) { return digit >= L'0' && digit <= L'9'; }))
+    if (!digits.empty() && std::ranges::all_of(digits, [](wchar_t digit) { return platform::ParseUnsigned(std::wstring_view(&digit, 1)).has_value(); }))
     {
         return maximum;
     }

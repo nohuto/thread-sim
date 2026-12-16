@@ -31,7 +31,6 @@ namespace
 class ActivityDialog final : public win32ui::DialogWindow
 {
   public:
-    // period applies to every selected thread when any of them uses the shared mutex
     ActivityDialog(const engine::RunConfig& config, int focused, bool any_shared_mutex, engine::Field focus, std::wstring title)
         : activity_(config.threads[static_cast<size_t>(focused)].activity), uses_shared_mutex_(any_shared_mutex), focus_(focus), title_(std::move(title))
     {
@@ -142,13 +141,13 @@ class ActivityDialog final : public win32ui::DialogWindow
         {
             return true;
         }
-        if (code == EN_CHANGE)
-        {
-            edited_.insert(control);
-        }
         if (const auto value = ParseClamped(WindowText(control), minimum, maximum))
         {
             *target = *value;
+            if (code == EN_CHANGE)
+            {
+                edited_.insert(control);
+            }
         }
         if (code == EN_KILLFOCUS)
         {

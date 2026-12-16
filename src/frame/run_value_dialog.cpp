@@ -68,7 +68,6 @@ class RunValueDialog final : public win32ui::DialogWindow
         case IDOK:
             if (code == BN_CLICKED)
             {
-                // enter leaves focus in the field, so clamp here too
                 Clamp();
                 End(IDOK);
             }
@@ -95,7 +94,9 @@ class RunValueDialog final : public win32ui::DialogWindow
     void Clamp()
     {
         const bool duration = field_ == engine::Field::kRunDuration;
-        if (const auto value = ParseClamped(WindowText(edit_), duration ? engine::kMinRunDurationS : engine::kMinSampleIntervalMs, duration ? engine::kMaxRunDurationS : engine::kMaxSampleIntervalMs))
+        const uint32_t minimum = duration ? engine::kMinRunDurationS : engine::kMinSampleIntervalMs;
+        const uint32_t maximum = duration ? engine::kMaxRunDurationS : engine::kMaxSampleIntervalMs;
+        if (const auto value = ParseClamped(WindowText(edit_), minimum, maximum))
         {
             *Value() = *value;
         }

@@ -937,6 +937,7 @@ void MainWindow::ShowDetails(int row)
     auto window = std::make_unique<DetailsWindow>(key);
     if (!window->Open(hwnd_, *DetailsContentOf(key)))
     {
+        ShowError(hwnd_, L"Details", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
         return;
     }
     details_.push_back(std::move(window));
@@ -1742,11 +1743,11 @@ void MainWindow::EditThreadAffinity(int command)
     options.validate = [this, apply, selected](const PickerSelection& picked) {
         engine::RunConfig copy = config_;
         apply(copy, picked);
-        std::vector<PickerMessage> messages;
+        std::vector<std::wstring> errors;
         const auto process = platform::QueryProcessSettings();
         for (const auto& issue : engine::Validate(copy, environment_.topology, process ? process.value() : platform::ProcessSettings{}).issues)
         {
-            if (issue.scope != engine::IssueScope::kThread || std::find(selected.begin(), selected.end(), static_cast<uint32_t>(issue.thread)) == selected.end())
+            if (issue.severity != engine::IssueSeverity::kError || issue.scope != engine::IssueScope::kThread || std::ranges::find(selected, static_cast<uint32_t>(issue.thread)) == selected.end())
             {
                 continue;
             }
@@ -1761,13 +1762,12 @@ void MainWindow::EditThreadAffinity(int command)
                 continue;
             }
             const std::wstring text = (selected.size() > 1 ? copy.threads[static_cast<size_t>(issue.thread)].name + L": " : L"") + issue.message;
-            const bool error = issue.severity == engine::IssueSeverity::kError;
-            if (std::none_of(messages.begin(), messages.end(), [&](const PickerMessage& existing) { return existing.text == text; }))
+            if (std::ranges::find(errors, text) == errors.end())
             {
-                messages.push_back({error, text});
+                errors.push_back(text);
             }
         }
-        return messages;
+        return errors;
     };
     const auto picked = ShowProcessorPicker(hwnd_, options, environment_.topology, initial);
     if (!picked || !hwnd_)
@@ -1886,22 +1886,6 @@ void MainWindow::EditProcessPlacement(int command)
     initial.group = current->group;
     initial.mask = current->affinity;
     initial.selected_cpu_set_ids = current->default_cpu_set_ids;
-    if (!affinity)
-    {
-        options.validate = [this, &current](const PickerSelection& picked) {
-            platform::ProcessSettings process = current.value();
-            process.default_cpu_set_ids = picked.selected_cpu_set_ids;
-            std::vector<PickerMessage> messages;
-            for (const auto& issue : engine::Validate({}, environment_.topology, process).issues)
-            {
-                if (issue.field == engine::Field::kProcessDefaultCpuSets)
-                {
-                    messages.push_back({false, issue.message});
-                }
-            }
-            return messages;
-        };
-    }
     const auto picked = ShowProcessorPicker(hwnd_, options, environment_.topology, initial);
     if (!picked || !hwnd_)
     {

@@ -33,19 +33,13 @@ struct PickerSelection
     bool has_processor = true;
 };
 
-struct PickerMessage
-{
-    bool error = false;
-    std::wstring text;
-};
-
 struct PickerOptions
 {
     PickerMode mode = PickerMode::kBrowse;
     std::wstring title;
     // while true, errors block OK and the single processor cannot be cleared
     std::function<bool()> run_live;
-    std::function<std::vector<PickerMessage>(const PickerSelection&)> validate;
+    std::function<std::vector<std::wstring>(const PickerSelection&)> validate;
 };
 
 std::optional<PickerSelection> ShowProcessorPicker(HWND owner, const PickerOptions& options, const platform::Topology& topology, const PickerSelection& initial);

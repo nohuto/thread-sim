@@ -274,7 +274,7 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
     {
         win32ui::SortListViewItems(list_, sort_column_, false, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &rows_);
     }
-    // only grow widths while rows stay, changing values must not move columns
+    // only grow widths while rows stay, shorter values must not move columns
     if (MeasureColumns(!refilled))
     {
         FitColumns();
