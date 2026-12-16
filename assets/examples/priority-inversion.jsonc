@@ -6,8 +6,8 @@
 // when the order holds, "Medium" keeps "Low" from running, so "High" waits behind a lower priority thread
 //
 // on 23H2 a ready scan at a quantum end on CPU 1 can boost "Low" to 15 once it has been ready for more than 300 clock ticks (about 4.7s at 15.6ms)
-// the scan runs at most every 75 ticks, a recorded run saw the boost after about 4.8s, other runs can take longer
-// by then the work window of "Low" is over, so it releases the mutex in its boosted quantum and "High" can take it
+// the scan runs at most every 75 ticks, a separate two thread starvation probe on CPU 23 saw the boost after about 4.8s
+// if "Low" owns the mutex and the boosted quantum comes after its work window, it releases the mutex and "High" can take it
 // 9s is the configured end of the first work window of "High"
 
 {

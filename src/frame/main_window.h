@@ -97,7 +97,7 @@ class MainWindow final : public engine::NotificationSink
     void OnSelectionChanged();
     void ResetThreadKeys();
     int RunIndexOfRow(size_t row) const;
-    void ShowDetails();
+    void ShowDetails(int row);
     void UpdateDetails();
     std::optional<DetailsContent> DetailsContentOf(uint64_t key) const;
     std::wstring RunTipText() const;
@@ -192,6 +192,7 @@ class MainWindow final : public engine::NotificationSink
     bool close_pending_ = false;
     bool selection_update_pending_ = false;
     bool children_ready_ = false;
+    bool laid_out_ = false;
     bool other_sampling_paused_ = false;
     uint32_t other_threads_interval_ms_ = 0;
 #if defined(THREAD_SIM_DEV)

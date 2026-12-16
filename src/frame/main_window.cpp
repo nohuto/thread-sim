@@ -133,7 +133,7 @@ MainWindow::MainWindow(const AppOptions& options, ApplicationEnvironment environ
 MainWindow::~MainWindow()
 {
     post_target_.store(nullptr, std::memory_order_release);
-    // controller joins coordinator, keep it alive while a run is busy
+    // after this no run calls back into the window
     controller_.reset();
 }
 
@@ -327,10 +327,10 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             }
 #if defined(THREAD_SIM_DEV)
             const int64_t start = platform::QpcClock::Now();
+#endif
             OnCommand(id);
+#if defined(THREAD_SIM_DEV)
             perf_.Event("command", ElapsedMs(start), "id", id);
-#else
-            OnCommand(id);
 #endif
             return 0;
         }
@@ -364,10 +364,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             }
             if (header->hwndFrom == table_.hwnd() && header->code == NM_DBLCLK)
             {
-                // check box clicks never reach the list, PreTranslate takes them, other threads are read only
-                if (reinterpret_cast<NMITEMACTIVATE*>(lparam)->iItem >= 0 && table_.FocusedThread() >= 0)
+                if (const int thread = table_.ThreadAt(reinterpret_cast<NMITEMACTIVATE*>(lparam)->iItem); thread >= 0)
                 {
-                    OnCommand(cmd::kThreadDetails);
+                    ShowDetails(thread);
                 }
                 return 0;
             }
@@ -430,7 +429,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         return 0;
     case kSelectionMessage:
-        // skip if OnSelectionChanged ran explicitly after posting
         if (selection_update_pending_)
         {
             OnSelectionChanged();
@@ -481,6 +479,11 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             {
                 KillTimer(hwnd_, kPollTimer);
             }
+            else if (snapshot_ && snapshot_->final)
+            {
+                // the reap timer set after the final snapshot can be missing
+                SetTimer(hwnd_, kReapTimer, 20, nullptr);
+            }
             return 0;
         }
         if (wparam == kOtherThreadsTimer)
@@ -490,10 +493,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         if (wparam == kCloseRetryTimer)
         {
-            if (win32ui::ModalDepth() == 0)
+            if (win32ui::ModalDepth() == 0 && PostMessageW(hwnd_, WM_CLOSE, 0, 0))
             {
                 KillTimer(hwnd_, kCloseRetryTimer);
-                PostMessageW(hwnd_, WM_CLOSE, 0, 0);
             }
             return 0;
         }
@@ -627,7 +629,7 @@ bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) c
         return !busy;
     case cmd::kProcessAffinity:
     case cmd::kProcessCpuSets:
-        return !busy || RunLive();
+        return !busy || active;
     case cmd::kRunSuspend:
         return active && any_state({engine::ThreadRunState::kPending, engine::ThreadRunState::kWorking, engine::ThreadRunState::kResting});
     case cmd::kRunResume:
@@ -647,7 +649,7 @@ bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) c
         }
         if (id >= cmd::kProcessPriorityFirst && id <= cmd::kProcessPriorityLast)
         {
-            return !busy || RunLive();
+            return !busy || active;
         }
         if ((id >= cmd::kRunDurationFirst && id <= cmd::kRunDurationLast) || (id >= cmd::kViewUpdateSpeedFirst && id <= cmd::kViewUpdateSpeedLast))
         {
@@ -916,9 +918,8 @@ int MainWindow::RunIndexOfRow(size_t row) const
     return found == run_keys_.end() ? -1 : static_cast<int>(found - run_keys_.begin());
 }
 
-void MainWindow::ShowDetails()
+void MainWindow::ShowDetails(int row)
 {
-    const int row = RepresentativeThread(table_.SelectedThreads());
     if (row < 0 || static_cast<size_t>(row) >= thread_keys_.size())
     {
         return;
@@ -1130,7 +1131,7 @@ void MainWindow::OnCommand(int id)
         EditThreadActivity();
         break;
     case cmd::kThreadDetails:
-        ShowDetails();
+        ShowDetails(RepresentativeThread(table_.SelectedThreads()));
         break;
     case cmd::kThreadBoost:
         ToggleThreadPriorityBoost();
@@ -1312,7 +1313,7 @@ void MainWindow::StartRun()
 
 void MainWindow::OnSnapshotReady()
 {
-    // leaving the snapshot untaken suppresses notifications, timer takes the latest
+    // leaving the snapshot untaken suppresses notifications
     const double since = ElapsedMs(last_apply_qpc_);
     if (since >= kMinSnapshotApplyMs)
     {
@@ -1408,9 +1409,14 @@ void MainWindow::AddThread(bool duplicate)
     {
         thread.name = engine::NextThreadName(config_);
     }
-    else if (thread.name.size() + kCopySuffix.size() <= engine::kMaxNameLength)
+    else
     {
-        thread.name += kCopySuffix;
+        size_t keep = std::min(thread.name.size(), engine::kMaxNameLength - kCopySuffix.size());
+        if (keep < thread.name.size() && IS_HIGH_SURROGATE(thread.name[keep - 1]))
+        {
+            --keep;
+        }
+        thread.name.replace(keep, std::wstring::npos, kCopySuffix);
     }
     const size_t insert_at = duplicate && !selected.empty() ? selected.front() + 1 : config_.threads.size();
     config_.threads.insert(config_.threads.begin() + static_cast<ptrdiff_t>(insert_at), std::move(thread));
@@ -1510,7 +1516,7 @@ std::wstring MainWindow::ToolTipText(int command) const
 
 void MainWindow::ShowDurationMenu(const RECT& button)
 {
-    // menu bar owns the popup, WM_INITMENUPOPUP updates it like the run duration menu
+    // menu bar owns the popup
     const int command = win32ui::TrackDropdownMenu(menu_.duration_menu(), button, hwnd_);
     if (command && hwnd_)
     {
@@ -1687,9 +1693,7 @@ void MainWindow::EditThreadAffinity(int command)
     options.title = (command == cmd::kThreadAffinity ? L"Affinity of " : command == cmd::kThreadCpuSets ? L"CPU Sets of "
                                                                                                         : L"Ideal processor of ") +
                     scope;
-    // a running thread always keeps an ideal processor, it cannot be cleared
-    options.allow_none = command == cmd::kThreadIdeal && !RunLive();
-    options.errors_block_ok = RunLive();
+    options.run_live = [this] { return RunLive(); };
     PickerSelection initial;
     initial.group = current.group_affinity.group;
     initial.mask = current.mode == engine::AffinityMode::kGroupAffinity ? current.group_affinity.mask : 0;
@@ -1846,9 +1850,10 @@ void MainWindow::ShowAbout()
 
 void MainWindow::SetProcessPriorityClass(DWORD priority_class)
 {
-    DWORD applied = priority_class;
+    platform::Result<DWORD> applied = priority_class;
     const auto apply = [&] { return platform::SetProcessPriorityClassValue(priority_class, &applied); };
-    const platform::Status status = RunLive() ? controller_->ApplyProcessChange(L"priority_class", [&] { return platform::PriorityClassLabel(applied); }, apply) : apply();
+    const auto value = [&] { return applied ? platform::PriorityClassLabel(applied.value()) : L"Unknown, " + applied.error().Describe(); };
+    const platform::Status status = RunLive() ? controller_->ApplyProcessChange(L"priority_class", value, apply) : apply();
     if (!status)
     {
         ShowError(hwnd_, L"Priority Class", L"The priority class could not be set.", status.error());
@@ -1856,31 +1861,32 @@ void MainWindow::SetProcessPriorityClass(DWORD priority_class)
     }
     if (!applied)
     {
-        SetStatusMessage(L"Priority class set, reading it back failed");
+        SetStatusMessage(L"Priority class set, reading it back failed: " + applied.error().Describe());
     }
-    else if (applied != priority_class)
+    else if (applied.value() != priority_class)
     {
-        SetStatusMessage(L"Windows set " + platform::PriorityClassLabel(applied) + L", " + platform::PriorityClassLabel(priority_class) + L" needs SeIncreaseBasePriorityPrivilege");
+        SetStatusMessage(L"Windows set " + platform::PriorityClassLabel(applied.value()) + L", " + platform::PriorityClassLabel(priority_class) + L" needs SeIncreaseBasePriorityPrivilege");
     }
 }
 
 void MainWindow::EditProcessPlacement(int command)
 {
     const auto current = platform::QueryProcessSettings();
-    const wchar_t* title = command == cmd::kProcessAffinity ? L"Process affinity" : L"Process CPU Sets";
+    const bool affinity = command == cmd::kProcessAffinity;
+    const wchar_t* title = affinity ? L"Process affinity" : L"Process CPU Sets";
     if (!current)
     {
         ShowError(hwnd_, title, L"The process settings could not be read.", current.error());
         return;
     }
     PickerOptions options;
-    options.mode = command == cmd::kProcessAffinity ? PickerMode::kGroupAffinity : PickerMode::kCpuSets;
+    options.mode = affinity ? PickerMode::kGroupAffinity : PickerMode::kCpuSets;
     options.title = title;
     PickerSelection initial;
     initial.group = current->group;
     initial.mask = current->affinity;
     initial.selected_cpu_set_ids = current->default_cpu_set_ids;
-    if (command == cmd::kProcessCpuSets)
+    if (!affinity)
     {
         options.validate = [this, &current](const PickerSelection& picked) {
             platform::ProcessSettings process = current.value();
@@ -1901,20 +1907,43 @@ void MainWindow::EditProcessPlacement(int command)
     {
         return;
     }
-    if (command == cmd::kProcessAffinity && picked->group != current->group)
+    platform::Status status;
+    if (affinity)
     {
-        SetStatusMessage(L"The process affinity applies to its primary group " + std::to_wstring(current->group));
-        return;
+        if (picked->group != current->group)
+        {
+            SetStatusMessage(L"The process affinity applies to its primary group " + std::to_wstring(current->group));
+            return;
+        }
+        const uint64_t mask = picked->mask ? picked->mask : current->system_affinity;
+        if (mask == current->affinity)
+        {
+            return;
+        }
+        const auto apply = [&] { return platform::SetProcessAffinity(mask); };
+        status = RunLive() ? controller_->ApplyProcessChange(L"process_affinity", [&] { return platform::DescribeGroupAffinity(current->group, mask); }, apply) : apply();
     }
-    const bool affinity = command == cmd::kProcessAffinity;
-    if (affinity ? picked->mask == current->affinity : picked->selected_cpu_set_ids == current->default_cpu_set_ids)
+    else
     {
-        return;
+        std::vector<uint32_t> ids = picked->selected_cpu_set_ids;
+        // the picker lists only the CPU Sets of this topology, other assigned IDs stay
+        for (uint32_t id : current->default_cpu_set_ids)
+        {
+            if (std::ranges::none_of(environment_.topology.cpu_sets, [id](const platform::CpuSetInfo& set) { return set.id == id; }))
+            {
+                ids.push_back(id);
+            }
+        }
+        std::ranges::sort(ids);
+        std::vector<uint32_t> assigned = current->default_cpu_set_ids;
+        std::ranges::sort(assigned);
+        if (ids == assigned)
+        {
+            return;
+        }
+        const auto apply = [&] { return platform::SetProcessDefaultCpuSetIds(ids); };
+        status = RunLive() ? controller_->ApplyProcessChange(L"process_default_cpu_sets", [&] { return DescribeCpuSetIds(ids); }, apply) : apply();
     }
-    const auto mask = picked->mask ? picked->mask : current->system_affinity;
-    const auto apply = [&] { return affinity ? platform::SetProcessAffinity(mask) : platform::SetProcessDefaultCpuSetIds(picked->selected_cpu_set_ids); };
-    const auto value = [&] { return affinity ? platform::DescribeGroupAffinity(current->group, mask) : DescribeCpuSetIds(picked->selected_cpu_set_ids); };
-    const platform::Status status = RunLive() ? controller_->ApplyProcessChange(affinity ? L"process_affinity" : L"process_default_cpu_sets", value, apply) : apply();
     if (!status)
     {
         ShowError(hwnd_, title, L"The setting could not be applied.", status.error());
@@ -1924,7 +1953,6 @@ void MainWindow::EditProcessPlacement(int command)
     {
         SetStatusMessage(L"The process affinity is set to all processors of group " + std::to_wstring(current->group));
     }
-    // cpu set flags mark the process defaults, thread affinities validate against the new process affinity
     RefreshEnvironment();
 }
 
@@ -1965,7 +1993,7 @@ void MainWindow::SampleOtherThreads()
     {
         KillTimer(hwnd_, kOtherThreadsTimer);
         other_threads_interval_ms_ = 0;
-        // held process handles would keep exited processes alive
+        // held handles would keep the objects of exited processes allocated
         other_sampler_.Reset();
         return;
     }
@@ -2007,7 +2035,8 @@ void MainWindow::SaveSettings(bool report_failure)
         return;
     }
     bool maximized = false;
-    if (win32ui::CaptureNormalRect(hwnd_, &settings_.window, &maximized))
+    // a startup dialog can end the session before RestorePlacement shows the frame
+    if (IsWindowVisible(hwnd_) && win32ui::CaptureNormalRect(hwnd_, &settings_.window, &maximized))
     {
         settings_.has_window = true;
         settings_.window_dpi = win32ui::DpiOverride() ? GetDpiForWindow(hwnd_) : dpi_;

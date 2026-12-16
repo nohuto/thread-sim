@@ -131,7 +131,8 @@ void MainWindow::Layout()
     GetClientRect(hwnd_, &client);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
-    // children move without redraw and repaint once, so no pixels are copied from moved siblings
+    laid_out_ = true;
+    // children move without redraw, so no pixels are copied from moved siblings
     const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
     const int toolbar_height = settings_.show_toolbar ? win32ui::ToolbarHeight(toolbar_) : 0;
     SetWindowPos(toolbar_, nullptr, 0, 0, width, toolbar_height, flags);
@@ -159,15 +160,10 @@ void MainWindow::ShowBars()
 void MainWindow::OnDpiChanged(UINT dpi, const RECT* suggested)
 {
     dpi_ = dpi;
-    // refreshes the table too, its columns follow the DPI
     ReplaceFonts(dpi_);
-    RECT before = {};
-    GetClientRect(hwnd_, &before);
+    laid_out_ = false;
     win32ui::ApplySuggestedRect(hwnd_, suggested);
-    RECT after = {};
-    GetClientRect(hwnd_, &after);
-    // a size change already ran Layout through WM_SIZE
-    if (EqualRect(&before, &after))
+    if (!laid_out_)
     {
         Layout();
     }

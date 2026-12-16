@@ -51,7 +51,7 @@ struct ValidationIssue
 {
     IssueSeverity severity = IssueSeverity::kError;
     IssueScope scope = IssueScope::kRun;
-    int thread = -1; // index into the run threads, thread scope only
+    int thread = -1;
     Field field = Field::kNone;
     std::wstring message;
 };

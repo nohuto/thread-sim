@@ -78,7 +78,13 @@ const wchar_t* ShortcutText(int command)
 
 std::wstring CustomValueMenuText(std::wstring_view value)
 {
-    return value.empty() ? L"&Custom..." : L"&Custom (" + std::wstring(value) + L")...";
+    if (value.empty())
+    {
+        return L"&Custom...";
+    }
+    std::wstring text = L"&Custom (";
+    text.append(value).append(L")...");
+    return text;
 }
 
 HMENU BuildActivityMenu()

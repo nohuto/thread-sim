@@ -38,10 +38,10 @@ inline constexpr int kThreadBoost = 40207;
 inline constexpr int kThreadAffinity = 40208;
 inline constexpr int kThreadCpuSets = 40209;
 inline constexpr int kThreadIdeal = 40210;
-inline constexpr int kThreadPriorityFirst = 40231; // plus an index into engine::kAllRelativeThreadPriorities
+inline constexpr int kThreadPriorityFirst = 40231;
 inline constexpr int kThreadPriorityLast = 40237;
 inline constexpr int kThreadActive = 40216;
-inline constexpr int kThreadActivityFirst = 40217; // plus engine::ActivityLevel, low to maximum
+inline constexpr int kThreadActivityFirst = 40217;
 inline constexpr int kThreadActivityLast = 40220;
 inline constexpr int kThreadActivityCustom = 40221;
 inline constexpr int kThreadDetails = 40222;
@@ -53,7 +53,7 @@ inline constexpr int kRunResume = 40303;
 inline constexpr int kRunStopSelected = 40304;
 inline constexpr int kRunStopAll = 40305;
 inline constexpr int kRunDurationUnlimited = 40309;
-inline constexpr int kRunDurationFirst = 40310; // plus an index into kDurationPresets
+inline constexpr int kRunDurationFirst = 40310;
 inline constexpr int kRunDurationLast = 40315;
 inline constexpr int kRunDurationCustom = 40316;
 
@@ -66,7 +66,7 @@ inline constexpr int kViewRefresh = 40406;
 inline constexpr int kViewShowAllThreads = 40407;
 inline constexpr int kViewGridLines = 40408;
 inline constexpr int kViewToolbar = 40409;
-inline constexpr int kViewUpdateSpeedFirst = 40410; // plus an index into kUpdateSpeedPresets
+inline constexpr int kViewUpdateSpeedFirst = 40410;
 inline constexpr int kViewUpdateSpeedLast = 40415;
 inline constexpr int kViewUpdateSpeedCustom = 40416;
 inline constexpr int kViewStatusBar = 40417;
@@ -75,13 +75,13 @@ inline constexpr int kThemePresets = 40419;
 
 inline constexpr int kHelpAbout = 40501;
 
-inline constexpr int kProcessPriorityFirst = 40701; // plus an index into kPriorityClasses
+inline constexpr int kProcessPriorityFirst = 40701;
 inline constexpr int kProcessPriorityLast = 40706;
 inline constexpr int kProcessAffinity = 40710;
 inline constexpr int kProcessCpuSets = 40711;
 
 #if defined(THREAD_SIM_DEV)
-inline constexpr int kDevSimulateDpiFirst = 40621; // 96, 120, 144, 192
+inline constexpr int kDevSimulateDpiFirst = 40621;
 inline constexpr int kDevSimulateDpiLast = 40624;
 #endif
 

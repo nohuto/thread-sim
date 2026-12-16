@@ -8,11 +8,15 @@
 
 #include <win32ui/json/reader.h>
 #include <win32ui/json/writer.h>
+#include <win32ui/system/file_io.h>
+#include <win32ui/system/strings.h>
 
 #include <windows.h>
 
+#include <optional>
 #include <set>
 #include <span>
+#include <string>
 
 namespace thread_sim::engine
 {
@@ -85,7 +89,6 @@ void WriteThread(JsonWriter& writer, const ThreadConfig& thread)
     writer.EndObject();
 }
 
-// missing keys take their defaults and produce warnings
 std::span<const std::wstring_view> RequiredKeys(std::wstring_view path)
 {
     if (path == L"document")
@@ -222,6 +225,10 @@ class ConfigParser
         std::wstring first_unknown;
         size_t unknown = 0;
         const bool ok = reader_.Object([&](const std::wstring& key) {
+            if (seen.contains(key))
+            {
+                return reader_.Fail(L"Duplicate key \"" + key + L"\" in " + where + L".");
+            }
             bool handled = false;
             if (!handler(key, &handled))
             {
@@ -235,17 +242,14 @@ class ConfigParser
                 }
                 return reader_.Skip();
             }
-            if (!seen.insert(key).second)
-            {
-                return reader_.Fail(L"Duplicate key \"" + key + L"\" in " + where + L".");
-            }
+            seen.insert(key);
             return true;
         });
         if (!ok)
         {
             return false;
         }
-        // one notice per object, a small file can hold hundreds of thousands of unknown keys
+        // a small file can hold hundreds of thousands of unknown keys
         if (unknown == 1)
         {
             loaded_->warnings.push_back(L"Ignored unknown key \"" + first_unknown + L"\" in " + where + L".");
@@ -610,6 +614,15 @@ platform::Result<LoadedConfig> ParseRunConfig(std::wstring_view text)
 platform::Status SaveRunConfig(const std::wstring& path, const RunConfig& config, const platform::Topology& topology)
 {
     const std::wstring text = SerializeRunConfig(config, topology);
+    const std::optional<std::string> bytes = win32ui::WideToUtf8(text);
+    if (!bytes)
+    {
+        return platform::FormatError(L"Encode UTF-8", L"The text contains invalid UTF-16.").WithContext(path);
+    }
+    if (bytes->size() > platform::kMaxConfigFileBytes)
+    {
+        return platform::FormatError(L"Save config", L"The config is larger than the supported file size.").WithContext(path);
+    }
     // Open must read back every file Save writes
     auto parsed = ParseRunConfig(text);
     if (!parsed)
@@ -619,12 +632,11 @@ platform::Status SaveRunConfig(const std::wstring& path, const RunConfig& config
         error.context = path;
         return error;
     }
-    const int bytes = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    if (static_cast<uint64_t>(bytes) > platform::kMaxConfigFileBytes)
+    if (const DWORD code = win32ui::WriteFileAtomic(path.c_str(), *bytes))
     {
-        return platform::FormatError(L"Save config", L"The config is larger than the supported file size.").WithContext(path);
+        return platform::Win32Error(code, L"Write file").WithContext(path);
     }
-    return platform::WriteUtf8FileAtomic(path, text);
+    return platform::Status::Ok();
 }
 
 platform::Result<LoadedConfig> LoadRunConfig(const std::wstring& path)

@@ -18,7 +18,7 @@ namespace thread_sim::engine
 
 struct TopologyFingerprint
 {
-    std::vector<uint64_t> group_masks; // active processor mask per group
+    std::vector<uint64_t> group_masks;
     uint32_t cpu_set_count = 0;
     uint64_t cpu_set_hash = 0; // id, group and logical processor of each CPU Set in enumeration order
 

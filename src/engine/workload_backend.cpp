@@ -157,6 +157,12 @@ class ProcessBoost
                 for (const auto& thread : threads.value())
                 {
                     win32ui::UniqueHandle handle(OpenThread(THREAD_QUERY_LIMITED_INFORMATION | THREAD_SET_LIMITED_INFORMATION, FALSE, thread.thread_id));
+                    FILETIME created{}, exited{}, kernel{}, user{};
+                    // a recycled id can name a thread of another process
+                    if (handle && GetThreadTimes(handle.get(), &created, &exited, &kernel, &user) && platform::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
+                    {
+                        continue;
+                    }
                     BOOL own = FALSE;
                     if (handle && GetThreadPriorityBoost(handle.get(), &own))
                     {
@@ -324,6 +330,7 @@ class Execution
             Finish(RunState::kFailed);
             return;
         }
+        base_.coordinator_time_critical = true;
         if (!CreateEvents())
         {
             Finish(RunState::kFailed);
@@ -483,15 +490,16 @@ class Execution
             auto& outcome = observed.applied.waitable_timer;
             outcome.attempted = true;
             const bool high = config.activity.waitable_timer_kind == WaitableTimerKind::kHighResolution;
-            thread.timer.reset(CreateWaitableTimerExW(nullptr, nullptr, high ? CREATE_WAITABLE_TIMER_HIGH_RESOLUTION : 0, TIMER_ALL_ACCESS));
-            DWORD error = GetLastError();
 #if defined(THREAD_SIM_DEV)
-            if (high && options_.force_high_resolution_fallback)
-            {
-                thread.timer.reset();
-                error = ERROR_INVALID_PARAMETER;
-            }
+            const bool forced = high && options_.force_high_resolution_fallback;
+#else
+            const bool forced = false;
 #endif
+            if (!forced)
+            {
+                thread.timer.reset(CreateWaitableTimerExW(nullptr, nullptr, high ? CREATE_WAITABLE_TIMER_HIGH_RESOLUTION : 0, TIMER_ALL_ACCESS));
+            }
+            const DWORD error = forced ? ERROR_INVALID_PARAMETER : GetLastError();
             if (!thread.timer && high && error == ERROR_INVALID_PARAMETER)
             {
                 outcome.error = platform::Win32Error(error, L"CreateWaitableTimerExW (high resolution)").WithContext(identity);
@@ -579,15 +587,16 @@ class Execution
         {
             return true;
         }
-        waker_timer_.reset(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
-        DWORD high_error = GetLastError();
 #if defined(THREAD_SIM_DEV)
-        if (options_.force_high_resolution_fallback)
-        {
-            waker_timer_.reset();
-            high_error = ERROR_INVALID_PARAMETER;
-        }
+        const bool forced = options_.force_high_resolution_fallback;
+#else
+        const bool forced = false;
 #endif
+        if (!forced)
+        {
+            waker_timer_.reset(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
+        }
+        const DWORD high_error = forced ? ERROR_INVALID_PARAMETER : GetLastError();
         if (!waker_timer_)
         {
             auto error = platform::Win32Error(high_error, L"CreateWaitableTimerExW (waker high resolution)");
@@ -1316,10 +1325,10 @@ class Execution
 #if defined(THREAD_SIM_DEV)
                 ++sampled;
                 const int64_t read_started = QpcClock::Now();
+#endif
                 ReadThreadPolicy(thread.handle.get(), observed.applied);
+#if defined(THREAD_SIM_DEV)
                 readback_ticks += QpcClock::Now() - read_started;
-#else
-                ReadThreadPolicy(thread.handle.get(), observed.applied);
 #endif
             }
             if (context_.Desired(thread.index) == ThreadRequest::kSuspend && observed.state != ThreadRunState::kSuspended &&

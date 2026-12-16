@@ -26,15 +26,14 @@ std::wstring StartName(uintptr_t address)
     {
         return {};
     }
-    HMODULE module = nullptr;
     // a counted reference keeps the module loaded during the path lookup
-    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(address), &module))
+    win32ui::UniqueNullable<HMODULE, decltype([](HMODULE loaded) { FreeLibrary(loaded); })> module;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(address), module.put()))
     {
-        const std::wstring path = win32ui::ModulePath(module);
-        FreeLibrary(module);
+        const std::wstring path = win32ui::ModulePath(module.get());
         if (!path.empty())
         {
-            return win32ui::FileName(path) + L"+" + platform::FormatHex(address - reinterpret_cast<uintptr_t>(module));
+            return win32ui::FileName(path) + L"+" + platform::FormatHex(address - reinterpret_cast<uintptr_t>(module.get()));
         }
     }
     return platform::FormatHex(address);
@@ -137,7 +136,7 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
                 result.push_back(std::move(snapshot));
                 continue;
             }
-            // the listed thread exited and its id names a newer thread
+            // not the listed thread
             if (platform::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
             {
                 cache_.erase(found);
@@ -175,17 +174,17 @@ void ProcessThreadSampler::ReadName(CachedThread& cached, OtherThreadSnapshot& s
     if (get_description && (!cached.description_qpc || now - *cached.description_qpc >= 3 * platform::QpcClock::Frequency()))
     {
         win32ui::UniqueLocal<PWSTR> description;
-        const HRESULT hr = get_description(cached.handle.get(), description.put());
-        if (SUCCEEDED(hr))
+        cached.description_hr = get_description(cached.handle.get(), description.put());
+        if (SUCCEEDED(cached.description_hr))
         {
             cached.has_description = description && *description.get();
             cached.name = cached.has_description ? description.get() : L"";
         }
-        else
-        {
-            snapshot.error = platform::HResultError(hr, L"GetThreadDescription");
-        }
         cached.description_qpc = now;
+    }
+    if (FAILED(cached.description_hr))
+    {
+        snapshot.error = platform::HResultError(cached.description_hr, L"GetThreadDescription");
     }
     if (!cached.has_description)
     {

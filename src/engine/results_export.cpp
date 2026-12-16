@@ -383,8 +383,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     {
         const RunSnapshot& snapshot = *input.snapshot;
         const uint32_t build = snapshot.environment ? snapshot.environment->windows_build : input.environment.windows_build;
-        // the gate opens only after the coordinator priority was raised
-        snapshot.origin_qpc ? writer.String(L"coordinator_thread_priority", L"time_critical") : writer.Null(L"coordinator_thread_priority");
+        snapshot.coordinator_time_critical ? writer.String(L"coordinator_thread_priority", L"time_critical") : writer.Null(L"coordinator_thread_priority");
         writer.String(L"run_id", snapshot.run_id);
         writer.String(L"state", StateKey(snapshot.state));
         writer.String(L"started_utc", snapshot.started_utc);
@@ -598,10 +597,10 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     return writer.Take();
 }
 
-platform::Status ExportResults(const std::wstring& base_path, const ExportInput& input)
+platform::Status ExportResults(const std::wstring& base_path, const ExportInput& input, std::optional<platform::Error>* leftover_backup)
 {
     const std::wstring csv_path = base_path + L".csv";
-    // the previous CSV stays aside until the JSON is written, so a failure leaves the pair of one run
+    // the previous CSV stays aside until the JSON is written
     const std::wstring aside = csv_path + win32ui::RandomFileSuffix(L".bak");
     const DWORD attributes = GetFileAttributesW(csv_path.c_str());
     // a directory isnt a previous export, the write below fails on it
@@ -619,19 +618,25 @@ platform::Status ExportResults(const std::wstring& base_path, const ExportInput&
     }
     if (status)
     {
-        if (moved)
+        if (moved && !DeleteFileW(aside.c_str()))
         {
-            DeleteFileW(aside.c_str());
+            *leftover_backup = platform::LastWin32Error(L"Delete the previous CSV").WithContext(aside);
         }
+        return status;
     }
-    else if (moved && !MoveFileExW(aside.c_str(), csv_path.c_str(), MOVEFILE_REPLACE_EXISTING))
+    const auto cleanup_failed = [&](std::wstring_view operation, const std::wstring& path) {
+        const platform::Error cleanup = platform::LastWin32Error(operation).WithContext(path);
+        platform::Error error;
+        error.detail = status.error().Describe() + L"\n" + cleanup.Describe();
+        return platform::Status(std::move(error));
+    };
+    if (moved && !MoveFileExW(aside.c_str(), csv_path.c_str(), MOVEFILE_REPLACE_EXISTING))
     {
-        // the new CSV stays, the error names where the previous one is
-        return platform::LastWin32Error(L"Restore the previous CSV").WithContext(aside);
+        return cleanup_failed(L"Restore the previous CSV", aside);
     }
-    else if (!moved && csv_written)
+    if (!moved && csv_written && !DeleteFileW(csv_path.c_str()))
     {
-        DeleteFileW(csv_path.c_str());
+        return cleanup_failed(L"Delete the new CSV", csv_path);
     }
     return status;
 }

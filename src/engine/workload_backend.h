@@ -18,7 +18,6 @@ struct SampleMeasurement
 };
 #endif
 
-// test hooks, empty outside dev builds
 struct WorkloadOptions
 {
 #if defined(THREAD_SIM_DEV)

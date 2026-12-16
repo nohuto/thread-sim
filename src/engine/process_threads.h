@@ -36,6 +36,7 @@ class ProcessThreadSampler
         std::wstring start_name;
         bool has_description = false;
         bool queried_start = false;
+        HRESULT description_hr = S_OK;
         std::optional<int64_t> description_qpc;
         std::optional<uint64_t> cycles;
         std::optional<uint64_t> system_cycles;

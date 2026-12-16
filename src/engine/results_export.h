@@ -9,6 +9,7 @@
 #include "platform/error.h"
 #include "platform/topology.h"
 
+#include <optional>
 #include <string>
 
 namespace thread_sim::engine
@@ -26,6 +27,6 @@ struct ExportInput
 std::wstring BuildThreadResultsCsv(const ExportInput& input);
 std::wstring BuildRunMetadataJson(const ExportInput& input);
 
-platform::Status ExportResults(const std::wstring& base_path, const ExportInput& input);
+platform::Status ExportResults(const std::wstring& base_path, const ExportInput& input, std::optional<platform::Error>* leftover_backup);
 
 }

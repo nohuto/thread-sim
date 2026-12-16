@@ -348,7 +348,6 @@ void ThreadTable::ReadColumnEdges()
     for (size_t column = 0; column < kColumnCount; ++column)
     {
         RECT rect = {};
-        // hidden column has no cells to repaint
         win32ui::ListColumnRect(list_, static_cast<int>(column), &rect);
         column_edges_[column] = {rect.left, rect.right};
     }

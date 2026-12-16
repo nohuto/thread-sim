@@ -170,6 +170,7 @@ struct RunSnapshot
     int64_t qpc_frequency = 0;
     // thread cycles per second measured against qpc, only for cpu time estimates
     std::optional<double> cycle_counter_hz;
+    bool coordinator_time_critical = false;
     int64_t origin_qpc = 0;
     int64_t end_qpc = 0;
     std::optional<platform::Error> failure;

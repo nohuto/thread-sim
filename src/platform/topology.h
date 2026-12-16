@@ -62,7 +62,7 @@ struct CoreInfo
 struct CacheInfo
 {
     uint8_t level = 0;
-    uint8_t type = 0; // PROCESSOR_CACHE_TYPE
+    uint8_t type = 0;
     std::vector<GroupAffinity> processors;
 };
 

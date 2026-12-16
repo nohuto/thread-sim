@@ -88,7 +88,7 @@ struct ThreadPolicyRequest
     ThreadAffinityConfig affinity;
 };
 
-// shared by ui, coordinator and workers, only the coordinator publishes
+// shared by ui, coordinator and workers
 class RunContext
 {
   public:

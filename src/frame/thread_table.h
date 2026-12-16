@@ -94,7 +94,7 @@ class ThreadTable
     std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>> others_;
     std::vector<int> view_;
     std::vector<int> other_view_;
-    bool others_moved_ = false; // thread list changed, requires full row refresh
+    bool others_moved_ = false; // other thread rows still index the replaced list
     std::vector<uint32_t> kept_selected_others_;
     uint32_t kept_focused_other_ = 0;
     uint32_t kept_mark_other_ = 0;
@@ -102,7 +102,7 @@ class ThreadTable
     bool sort_ascending_ = true;
     win32ui::SortKeys sort_earlier_;
     mutable wchar_t text_[512] = {};
-    std::vector<CellTexts> shown_; // cell text as last painted
+    std::vector<CellTexts> shown_; // compared with new text so only changed cells repaint
     std::array<std::pair<int, int>, static_cast<size_t>(TableColumn::kCount)> column_edges_ = {};
     RECT row_bounds_ = {};
 };

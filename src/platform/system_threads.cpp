@@ -230,7 +230,7 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
 
 void SystemThreadQuery::AddSystemCycles()
 {
-    // handles kept since the listing read the final cycles of exited processes, as system informer does
+    // handles kept since the listing read the final cycles of exited processes
     std::sort(cycles_.begin(), cycles_.end(), [](const auto& left, const auto& right) { return left.process_id < right.process_id; });
     uint64_t total = system_cycles_.value_or(0);
     auto previous = previous_cycles_.begin();
