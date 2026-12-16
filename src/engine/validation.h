@@ -37,6 +37,7 @@ enum class Field : uint16_t
     kGroupAffinityGroup,
     kGroupAffinityMask,
     kSelectedCpuSets,
+    kProcessDefaultCpuSets,
     kIdealProcessor,
     kPeriod,
     kWorkPercent,

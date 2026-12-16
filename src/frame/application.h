@@ -16,12 +16,13 @@ struct AppOptions
 {
     std::wstring data_dir;
     std::wstring config_path;
-    // dev builds only, otherwise command line parsing rejects these
+#if defined(THREAD_SIM_DEV)
     std::optional<size_t> dev_fail_setter;
     UINT dev_dpi = 0;
     int dev_font_points = 0;
     uint16_t dev_groups = 0;
     std::wstring dev_perf_log;
+#endif
 };
 
 int RunApplication(HINSTANCE instance, const AppOptions& options, int show_command);

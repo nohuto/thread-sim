@@ -1,6 +1,6 @@
-// two 'Busy' threads on separate logical CPUs for 15s, one with priority boost and one without
+// two "Busy" threads on separate logical CPUs for 15s, one with priority boost and one without
 //
-// use 'Normal' process priority and keep thread-sim in the FG, with PsPrioritySeparation > 0 
+// use "Normal" process priority and keep thread-sim in the FG, with PsPrioritySeparation > 0
 // each worker works in the first 75ms of each 100ms period and waits on a timer for the next period
 
 {

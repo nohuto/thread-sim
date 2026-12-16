@@ -106,7 +106,9 @@ struct Topology
     const CpuSetInfo* FindCpuSet(uint32_t id) const noexcept;
     const ProcessorGroupInfo* FindGroup(uint16_t group) const noexcept;
     uint32_t ActiveProcessorCount() const noexcept;
+#if defined(THREAD_SIM_DEV)
     std::vector<uint8_t> EfficiencyClasses() const;
+#endif
 };
 
 Result<Topology> QueryTopology();

@@ -42,8 +42,7 @@ target_link_libraries(thread-sim PRIVATE thread_sim_frame)
 target_link_options(thread-sim PRIVATE /MANIFEST:NO /DEPENDENTLOADFLAG:0x800)
 set_property(TARGET thread-sim PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 
-if (EXISTS "${PROJECT_SOURCE_DIR}/tests/unit/CMakeLists.txt")
-    enable_testing()
+if (THREAD_SIM_DEV AND EXISTS "${PROJECT_SOURCE_DIR}/tests/unit/CMakeLists.txt")
     add_subdirectory(tests/unit)
 endif()
 

@@ -35,6 +35,7 @@ namespace thread_sim::frame
 inline constexpr wchar_t kMainWindowClass[] = L"thread-sim.MainWindow";
 inline constexpr UINT kSnapshotMessage = WM_APP + 1;
 
+#if defined(THREAD_SIM_DEV)
 double MsSinceProcessStart();
 
 // development timing log as JSON lines, --dev perf log
@@ -49,6 +50,7 @@ class PerfLog
   private:
     FILE* file_ = nullptr;
 };
+#endif
 
 struct ApplicationEnvironment
 {
@@ -73,10 +75,6 @@ class MainWindow final : public engine::NotificationSink
         return hwnd_;
     }
     bool PreTranslate(MSG* message);
-    PerfLog& perf() noexcept
-    {
-        return perf_;
-    }
 
     bool NotifySnapshotReady() noexcept override;
 
@@ -168,7 +166,6 @@ class MainWindow final : public engine::NotificationSink
     MainMenu menu_;
     UiSettings settings_;
     std::optional<platform::Error> settings_problem_;
-    PerfLog perf_;
     std::vector<win32ui::ThemePreset> theme_presets_;
     bool presets_loaded_ = false;
     std::optional<win32ui::ThemePresetResult> presets_problem_;
@@ -205,14 +202,23 @@ class MainWindow final : public engine::NotificationSink
     bool results_stale_ = false;
     bool close_pending_ = false;
     bool selection_update_pending_ = false;
-    bool first_paint_logged_ = false;
     bool children_ready_ = false;
     // minimized, other threads are not visible
     bool other_sampling_paused_ = false;
     uint32_t other_threads_interval_ms_ = 0;
+#if defined(THREAD_SIM_DEV)
+    PerfLog perf_;
+    bool first_paint_logged_ = false;
     uint64_t snapshots_applied_ = 0;
     uint64_t snapshots_stale_ = 0;
     double snapshot_apply_max_ms_ = 0;
+
+  public:
+    PerfLog& perf() noexcept
+    {
+        return perf_;
+    }
+#endif
 };
 
 }

@@ -39,6 +39,18 @@ class SnapshotMailbox
     void Publish(std::shared_ptr<const RunSnapshot> snapshot);
     std::shared_ptr<const RunSnapshot> Take();
     void DisconnectSink();
+
+  private:
+    NotificationSink* sink_;
+    std::mutex sink_mutex_;
+    std::mutex mutex_;
+    std::shared_ptr<const RunSnapshot> latest_;
+    std::atomic<bool> pending_{false};
+#if defined(THREAD_SIM_DEV)
+    std::atomic<uint64_t> published_{0};
+    std::atomic<uint64_t> notified_{0};
+
+  public:
     uint64_t published() const noexcept
     {
         return published_.load(std::memory_order_relaxed);
@@ -47,15 +59,7 @@ class SnapshotMailbox
     {
         return notified_.load(std::memory_order_relaxed);
     }
-
-  private:
-    NotificationSink* sink_;
-    std::mutex sink_mutex_;
-    std::mutex mutex_;
-    std::shared_ptr<const RunSnapshot> latest_;
-    std::atomic<bool> pending_{false};
-    std::atomic<uint64_t> published_{0};
-    std::atomic<uint64_t> notified_{0};
+#endif
 };
 
 enum class ThreadRequest : uint8_t
@@ -207,11 +211,13 @@ class RunController
         return static_cast<bool>(coordinator_);
     }
     bool TryReap();
+#if defined(THREAD_SIM_DEV)
     bool WaitIdle(uint32_t timeout_ms);
     const SnapshotMailbox& mailbox() const noexcept
     {
         return *mailbox_;
     }
+#endif
 
   private:
     static unsigned __stdcall CoordinatorEntry(void* parameter);

@@ -1,11 +1,12 @@
-// 'Decaying' works 400ms of every 1000ms on logical CPU 2 for 5s and rests until a window message wakes it
+// "Decaying" works 400ms of every 1000ms on logical CPU 2 for 5s and rests until a window message wakes it
 //
-// use 'Normal' process priority and keep thread-sim in the background, 'Decaying' has base priority 8
+// use "Normal" process priority and keep thread-sim in the background, "Decaying" has base priority 8
 // the first window starts after the start gate event, a background trace shows it at 9
-// each later window starts on a posted window message, which readies 'Decaying' with an increment of 2, so it starts at 10
+// each later window starts on a posted window message, which readies "Decaying" with an increment of 2, so it starts at 10
 // each quantum end removes one level, 10 for the first quantum, 9 for the second, then 8 until the window ends
-// 'Preempter' (Time critical) works 1ms of every 10ms on CPU 2, the context switches show each priority step in a trace
-// in the FG 23H2 adds a FG boost of 2 that does not decay, the steps are then 12, 11 and 10
+// "Preempter" (Time critical) works 1ms of every 10ms on CPU 2, the context switches show each priority step in a trace
+// in the FG a 23H2 trace with PsPrioritySeparation 2 showed 12, 11 and 10, the FG boost of 2 stayed as a floor and did not decay
+// another separation or a FG boost decay policy changes these steps
 
 {
   "format": "thread-sim.run-config",

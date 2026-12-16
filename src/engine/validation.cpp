@@ -45,11 +45,68 @@ bool ProcessorActive(const platform::Topology& topology, ProcessorNumber id)
 
 using CpuSetIndex = std::unordered_map<uint32_t, const platform::CpuSetInfo*>;
 
+// a process mask below its whole group pins every thread there, an explicit full group mask reads like the multigroup default
+bool RestrictedAffinity(const platform::ProcessSettings& process)
+{
+    return process.affinity && process.affinity != process.system_affinity;
+}
+
+// one issue per kind, a config can repeat thousands of IDs
+void AddCpuSetIssue(Collector& out, int thread, const std::set<uint32_t>& ids, const wchar_t* one, const wchar_t* many, IssueSeverity severity)
+{
+    if (ids.empty())
+    {
+        return;
+    }
+    std::wstring text = L"CPU Set " + platform::FormatHex(*ids.begin()) + one;
+    if (ids.size() > 1)
+    {
+        text = L"CPU Sets " + platform::FormatHex(*ids.begin()) + L" and " + std::to_wstring(ids.size() - 1) + L" more" + many;
+    }
+    out.Thread(thread, Field::kSelectedCpuSets, std::move(text), severity);
+}
+
+// hard affinity wins over CPU Sets, sets outside it are ignored and an empty intersection runs on the process affinity
+std::wstring HardAffinityConflict(const std::vector<uint32_t>& ids, const CpuSetIndex& cpu_sets, const platform::ProcessSettings& process, const wchar_t* what, const wchar_t* fallback)
+{
+    if (!RestrictedAffinity(process))
+    {
+        return {};
+    }
+    uint64_t inside = 0;
+    bool outside = false;
+    for (uint32_t id : ids)
+    {
+        const auto found = cpu_sets.find(id);
+        if (found == cpu_sets.end())
+        {
+            continue;
+        }
+        const platform::CpuSetInfo& set = *found->second;
+        if (set.group == process.group && set.logical_processor_index < 64 && ((process.affinity >> set.logical_processor_index) & 1) != 0)
+        {
+            inside |= 1ull << set.logical_processor_index;
+        }
+        else
+        {
+            outside = true;
+        }
+    }
+    if (!outside)
+    {
+        return {};
+    }
+    if (!inside)
+    {
+        return L"None of the " + std::wstring(what) + L" is inside the process affinity. " + fallback;
+    }
+    return L"Of the " + std::wstring(what) + L", only processors {" + platform::FormatMaskList(inside) + L"} in group " + std::to_wstring(process.group) + L" are inside the process affinity.";
+}
+
 void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_config, const platform::Topology& topology, const CpuSetIndex& cpu_sets, const platform::ProcessSettings& process, Collector& out)
 {
     const int thread = static_cast<int>(index);
-    // a process mask below its whole group pins every thread there, an explicit full group mask reads like the multigroup default
-    const bool restricted = process.affinity && process.affinity != process.system_affinity;
+    const bool restricted = RestrictedAffinity(process);
     switch (affinity_config.mode)
     {
     case AffinityMode::kDefault:
@@ -90,28 +147,38 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
                 out.Thread(thread, Field::kSelectedCpuSets, L"Select at least one CPU Set. To use process defaults, choose OS default.");
                 break;
             }
-            std::set<uint32_t> seen;
+            std::set<uint32_t> seen, stale, repeated, reserved, parked;
             for (uint32_t id : affinity_config.selected_cpu_set_ids)
             {
                 const auto found = cpu_sets.find(id);
-                if (found == cpu_sets.end())
-                {
-                    out.Thread(thread, Field::kSelectedCpuSets, L"CPU Set " + platform::FormatHex(id) + L" does not exist on this machine (stale selection).");
-                    continue;
-                }
-                const auto* set = found->second;
                 if (!seen.insert(id).second)
                 {
-                    out.Thread(thread, Field::kSelectedCpuSets, L"CPU Set " + platform::FormatHex(id) + L" is selected twice.");
+                    repeated.insert(id);
                 }
-                if (set->allocated && !set->allocated_to_target_process)
+                else if (found == cpu_sets.end())
                 {
-                    out.Thread(thread, Field::kSelectedCpuSets, L"CPU Set " + platform::FormatHex(id) + L" is reserved for another process. Actual placement may differ.", IssueSeverity::kWarning);
+                    stale.insert(id);
                 }
-                if (set->parked)
+                else
                 {
-                    out.Thread(thread, Field::kSelectedCpuSets, L"CPU Set " + platform::FormatHex(id) + L" is currently parked.", IssueSeverity::kWarning);
+                    if (found->second->allocated && !found->second->allocated_to_target_process)
+                    {
+                        reserved.insert(id);
+                    }
+                    if (found->second->parked)
+                    {
+                        parked.insert(id);
+                    }
                 }
+            }
+            AddCpuSetIssue(out, thread, stale, L" does not exist on this machine (stale selection).", L" do not exist on this machine (stale selection).", IssueSeverity::kError);
+            AddCpuSetIssue(out, thread, repeated, L" is selected more than once.", L" are selected more than once.", IssueSeverity::kError);
+            AddCpuSetIssue(out, thread, reserved, L" is reserved for another process. Actual placement may differ.", L" are reserved for another process. Actual placement may differ.", IssueSeverity::kWarning);
+            AddCpuSetIssue(out, thread, parked, L" is currently parked.", L" are currently parked.", IssueSeverity::kWarning);
+            std::wstring conflict = HardAffinityConflict(affinity_config.selected_cpu_set_ids, cpu_sets, process, L"selected CPU Sets", L"The thread runs on the process affinity.");
+            if (!conflict.empty())
+            {
+                out.Thread(thread, Field::kSelectedCpuSets, std::move(conflict), IssueSeverity::kWarning);
             }
             break;
         }
@@ -230,13 +297,15 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
     }
 
     CpuSetIndex cpu_sets;
-    if (topology.cpu_sets_known && std::any_of(run.threads.begin(), run.threads.end(), [](const ThreadConfig& thread) { return thread.affinity.mode == AffinityMode::kCpuSets; }))
+    cpu_sets.reserve(topology.cpu_sets.size());
+    for (const auto& set : topology.cpu_sets)
     {
-        cpu_sets.reserve(topology.cpu_sets.size());
-        for (const auto& set : topology.cpu_sets)
-        {
-            cpu_sets.emplace(set.id, &set);
-        }
+        cpu_sets.emplace(set.id, &set);
+    }
+    std::wstring conflict = HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, process, L"process default CPU Sets", L"Threads on OS default run on the process affinity.");
+    if (!conflict.empty())
+    {
+        out.Run(Field::kProcessDefaultCpuSets, std::move(conflict), IssueSeverity::kWarning);
     }
     std::set<std::wstring> names;
     for (size_t index = 0; index < run.threads.size() && index < kMaxThreads; ++index)

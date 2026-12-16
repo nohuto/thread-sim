@@ -28,9 +28,9 @@ constexpr Names<RelativeThreadPriority> kRelativeThreadPriorityNames[] = {
 };
 
 constexpr Names<AffinityMode> kAffinityModeNames[] = {
-    {AffinityMode::kDefault, L"os_default", L"OS default"},
-    {AffinityMode::kGroupAffinity, L"group_affinity", L"Group affinity"},
-    {AffinityMode::kCpuSets, L"cpu_sets", L"CPU Sets"},
+    {AffinityMode::kDefault, L"os_default"},
+    {AffinityMode::kGroupAffinity, L"group_affinity"},
+    {AffinityMode::kCpuSets, L"cpu_sets"},
 };
 
 constexpr Names<WaitableTimerKind> kWaitableTimerKindNames[] = {

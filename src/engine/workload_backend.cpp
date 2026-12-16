@@ -233,8 +233,11 @@ class Execution
 {
   public:
     Execution(RunContext& context, const WorkloadOptions& options)
-        : context_(context), options_(options), invariant_counter_(!options.force_variable_counter && platform::InvariantTimeStampCounter())
+        : context_(context), options_(options), invariant_counter_(platform::InvariantTimeStampCounter())
     {
+#if defined(THREAD_SIM_DEV)
+        invariant_counter_ = invariant_counter_ && !options.force_variable_counter;
+#endif
         const auto& plan = context.plan();
         base_.run_id = plan.run_id;
         base_.started_utc = plan.started_utc;
@@ -291,7 +294,9 @@ class Execution
 
     void Abort(const platform::Error& error)
     {
+#if defined(THREAD_SIM_DEV)
         observer_enabled_ = false;
+#endif
         base_.failure = error;
         End();
         for (auto& thread : threads_)
@@ -324,10 +329,12 @@ class Execution
             Finish(RunState::kFailed);
             return;
         }
+#if defined(THREAD_SIM_DEV)
         if (options_.setup_delay_ms)
         {
             WaitForSingleObject(context_.stop_event(), options_.setup_delay_ms);
         }
+#endif
         ProcessBoost process_boost;
         bool stopped = false;
         bool created = true;
@@ -476,11 +483,15 @@ class Execution
             auto& outcome = observed.applied.waitable_timer;
             outcome.attempted = true;
             const bool high = config.activity.waitable_timer_kind == WaitableTimerKind::kHighResolution;
-            if (!(high && options_.force_high_resolution_fallback))
+            thread.timer.reset(CreateWaitableTimerExW(nullptr, nullptr, high ? CREATE_WAITABLE_TIMER_HIGH_RESOLUTION : 0, TIMER_ALL_ACCESS));
+            DWORD error = GetLastError();
+#if defined(THREAD_SIM_DEV)
+            if (high && options_.force_high_resolution_fallback)
             {
-                thread.timer.reset(CreateWaitableTimerExW(nullptr, nullptr, high ? CREATE_WAITABLE_TIMER_HIGH_RESOLUTION : 0, TIMER_ALL_ACCESS));
+                thread.timer.reset();
+                error = ERROR_INVALID_PARAMETER;
             }
-            const DWORD error = high && options_.force_high_resolution_fallback ? ERROR_INVALID_PARAMETER : GetLastError();
+#endif
             if (!thread.timer && high && error == ERROR_INVALID_PARAMETER)
             {
                 outcome.error = platform::Win32Error(error, L"CreateWaitableTimerExW (high resolution)").WithContext(identity);
@@ -530,7 +541,14 @@ class Execution
         {
             observed.warning = platform::Win32Error(named, L"SetThreadDescription").WithContext(identity).Describe();
         }
-        auto policy = ApplyThreadPolicy(thread.handle.get(), config, thread.index, observed.applied, options_.force_setter_failure_thread == thread.index ? std::optional(options_.forced_setting) : std::nullopt);
+        std::optional<PolicySetting> force_failure;
+#if defined(THREAD_SIM_DEV)
+        if (options_.force_setter_failure_thread == thread.index)
+        {
+            force_failure = options_.forced_setting;
+        }
+#endif
+        auto policy = ApplyThreadPolicy(thread.handle.get(), config, thread.index, observed.applied, force_failure);
         if (!policy)
         {
             base_.failure = policy.error();
@@ -561,14 +579,18 @@ class Execution
         {
             return true;
         }
-        if (!options_.force_high_resolution_fallback)
+        waker_timer_.reset(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
+        DWORD high_error = GetLastError();
+#if defined(THREAD_SIM_DEV)
+        if (options_.force_high_resolution_fallback)
         {
-            waker_timer_.reset(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
+            waker_timer_.reset();
+            high_error = ERROR_INVALID_PARAMETER;
         }
+#endif
         if (!waker_timer_)
         {
-            auto error = options_.force_high_resolution_fallback ? platform::Win32Error(ERROR_INVALID_PARAMETER, L"CreateWaitableTimerExW (waker high resolution)")
-                                                                 : platform::LastWin32Error(L"CreateWaitableTimerExW (waker high resolution)");
+            auto error = platform::Win32Error(high_error, L"CreateWaitableTimerExW (waker high resolution)");
             waker_timer_.reset(CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS));
             if (!waker_timer_)
             {
@@ -724,12 +746,14 @@ class Execution
     {
         if (thread.suspended)
         {
+#if defined(THREAD_SIM_DEV)
             if (!resume_failure_forced_ && thread.parked.load(std::memory_order_acquire) && options_.force_resume_failure_thread == thread.index)
             {
                 resume_failure_forced_ = true;
                 Fail(thread, platform::Win32Error(ERROR_GEN_FAILURE, L"ResumeThread"));
                 return false;
             }
+#endif
             const DWORD previous = ResumeThread(thread.handle.get());
             if (previous == static_cast<DWORD>(-1))
             {
@@ -953,11 +977,13 @@ class Execution
             }
             return true;
         }
+#if defined(THREAD_SIM_DEV)
         if (options_.force_timer_failure_thread == thread.index)
         {
             Fail(thread, platform::Win32Error(ERROR_GEN_FAILURE, L"SetWaitableTimer"));
             return false;
         }
+#endif
         const int64_t now = QpcClock::Now();
         const uint64_t difference = static_cast<uint64_t>(std::max<int64_t>(1, boundary - now));
         LARGE_INTEGER due;
@@ -1270,8 +1296,10 @@ class Execution
             process_cycles = system_query_.process()->cycle_time;
         }
         track(process_cycles_, process_cycles, process.cpu_percent_one_logical_processor, nullptr);
+#if defined(THREAD_SIM_DEV)
         size_t sampled = 0;
         int64_t readback_ticks = 0;
+#endif
         for (auto& owner : threads_)
         {
             auto& thread = *owner;
@@ -1281,14 +1309,18 @@ class Execution
             }
             auto& observed = base_.threads[thread.index];
             const bool exited = WaitForSingleObject(thread.handle.get(), 0) == WAIT_OBJECT_0;
-            sampled += exited ? 0 : 1;
             const auto& config = Config(thread);
             observed.state = thread.suspended ? ThreadRunState::kSuspended : thread.counters.state.load(std::memory_order_relaxed);
             if (!exited)
             {
+#if defined(THREAD_SIM_DEV)
+                ++sampled;
                 const int64_t read_started = QpcClock::Now();
                 ReadThreadPolicy(thread.handle.get(), observed.applied);
                 readback_ticks += QpcClock::Now() - read_started;
+#else
+                ReadThreadPolicy(thread.handle.get(), observed.applied);
+#endif
             }
             if (context_.Desired(thread.index) == ThreadRequest::kSuspend && observed.state != ThreadRunState::kSuspended &&
                 observed.state != ThreadRunState::kStopped && observed.state != ThreadRunState::kFailed)
@@ -1427,10 +1459,12 @@ class Execution
             cpu_qpc_ = started;
         }
         CollectStatus();
+#if defined(THREAD_SIM_DEV)
         if (observer_enabled_ && options_.sample_observer)
         {
             options_.sample_observer({sampled, QpcClock::Now() - started, readback_ticks});
         }
+#endif
     }
 
     void CollectStatus()
@@ -1659,12 +1693,15 @@ class Execution
             }
             else if (!thread.suspended)
             {
+#if defined(THREAD_SIM_DEV)
                 if (options_.force_suspend_failure_thread == thread.index)
                 {
                     Fail(thread, platform::Win32Error(ERROR_GEN_FAILURE, L"SuspendThread"));
                     Resume(thread);
+                    continue;
                 }
-                else if (SuspendThread(thread.handle.get()) == static_cast<DWORD>(-1))
+#endif
+                if (SuspendThread(thread.handle.get()) == static_cast<DWORD>(-1))
                 {
                     Fail(thread, platform::LastWin32Error(L"SuspendThread"));
                     Resume(thread);
@@ -1853,8 +1890,10 @@ class Execution
     uint64_t rate_tsc_ = 0;
     bool invariant_counter_ = false;
     bool joining_ = false;
+#if defined(THREAD_SIM_DEV)
     bool observer_enabled_ = true;
     bool resume_failure_forced_ = false;
+#endif
 };
 
 class WorkloadBackend final : public Backend

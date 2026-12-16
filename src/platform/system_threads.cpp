@@ -150,7 +150,7 @@ Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> 
             {
                 SystemThreadInformation thread;
                 std::memcpy(&thread, buffer.data() + offset + sizeof(process) + index * sizeof(thread), sizeof(thread));
-                result.push_back({static_cast<uint32_t>(reinterpret_cast<uintptr_t>(thread.client_id.thread)), thread.thread_state, thread.wait_reason, thread.base_priority, thread.priority, thread.context_switches});
+                result.push_back({static_cast<uint32_t>(reinterpret_cast<uintptr_t>(thread.client_id.thread)), thread.thread_state, thread.wait_reason, thread.base_priority, thread.priority, thread.context_switches, thread.create_time.QuadPart});
             }
         }
         if (!process.next_entry_offset)
@@ -175,7 +175,7 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
     process_.reset();
     using QueryFunction = LONG(NTAPI*)(ULONG, PVOID, ULONG, PULONG);
     static const auto query = win32ui::ImportProc<QueryFunction>(L"ntdll.dll", "NtQuerySystemInformation");
-    if (!query && !options_.query_system_information)
+    if (!query)
     {
         return UnsupportedError(L"NtQuerySystemInformation", L"The system query is unavailable.");
     }
@@ -186,12 +186,16 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
     for (unsigned attempt = 0; attempt < 16; ++attempt)
     {
         ULONG returned = 0;
+#if defined(THREAD_SIM_DEV)
         const int64_t started = QpcClock::Now();
         const LONG status = options_.query_system_information
                                 ? options_.query_system_information(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned)
                                 : query(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
         last_call_ticks_ = QpcClock::Now() - started;
         returned_size_ = returned;
+#else
+        const LONG status = query(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
+#endif
         if (status == kStatusInfoLengthMismatch)
         {
             const size_t needed = std::max<size_t>(returned, buffer_.size());

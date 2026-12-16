@@ -24,6 +24,7 @@ struct SystemThread
     int32_t base_priority = 0;
     int32_t priority = 0;
     uint32_t context_switches = 0;
+    int64_t create_time = 0;
 };
 
 struct SystemProcess
@@ -44,19 +45,17 @@ struct ProcessCycles
 
 Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* summary = nullptr, std::vector<ProcessCycles>* cycles = nullptr);
 
+#if defined(THREAD_SIM_DEV)
 struct SystemThreadQueryOptions
 {
     std::function<LONG(ULONG, PVOID, ULONG, PULONG)> query_system_information;
 };
+#endif
 
 class SystemThreadQuery
 {
   public:
     SystemThreadQuery() = default;
-    explicit SystemThreadQuery(SystemThreadQueryOptions options)
-        : options_(std::move(options))
-    {
-    }
     Result<std::vector<SystemThread>> Query(uint32_t process_id);
     const std::optional<SystemProcess>& process() const noexcept
     {
@@ -71,6 +70,28 @@ class SystemThreadQuery
     {
         return processor_count_;
     }
+
+  private:
+    void AddSystemCycles();
+
+    std::optional<SystemProcess> process_;
+    std::vector<std::byte> buffer_;
+    std::vector<ProcessCycles> cycles_;
+    std::vector<ProcessCycles> previous_cycles_;
+    std::vector<uint64_t> processor_cycles_;
+    std::optional<uint64_t> interrupt_cycles_;
+    std::optional<uint64_t> system_cycles_;
+    uint32_t processor_count_ = 0;
+#if defined(THREAD_SIM_DEV)
+    SystemThreadQueryOptions options_;
+    size_t returned_size_ = 0;
+    int64_t last_call_ticks_ = 0;
+
+  public:
+    explicit SystemThreadQuery(SystemThreadQueryOptions options)
+        : options_(std::move(options))
+    {
+    }
     size_t buffer_size() const noexcept
     {
         return buffer_.size();
@@ -83,21 +104,7 @@ class SystemThreadQuery
     {
         return last_call_ticks_;
     }
-
-  private:
-    void AddSystemCycles();
-
-    SystemThreadQueryOptions options_;
-    std::optional<SystemProcess> process_;
-    std::vector<std::byte> buffer_;
-    std::vector<ProcessCycles> cycles_;
-    std::vector<ProcessCycles> previous_cycles_;
-    std::vector<uint64_t> processor_cycles_;
-    std::optional<uint64_t> interrupt_cycles_;
-    std::optional<uint64_t> system_cycles_;
-    uint32_t processor_count_ = 0;
-    size_t returned_size_ = 0;
-    int64_t last_call_ticks_ = 0;
+#endif
 };
 
 Result<int32_t> QueryRunningThreadPriority();

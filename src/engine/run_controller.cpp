@@ -29,10 +29,14 @@ void SnapshotMailbox::Publish(std::shared_ptr<const RunSnapshot> snapshot)
         std::lock_guard lock(mutex_);
         latest_ = std::move(snapshot);
     }
+#if defined(THREAD_SIM_DEV)
     published_.fetch_add(1, std::memory_order_relaxed);
+#endif
     if (!pending_.exchange(true, std::memory_order_acq_rel))
     {
+#if defined(THREAD_SIM_DEV)
         notified_.fetch_add(1, std::memory_order_relaxed);
+#endif
         std::lock_guard sink_lock(sink_mutex_);
         if (!sink_ || !sink_->NotifySnapshotReady())
         {
@@ -541,6 +545,7 @@ bool RunController::TryReap()
     return true;
 }
 
+#if defined(THREAD_SIM_DEV)
 bool RunController::WaitIdle(uint32_t timeout_ms)
 {
     if (!coordinator_)
@@ -550,6 +555,7 @@ bool RunController::WaitIdle(uint32_t timeout_ms)
     WaitForSingleObject(coordinator_.get(), timeout_ms);
     return TryReap();
 }
+#endif
 
 std::wstring UtcNowIso8601()
 {

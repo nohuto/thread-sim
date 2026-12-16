@@ -4,7 +4,6 @@
 #pragma once
 
 #include "engine/config.h"
-
 #include "platform/error.h"
 #include "platform/topology.h"
 
@@ -21,7 +20,7 @@ struct TopologyFingerprint
 {
     std::vector<uint64_t> group_masks; // active processor mask per group
     uint32_t cpu_set_count = 0;
-    uint64_t cpu_set_hash = 0; // FNV-1a over each CPU Set (id, group, logical processor)
+    uint64_t cpu_set_hash = 0; // id, group and logical processor of each CPU Set in enumeration order
 
     bool operator==(const TopologyFingerprint&) const = default;
 };

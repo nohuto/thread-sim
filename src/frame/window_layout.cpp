@@ -113,10 +113,14 @@ void MainWindow::ApplyFontsAndMetrics()
 
 void MainWindow::ApplyTheme()
 {
+#if defined(THREAD_SIM_DEV)
     const int64_t start = platform::QpcClock::Now();
+#endif
     menu_.bar().ApplyTheme();
     win32ui::ReapplyTheme(hwnd_);
+#if defined(THREAD_SIM_DEV)
     perf_.Event("theme_apply", ElapsedMs(start), "dark", win32ui::ThemeDark() ? 1 : 0);
+#endif
 }
 
 void MainWindow::Layout()

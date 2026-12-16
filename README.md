@@ -6,7 +6,7 @@ Tool for experimenting with thread scheduling, inspired by [CPUStress](https://g
 
 - Activity per thread, or a custom work, period and waitable timer (default/high resolution)
 - Wake source per thread, waitable timer (priority increment 0), an event (1) or a window message (2)
-- Start delay per thread, for example so one thread owns the shared mutex first
+- Start delay per thread, for example so one thread likely takes the shared mutex first
 - Relative priority (idle to time critical), priority boost, group affinity, CPU sets, ideal processor per thread
 - Shared mutex for priority inversion
 - Process priority class, affinity, CPU sets

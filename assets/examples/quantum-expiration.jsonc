@@ -1,6 +1,6 @@
-// two 'Maximum' threads of the same priority share logical CPU 1 for 10s, with dynamic boosts disabled
+// two "Maximum" threads of the same priority share logical CPU 1 for 10s, with dynamic boosts disabled
 //
-// use 'Normal' process priority, both workers then have base priority 8
+// use "Normal" process priority, both workers then have base priority 8
 // after startup neither worker waits, so quantum expiration lets the other ready worker run
 
 {

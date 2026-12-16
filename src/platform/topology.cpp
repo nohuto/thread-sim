@@ -580,6 +580,7 @@ uint32_t Topology::ActiveProcessorCount() const noexcept
     return static_cast<uint32_t>(processors.size());
 }
 
+#if defined(THREAD_SIM_DEV)
 std::vector<uint8_t> Topology::EfficiencyClasses() const
 {
     std::vector<uint8_t> classes;
@@ -595,6 +596,7 @@ std::vector<uint8_t> Topology::EfficiencyClasses() const
     classes.erase(std::unique(classes.begin(), classes.end()), classes.end());
     return classes;
 }
+#endif
 
 Result<Topology> QueryTopology()
 {

@@ -9,6 +9,8 @@
 #include <win32ui/json/reader.h>
 #include <win32ui/json/writer.h>
 
+#include <windows.h>
+
 #include <set>
 #include <span>
 
@@ -209,18 +211,17 @@ class ConfigParser
 
   private:
     template <typename Handler>
-    bool Object(std::wstring path, Handler&& handler)
+    bool Object(std::wstring_view path, const Handler& handler)
     {
+        const std::wstring where(path);
         if (reader_.Next() != L'{')
         {
-            return reader_.Fail((L"An object was expected for " + path + L".").c_str());
+            return reader_.Fail(L"An object was expected for " + where + L".");
         }
         std::set<std::wstring> seen;
+        std::wstring first_unknown;
+        size_t unknown = 0;
         const bool ok = reader_.Object([&](const std::wstring& key) {
-            if (!seen.insert(key).second)
-            {
-                return reader_.Fail((L"Duplicate key \"" + key + L"\" in " + path + L".").c_str());
-            }
             bool handled = false;
             if (!handler(key, &handled))
             {
@@ -228,22 +229,39 @@ class ConfigParser
             }
             if (!handled)
             {
-                loaded_->warnings.push_back(L"Ignored unknown key \"" + key + L"\" in " + path + L".");
+                if (unknown++ == 0)
+                {
+                    first_unknown = key;
+                }
                 return reader_.Skip();
+            }
+            if (!seen.insert(key).second)
+            {
+                return reader_.Fail(L"Duplicate key \"" + key + L"\" in " + where + L".");
             }
             return true;
         });
-        if (ok)
+        if (!ok)
         {
-            for (std::wstring_view key : RequiredKeys(path))
+            return false;
+        }
+        // one notice per object, a small file can hold hundreds of thousands of unknown keys
+        if (unknown == 1)
+        {
+            loaded_->warnings.push_back(L"Ignored unknown key \"" + first_unknown + L"\" in " + where + L".");
+        }
+        else if (unknown > 1)
+        {
+            loaded_->warnings.push_back(L"Ignored " + std::to_wstring(unknown) + L" unknown keys in " + where + L", the first is \"" + first_unknown + L"\".");
+        }
+        for (std::wstring_view key : RequiredKeys(path))
+        {
+            if (!seen.contains(std::wstring(key)))
             {
-                if (!seen.contains(std::wstring(key)))
-                {
-                    loaded_->warnings.push_back(L"Key \"" + std::wstring(key) + L"\" is missing in " + path + L". The default value was used.");
-                }
+                loaded_->warnings.push_back(L"Key \"" + std::wstring(key) + L"\" is missing in " + where + L". The default value was used.");
             }
         }
-        return ok;
+        return true;
     }
 
     bool U32(uint32_t* out)
@@ -301,7 +319,7 @@ class ConfigParser
         }
         if (!parse(key, out))
         {
-            return reader_.Fail((L"Unknown " + std::wstring(what) + L" \"" + key + L"\".").c_str());
+            return reader_.Fail(L"Unknown " + std::wstring(what) + L" \"" + key + L"\".");
         }
         return true;
     }
@@ -591,7 +609,22 @@ platform::Result<LoadedConfig> ParseRunConfig(std::wstring_view text)
 
 platform::Status SaveRunConfig(const std::wstring& path, const RunConfig& config, const platform::Topology& topology)
 {
-    return platform::WriteUtf8FileAtomic(path, SerializeRunConfig(config, topology));
+    const std::wstring text = SerializeRunConfig(config, topology);
+    // Open must read back every file Save writes
+    auto parsed = ParseRunConfig(text);
+    if (!parsed)
+    {
+        platform::Error error = std::move(parsed).error();
+        error.operation = L"Save config";
+        error.context = path;
+        return error;
+    }
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    if (static_cast<uint64_t>(bytes) > platform::kMaxConfigFileBytes)
+    {
+        return platform::FormatError(L"Save config", L"The config is larger than the supported file size.").WithContext(path);
+    }
+    return platform::WriteUtf8FileAtomic(path, text);
 }
 
 platform::Result<LoadedConfig> LoadRunConfig(const std::wstring& path)

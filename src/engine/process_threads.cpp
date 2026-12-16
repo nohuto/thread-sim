@@ -10,6 +10,7 @@
 
 #include <win32ui/handle_owner.h>
 #include <win32ui/system/paths.h>
+#include <win32ui/system_api.h>
 
 #include <algorithm>
 
@@ -26,9 +27,11 @@ std::wstring StartName(uintptr_t address)
         return {};
     }
     HMODULE module = nullptr;
-    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(address), &module))
+    // a counted reference keeps the module loaded during the path lookup
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(address), &module))
     {
         const std::wstring path = win32ui::ModulePath(module);
+        FreeLibrary(module);
         if (!path.empty())
         {
             return win32ui::FileName(path) + L"+" + platform::FormatHex(address - reinterpret_cast<uintptr_t>(module));
@@ -64,6 +67,7 @@ void ProcessThreadSampler::Reset()
     system_query_ = {};
 }
 
+#if defined(THREAD_SIM_DEV)
 size_t ProcessThreadSampler::cached_handle_count() const
 {
     std::lock_guard lock(mutex_);
@@ -75,6 +79,7 @@ int64_t ProcessThreadSampler::last_query_ticks() const
     std::lock_guard lock(mutex_);
     return system_query_.last_call_ticks();
 }
+#endif
 
 std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance)
 {
@@ -96,8 +101,12 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
         {
             cache_.emplace_back();
             found = cache_.end() - 1;
-            found->thread_id = thread.thread_id;
         }
+        else if (found->create_time != thread.create_time)
+        {
+            *found = CachedThread{};
+        }
+        found->thread_id = thread.thread_id;
         OtherThreadSnapshot snapshot;
         snapshot.thread_id = thread.thread_id;
         auto& sample = snapshot.sample.emplace();
@@ -110,50 +119,43 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
         sample.base_priority = thread.base_priority;
         sample.current_priority = thread.priority;
         sample.context_switches = thread.context_switches;
-        DWORD exit_code = 0;
-        bool checked = false;
-        bool known_exited = false;
-        if (found->handle)
+        if (!found->handle)
         {
-            if (!GetExitCodeThread(found->handle.get(), &exit_code))
+            found->handle.reset(OpenThread(THREAD_QUERY_INFORMATION | SYNCHRONIZE, FALSE, thread.thread_id));
+            if (!found->handle)
             {
-                snapshot.error = platform::LastWin32Error(L"GetExitCodeThread");
+                snapshot.error = platform::LastWin32Error(L"OpenThread");
                 cache_.erase(found);
                 result.push_back(std::move(snapshot));
                 continue;
             }
-            checked = exit_code == STILL_ACTIVE;
-            if (!checked)
+            FILETIME created{}, exited{}, kernel{}, user{};
+            if (!GetThreadTimes(found->handle.get(), &created, &exited, &kernel, &user))
             {
-                // exited handles still identify the old thread if its id is reused
-                known_exited = true;
-                *found = CachedThread{};
-                found->thread_id = thread.thread_id;
+                snapshot.error = platform::LastWin32Error(L"GetThreadTimes");
+                cache_.erase(found);
+                result.push_back(std::move(snapshot));
+                continue;
             }
-        }
-        if (!found->handle)
-        {
-            found->handle.reset(OpenThread(THREAD_QUERY_INFORMATION, FALSE, thread.thread_id));
-        }
-        if (!found->handle)
-        {
-            const DWORD error = GetLastError();
-            if (known_exited && error == ERROR_INVALID_PARAMETER)
+            // the listed thread exited and its id names a newer thread
+            if (platform::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
             {
                 cache_.erase(found);
                 continue;
             }
-            snapshot.error = platform::Win32Error(error, L"OpenThread");
+            found->create_time = thread.create_time;
         }
-        else if (!checked && !GetExitCodeThread(found->handle.get(), &exit_code))
-        {
-            snapshot.error = platform::LastWin32Error(L"GetExitCodeThread");
-            cache_.erase(found);
-        }
-        else if (exit_code != STILL_ACTIVE)
+        // an exit code can equal STILL_ACTIVE, only the signaled state shows an exit
+        const DWORD wait = WaitForSingleObject(found->handle.get(), 0);
+        if (wait == WAIT_OBJECT_0)
         {
             cache_.erase(found);
             continue;
+        }
+        if (wait == WAIT_FAILED)
+        {
+            snapshot.error = platform::LastWin32Error(L"WaitForSingleObject");
+            cache_.erase(found);
         }
         else
         {
@@ -168,10 +170,12 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
 
 void ProcessThreadSampler::ReadName(CachedThread& cached, OtherThreadSnapshot& snapshot, int64_t now)
 {
-    if (!cached.has_description || now - cached.description_qpc >= 3 * platform::QpcClock::Frequency())
+    // Windows 10 1607 exports it from kernelbase only
+    static const auto get_description = win32ui::ImportProc<HRESULT(WINAPI*)(HANDLE, PWSTR*)>(L"kernelbase.dll", "GetThreadDescription");
+    if (get_description && (!cached.description_qpc || now - *cached.description_qpc >= 3 * platform::QpcClock::Frequency()))
     {
         win32ui::UniqueLocal<PWSTR> description;
-        const HRESULT hr = GetThreadDescription(cached.handle.get(), description.put());
+        const HRESULT hr = get_description(cached.handle.get(), description.put());
         if (SUCCEEDED(hr))
         {
             cached.has_description = description && *description.get();

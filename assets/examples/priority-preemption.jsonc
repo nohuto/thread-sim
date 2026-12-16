@@ -1,8 +1,8 @@
-// 'Background' (Normal, Maximum) and 'Periodic' (Highest, Low) share logical CPU 1 for 10s, with dynamic boosts disabled
+// "Background" (Normal, Maximum) and "Periodic" (Highest, Low) share logical CPU 1 for 10s, with dynamic boosts disabled
 //
-// use 'Normal' process priority, 'Background' then has base priority 8 and 'Periodic' has base priority 10
-// when 'Periodic' becomes ready it can preempt 'Background', which continues when 'Periodic' waits
-// 'Periodic' works in the first 25ms of each 100ms period, delayed execution reduces the work it can finish
+// use "Normal" process priority, "Background" then has base priority 8 and "Periodic" has base priority 10
+// when "Periodic" becomes ready it can preempt "Background", which continues when "Periodic" waits
+// "Periodic" works in the first 25ms of each 100ms period, delayed execution reduces the work it can finish
 
 {
   "format": "thread-sim.run-config",

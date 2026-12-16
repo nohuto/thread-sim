@@ -1,8 +1,6 @@
 // Copyright (C) 2026 nohuto
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// requested settings stay separate from applied and observed values in snapshot.h
-
 #pragma once
 
 #include "platform/topology.h"
@@ -71,7 +69,7 @@ enum class ActivityLevel : uint8_t
     kCustom,
 };
 
-// periods start at origin + k * period_ms, a delayed thread starts in the period of its release
+// periods count from the run origin, a delayed thread starts in the period of its release
 struct ActivityConfig
 {
     uint32_t work_percent = 100;
@@ -86,7 +84,7 @@ struct ActivityConfig
 struct SchedulingConfig
 {
     RelativeThreadPriority relative_priority = RelativeThreadPriority::kNormal;
-    bool priority_boost_enabled = true; // SetThreadPriorityBoost uses the inverse to disable boosts
+    bool priority_boost_enabled = true;
 
     bool operator==(const SchedulingConfig&) const = default;
 };

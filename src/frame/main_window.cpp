@@ -51,6 +51,7 @@ double window_detail::ElapsedMs(int64_t start)
     return static_cast<double>(platform::QpcClock::Now() - start) * 1000.0 / static_cast<double>(platform::QpcClock::Frequency());
 }
 
+#if defined(THREAD_SIM_DEV)
 double MsSinceProcessStart()
 {
     FILETIME creation = {}, exit = {}, kernel = {}, user = {};
@@ -102,13 +103,16 @@ void PerfLog::Raw(const std::string& line)
         fflush(file_);
     }
 }
+#endif
 
 MainWindow::MainWindow(const AppOptions& options, ApplicationEnvironment environment)
     : options_(options), environment_(std::move(environment))
 {
     engine::BackendFactory factory = [this] {
         engine::WorkloadOptions workload;
+#if defined(THREAD_SIM_DEV)
         workload.force_setter_failure_thread = options_.dev_fail_setter;
+#endif
         return engine::MakeWorkloadBackend(workload);
     };
     controller_ = std::make_unique<engine::RunController>(std::move(factory), this);
@@ -125,10 +129,12 @@ MainWindow::MainWindow(const AppOptions& options, ApplicationEnvironment environ
             settings_problem_ = std::move(loaded).error();
         }
     }
+#if defined(THREAD_SIM_DEV)
     if (!options_.dev_perf_log.empty())
     {
         perf_.Open(options_.dev_perf_log);
     }
+#endif
 }
 
 MainWindow::~MainWindow()
@@ -253,11 +259,13 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         return win32ui::HandleFillPaint(hwnd_, message, wparam, win32ui::ThemeBrush(win32ui::ThemeFill::kBackground));
     case WM_PAINT:
         win32ui::PaintBuffered(hwnd_);
+#if defined(THREAD_SIM_DEV)
         if (!first_paint_logged_)
         {
             first_paint_logged_ = true;
             perf_.Event("first_paint_since_process_start", MsSinceProcessStart());
         }
+#endif
         return 0;
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORSTATIC:
@@ -320,14 +328,18 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             {
                 return 0;
             }
-            const int64_t start = platform::QpcClock::Now();
             const bool from_accelerator = HIWORD(wparam) == 1 && lparam == 0;
             if (from_accelerator && (id == cmd::kThreadRemove || id == cmd::kThreadRename || id == cmd::kEditCopy || id == cmd::kEditSelectAll) && GetFocus() != table_.hwnd())
             {
                 return 0;
             }
+#if defined(THREAD_SIM_DEV)
+            const int64_t start = platform::QpcClock::Now();
             OnCommand(id);
             perf_.Event("command", ElapsedMs(start), "id", id);
+#else
+            OnCommand(id);
+#endif
             return 0;
         }
     case WM_NOTIFY:
@@ -533,7 +545,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         window_alive_ = false;
         win32ui::SetListGridChanged(nullptr, nullptr);
         post_target_.store(nullptr, std::memory_order_release);
+#if defined(THREAD_SIM_DEV)
         perf_.Raw("{\"event\":\"exit\",\"snapshots_applied\":" + std::to_string(snapshots_applied_) + ",\"snapshots_stale\":" + std::to_string(snapshots_stale_) + ",\"published\":" + std::to_string(controller_->mailbox().published()) + ",\"notified\":" + std::to_string(controller_->mailbox().notified()) + ",\"max_apply_ms\":" + std::to_string(snapshot_apply_max_ms_) + "}");
+#endif
         PostQuitMessage(0);
         return 0;
     default:
@@ -1277,7 +1291,9 @@ void MainWindow::OnCommand(int id)
 
 void MainWindow::StartRun()
 {
+#if defined(THREAD_SIM_DEV)
     const int64_t start = platform::QpcClock::Now();
+#endif
     RefreshEnvironment();
     platform::Environment environment = platform::QueryEnvironment();
     engine::RunConfig config = config_;
@@ -1297,7 +1313,9 @@ void MainWindow::StartRun()
     SetTimer(hwnd_, kPollTimer, 250, nullptr);
     // pauses idle sampling, its handles and cpu history would span the run
     SampleOtherThreads();
+#if defined(THREAD_SIM_DEV)
     perf_.Event("start_request", ElapsedMs(start), "generation", static_cast<long long>(ui_generation_));
+#endif
     UpdateCommandStates();
     UpdateStatus();
 }
@@ -1328,7 +1346,9 @@ void MainWindow::OnSnapshot()
     }
     if (snapshot->generation != ui_generation_)
     {
+#if defined(THREAD_SIM_DEV)
         ++snapshots_stale_;
+#endif
         return;
     }
     if (snapshot->sequence <= last_sequence_)
@@ -1355,10 +1375,12 @@ void MainWindow::OnSnapshot()
     }
     UpdateCommandStates();
     UpdateStatus();
+#if defined(THREAD_SIM_DEV)
     ++snapshots_applied_;
     const double elapsed = ElapsedMs(start);
     snapshot_apply_max_ms_ = std::max(snapshot_apply_max_ms_, elapsed);
     perf_.Event("snapshot_apply", elapsed, "rows", static_cast<long long>(snapshot_->threads.size()));
+#endif
 }
 
 void MainWindow::OnRunFinished()
@@ -1393,7 +1415,15 @@ void MainWindow::AddThread(bool duplicate)
 {
     const std::vector<uint32_t> selected = table_.SelectedThreads();
     engine::ThreadConfig thread = duplicate && !selected.empty() ? config_.threads[selected.front()] : engine::MakeDefaultThread(config_.threads.size());
-    thread.name = duplicate ? thread.name + L" copy" : engine::NextThreadName(config_);
+    constexpr std::wstring_view kCopySuffix = L" copy";
+    if (!duplicate)
+    {
+        thread.name = engine::NextThreadName(config_);
+    }
+    else if (thread.name.size() + kCopySuffix.size() <= engine::kMaxNameLength)
+    {
+        thread.name += kCopySuffix;
+    }
     const size_t insert_at = duplicate && !selected.empty() ? selected.front() + 1 : config_.threads.size();
     config_.threads.insert(config_.threads.begin() + static_cast<ptrdiff_t>(insert_at), std::move(thread));
     thread_keys_.insert(thread_keys_.begin() + static_cast<ptrdiff_t>(insert_at), next_thread_key_++);
@@ -1935,14 +1965,20 @@ void MainWindow::SampleOtherThreads()
         other_sampler_.Reset();
         return;
     }
+#if defined(THREAD_SIM_DEV)
     const int64_t start = platform::QpcClock::Now();
+#endif
     if (auto sampled = other_sampler_.Sample({}))
     {
+#if defined(THREAD_SIM_DEV)
         perf_.Event("other_threads_query", ElapsedMs(start), "nt_query_us", platform::QpcClock::TicksToMicroseconds(other_sampler_.last_query_ticks()));
+#endif
         table_.SetOtherThreads(std::make_shared<const std::vector<engine::OtherThreadSnapshot>>(std::move(sampled).value()));
         table_.RefreshVisible(true);
         UpdateStatus();
+#if defined(THREAD_SIM_DEV)
         perf_.Event("other_threads_sample", ElapsedMs(start));
+#endif
     }
     else
     {
