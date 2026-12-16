@@ -18,7 +18,6 @@ struct ThreadRunStateName
     const wchar_t* label;
 };
 
-// indexed by ThreadRunState
 constexpr ThreadRunStateName kThreadRunStates[] = {
     {L"pending", L"Pending"},
     {L"working", L"Working"},

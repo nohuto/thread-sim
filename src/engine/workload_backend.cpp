@@ -685,7 +685,6 @@ class Execution
                     {
                         Warn(thread, platform::LastWin32Error(L"SetEvent (activity wake)"));
                     }
-                    // one posted wake at a time, its period names the rest it ends
                     else if (takes_wake && !event && !thread.wake_posted.exchange(true, std::memory_order_acq_rel) &&
                              !PostThreadMessageW(thread.id, WM_APP, static_cast<WPARAM>(due), 0))
                     {
@@ -1614,7 +1613,7 @@ class Execution
         }
         if (thread)
         {
-            // failed settings keep the value windows still has so a repeat request retries them
+            // failed settings revert so the same request retries them
             const auto failed_setting = [&](std::wstring_view setting) { return std::find(failed.begin(), failed.end(), setting) != failed.end(); };
             thread->requested_scheduling = request.scheduling;
             thread->requested_affinity = affinity;
@@ -1721,6 +1720,10 @@ class Execution
             ApplyPendingPolicies();
             Sample();
             Publish();
+            if (AllExited())
+            {
+                break;
+            }
             const uint64_t elapsed_us = static_cast<uint64_t>(std::max<int64_t>(0, context_.ElapsedSinceOriginUs(QpcClock::Now())));
             sample_number = elapsed_us / interval_us + 1;
         }

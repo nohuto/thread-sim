@@ -103,13 +103,10 @@ Status QueryThreadInformation(HANDLE thread, ULONG information_class, void* buff
     return Status::Ok();
 }
 
-// the handle was opened after the listing, so the pid may name a newer process
 uint64_t FinalCycles(const ProcessCycles& process)
 {
-    FILETIME created{}, exited{}, kernel{}, user{};
     ULONG64 cycles = 0;
-    if (!process.handle || !GetProcessTimes(process.handle.get(), &created, &exited, &kernel, &user) || win32ui::FileTimeTicks(created) != static_cast<uint64_t>(process.create_time) ||
-        !QueryProcessCycleTime(process.handle.get(), &cycles) || cycles < process.cycle_time)
+    if (!process.handle || !QueryProcessCycleTime(process.handle.get(), &cycles) || cycles < process.cycle_time)
     {
         return 0;
     }
@@ -229,7 +226,7 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
 
 void SystemThreadQuery::AddSystemCycles()
 {
-    // a new process adds all its cycles, an exited one its final cycles through the handle kept since its listing, as system informer does
+    // handles kept since the listing read the final cycles of exited processes, as system informer does
     std::sort(cycles_.begin(), cycles_.end(), [](const auto& left, const auto& right) { return left.process_id < right.process_id; });
     uint64_t total = system_cycles_.value_or(0);
     auto previous = previous_cycles_.begin();
@@ -256,6 +253,12 @@ void SystemThreadQuery::AddSystemCycles()
         if (process.thread_count)
         {
             process.handle.reset(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process.process_id));
+            // the pid may name a newer process than the listed one
+            FILETIME created{}, exited{}, kernel{}, user{};
+            if (process.handle && (!GetProcessTimes(process.handle.get(), &created, &exited, &kernel, &user) || win32ui::FileTimeTicks(created) != static_cast<uint64_t>(process.create_time)))
+            {
+                process.handle.reset();
+            }
         }
     }
     for (; previous != previous_cycles_.end(); ++previous)

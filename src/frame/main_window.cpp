@@ -1305,6 +1305,8 @@ void MainWindow::StartRun()
     snapshot_.reset();
     // mailbox keeps the newest snapshot if notification is lost
     SetTimer(hwnd_, kPollTimer, 250, nullptr);
+    // pauses idle sampling, its handles and cpu history would span the run
+    SampleOtherThreads();
     perf_.Event("start_request", ElapsedMs(start), "generation", static_cast<long long>(ui_generation_));
     UpdateCommandStates();
     UpdateStatus();
@@ -1347,7 +1349,6 @@ void MainWindow::OnSnapshot()
     const bool was_final = snapshot_ && snapshot_->final;
     snapshot_ = std::move(snapshot);
     table_.SetData(&config_, snapshot_);
-    // coordinator samples other threads with run threads, none before the first sample
     if (settings_.show_all_threads && snapshot_->other_threads)
     {
         table_.SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>>(snapshot_, &*snapshot_->other_threads));
@@ -1941,7 +1942,6 @@ void MainWindow::SampleOtherThreads()
         other_sampler_.Reset();
         return;
     }
-    // without a run, all process threads count as other threads
     const int64_t start = platform::QpcClock::Now();
     if (auto sampled = other_sampler_.Sample({}))
     {
