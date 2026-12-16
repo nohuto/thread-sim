@@ -92,7 +92,7 @@ class PickerDialog final : public win32ui::DialogWindow
         }
         win32ui::SetupDialogList(list_, nullptr, multi ? LVS_EX_CHECKBOXES : 0, PickerColumns());
         errors_ = GetDlgItem(hwnd(), ids::kPickerValidation);
-        SetTextRole(errors_, TextRole::error);
+        win32ui::SetTextRole(errors_, win32ui::TextRole::kError);
         warnings_ = GetDlgItem(hwnd(), ids::kPickerWarnings);
         select_all_ = keep(ids::kPickerSelectAll, multi);
         clear_ = keep(ids::kPickerClear, multi || options_.allow_none);

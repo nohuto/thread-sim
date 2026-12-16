@@ -56,7 +56,7 @@ void MainWindow::LoadThemePresets()
         return;
     }
     const win32ui::ThemePresetLoad load = win32ui::LoadThemePresetFile(path, &theme_presets_, &settings_.theme_preset);
-    if (load.result.error != win32ui::ThemePresetError::none)
+    if (load.result.error != win32ui::ThemePresetError::kNone)
     {
         presets_problem_ = load.result;
     }
@@ -90,7 +90,7 @@ void MainWindow::SaveThemePresets()
         return;
     }
     const win32ui::ThemePresetResult result = win32ui::WriteThemePresets(path, theme_presets_);
-    if (result.error == win32ui::ThemePresetError::none)
+    if (result.error == win32ui::ThemePresetError::kNone)
     {
         return;
     }
@@ -108,9 +108,9 @@ void MainWindow::ApplyThemePreset(const std::wstring& name)
 {
     LoadThemePresets();
     const win32ui::ThemePreset* preset = win32ui::FindThemePreset(theme_presets_, name);
-    settings_.theme = win32ui::ThemeMode::custom;
+    settings_.theme = win32ui::ThemeMode::kCustom;
     settings_.theme_preset = preset ? preset->name : name;
-    win32ui::SetThemeMode(win32ui::ThemeMode::custom, preset ? &preset->colors : nullptr);
+    win32ui::SetThemeMode(win32ui::ThemeMode::kCustom, preset ? &preset->colors : nullptr);
     if (hwnd_)
     {
         ApplyTheme();
@@ -143,7 +143,7 @@ void MainWindow::ShowThemePresets()
             return false;
         }
         const win32ui::ThemePresetResult result = win32ui::ReadThemePresets(*path, presets);
-        if (result.error == win32ui::ThemePresetError::none && !presets->empty())
+        if (result.error == win32ui::ThemePresetError::kNone && !presets->empty())
         {
             return true;
         }
@@ -156,7 +156,7 @@ void MainWindow::ShowThemePresets()
         {
             return;
         }
-        if (const win32ui::ThemePresetResult result = win32ui::WriteThemePresets(*path, presets); result.error != win32ui::ThemePresetError::none)
+        if (const win32ui::ThemePresetResult result = win32ui::WriteThemePresets(*path, presets); result.error != win32ui::ThemePresetError::kNone)
         {
             ShowPresetProblem(owner, L"The theme presets could not be exported.", *path, result);
         }

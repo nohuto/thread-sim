@@ -165,7 +165,7 @@ class ActivityDialog final : public win32ui::DialogWindow
         for (auto [label, field, relevant] : {std::tuple{period_label_, period_, relevance.period}, std::tuple{wake_label_, wake_, relevance.wake_source}, std::tuple{timer_label_, timer_, relevance.waitable_timer_kind}})
         {
             SetEnabled(field, relevant);
-            SetTextRole(label, relevant ? TextRole::normal : TextRole::disabled);
+            win32ui::SetTextRole(label, relevant ? win32ui::TextRole::kNormal : win32ui::TextRole::kDisabled);
         }
     }
 

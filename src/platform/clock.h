@@ -3,15 +3,14 @@
 
 #pragma once
 
-#include <win32ui/windows_config.h>
-
 #include <win32ui/system/clock.h>
 #include <win32ui/system/date_time.h>
 
 #include <windows.h>
 
-#include <cstdint>
 #include <intrin.h>
+
+#include <cstdint>
 
 namespace thread_sim::platform
 {

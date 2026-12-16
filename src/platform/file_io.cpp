@@ -29,7 +29,7 @@ Result<std::wstring> ReadUtf8File(const std::wstring& path, uint64_t max_bytes)
 
 Status WriteUtf8FileAtomic(const std::wstring& path, std::wstring_view text, bool bom)
 {
-    switch (const DWORD code = win32ui::WriteTextFileAtomic(path.c_str(), text, bom ? win32ui::TextEncoding::utf8_bom : win32ui::TextEncoding::utf8))
+    switch (const DWORD code = win32ui::WriteTextFileAtomic(path.c_str(), text, bom ? win32ui::TextEncoding::kUtf8Bom : win32ui::TextEncoding::kUtf8))
     {
     case ERROR_SUCCESS:
         return Status::Ok();

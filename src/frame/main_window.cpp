@@ -151,7 +151,7 @@ bool MainWindow::Create(int show_command)
     const DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
     // set mode before creating windows for dark popup menus and scroll bars
     const win32ui::ThemePreset* preset = nullptr;
-    if (settings_.theme == win32ui::ThemeMode::custom)
+    if (settings_.theme == win32ui::ThemeMode::kCustom)
     {
         LoadThemePresets();
         preset = win32ui::FindThemePreset(theme_presets_, settings_.theme_preset);
@@ -254,7 +254,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         return 0;
     case WM_ERASEBKGND:
     case WM_PRINTCLIENT:
-        return win32ui::HandleFillPaint(hwnd_, message, wparam, win32ui::ThemeBrush(win32ui::ThemeFill::background));
+        return win32ui::HandleFillPaint(hwnd_, message, wparam, win32ui::ThemeBrush(win32ui::ThemeFill::kBackground));
     case WM_PAINT:
         win32ui::PaintBuffered(hwnd_);
         if (!first_paint_logged_)
@@ -416,7 +416,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         if (reinterpret_cast<HWND>(wparam) == table_.hwnd())
         {
             POINT point = {};
-            win32ui::ContextMenuRow(table_.hwnd(), lparam, &point, true);
+            win32ui::ContextMenuRow(table_.hwnd(), lparam, &point);
             ShowContextMenu(point);
             return 0;
         }
@@ -716,13 +716,13 @@ bool MainWindow::CommandChecked(int id, const std::vector<uint32_t>& selected) c
     case cmd::kThreadIdeal:
         return thread && affinity_config.ideal_processor_enabled;
     case cmd::kThemeSystem:
-        return win32ui::CurrentThemeMode() == win32ui::ThemeMode::system;
+        return win32ui::CurrentThemeMode() == win32ui::ThemeMode::kSystem;
     case cmd::kThemeLight:
-        return win32ui::CurrentThemeMode() == win32ui::ThemeMode::light;
+        return win32ui::CurrentThemeMode() == win32ui::ThemeMode::kLight;
     case cmd::kThemeDark:
-        return win32ui::CurrentThemeMode() == win32ui::ThemeMode::dark;
+        return win32ui::CurrentThemeMode() == win32ui::ThemeMode::kDark;
     case cmd::kThemeCustom:
-        return win32ui::CurrentThemeMode() == win32ui::ThemeMode::custom;
+        return win32ui::CurrentThemeMode() == win32ui::ThemeMode::kCustom;
     case cmd::kViewShowAllThreads:
         return settings_.show_all_threads;
     case cmd::kViewGridLines:
@@ -1173,8 +1173,8 @@ void MainWindow::OnCommand(int id)
     case cmd::kThemeSystem:
     case cmd::kThemeLight:
     case cmd::kThemeDark:
-        settings_.theme = id == cmd::kThemeSystem ? win32ui::ThemeMode::system : id == cmd::kThemeLight ? win32ui::ThemeMode::light
-                                                                                                        : win32ui::ThemeMode::dark;
+        settings_.theme = id == cmd::kThemeSystem ? win32ui::ThemeMode::kSystem : id == cmd::kThemeLight ? win32ui::ThemeMode::kLight
+                                                                                                         : win32ui::ThemeMode::kDark;
         win32ui::SetThemeMode(settings_.theme);
         ApplyTheme();
         SaveSettings();

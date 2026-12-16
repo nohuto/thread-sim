@@ -84,7 +84,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
             }
             if (!win32ui::ParseThemeMode(mode, &settings.theme))
             {
-                settings.theme = win32ui::ThemeMode::system;
+                settings.theme = win32ui::ThemeMode::kSystem;
             }
             return true;
         }

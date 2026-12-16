@@ -13,9 +13,6 @@
 namespace thread_sim::ui
 {
 
-using win32ui::SetTextRole;
-using win32ui::TextRole;
-
 win32ui::ToolbarHooks ToolbarHooks();
 win32ui::StatusBarHooks StatusBarHooks();
 

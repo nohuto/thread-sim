@@ -15,7 +15,7 @@ namespace thread_sim::frame
 
 struct UiSettings
 {
-    win32ui::ThemeMode theme = win32ui::ThemeMode::system;
+    win32ui::ThemeMode theme = win32ui::ThemeMode::kSystem;
     std::wstring theme_preset;
     bool has_window = false;
     RECT window = {};
