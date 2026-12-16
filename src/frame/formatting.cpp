@@ -4,7 +4,6 @@
 #include "frame/formatting.h"
 
 #include "engine/validation.h"
-
 #include "platform/text.h"
 
 namespace thread_sim::frame

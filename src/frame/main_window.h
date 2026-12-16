@@ -3,18 +3,16 @@
 
 #pragma once
 
-#include "frame/application.h"
-#include "frame/details_window.h"
-#include "frame/main_menu.h"
-#include "frame/window_settings.h"
-#include "frame/thread_table.h"
-
 #include "engine/config.h"
 #include "engine/process_threads.h"
 #include "engine/run_controller.h"
 #include "engine/snapshot.h"
 #include "engine/validation.h"
-
+#include "frame/application.h"
+#include "frame/details_window.h"
+#include "frame/main_menu.h"
+#include "frame/thread_table.h"
+#include "frame/window_settings.h"
 #include "platform/topology.h"
 
 #include <win32ui/gdi/fonts.h>
@@ -23,7 +21,6 @@
 #include <win32ui/toolbar/toolbar.h>
 
 #include <windows.h>
-
 #include <commctrl.h>
 
 #include <cstdio>

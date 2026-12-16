@@ -3,10 +3,9 @@
 
 #pragma once
 
-#include "ui/dialog.h"
-
 #include "engine/config.h"
 #include "engine/snapshot.h"
+#include "ui/dialog.h"
 
 #include <win32ui/list_view/sort.h>
 

@@ -47,13 +47,8 @@ Status SetProcessPriorityClassValue(DWORD requested, DWORD* applied)
     {
         return LastWin32Error(L"SetPriorityClass");
     }
-    // without SeIncreaseBasePriorityPrivilege, Windows applies High for Realtime and still succeeds
-    const DWORD current = GetPriorityClass(GetCurrentProcess());
-    if (!current)
-    {
-        return LastWin32Error(L"GetPriorityClass");
-    }
-    *applied = current;
+    // without SeIncreaseBasePriorityPrivilege, Windows applies High for Realtime and still succeeds, 0 when the readback fails
+    *applied = GetPriorityClass(GetCurrentProcess());
     return Status::Ok();
 }
 

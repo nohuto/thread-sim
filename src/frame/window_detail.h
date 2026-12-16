@@ -4,7 +4,6 @@
 #pragma once
 
 #include "frame/control_ids.h"
-
 #include "resource.h"
 
 #include <windows.h>

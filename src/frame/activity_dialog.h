@@ -5,7 +5,6 @@
 
 #include "engine/config.h"
 #include "engine/validation.h"
-
 #include "platform/topology.h"
 
 #include <windows.h>

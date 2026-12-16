@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <functional>
 
 namespace thread_sim::platform
 {
@@ -122,7 +123,7 @@ Result<std::vector<GroupAffinity>> ReadGroupAffinities(const RawRecord& record, 
     return masks;
 }
 
-Status ParseProcessorRecord(const RawRecord& record, Topology& topology)
+Status ParseProcessorRecord(const RawRecord& record, Topology& topology, std::vector<std::vector<GroupAffinity>>& packages)
 {
     if (Status status = RequireBodySize(record, kProcessorFixedSize, L"PROCESSOR_RELATIONSHIP"); !status)
     {
@@ -143,6 +144,14 @@ Status ParseProcessorRecord(const RawRecord& record, Topology& topology)
             return RecordError(kInfoLayout.kind, record.offset, L"a processor core must report exactly one group mask, not " + std::to_wstring(group_count) + L".");
         }
         topology.cores.push_back({masks->front(), efficiency_class, (flags & LTP_PC_SMT) != 0});
+    }
+    else if (record.type == RelationProcessorPackage)
+    {
+        if (group_count == 0)
+        {
+            return RecordError(kInfoLayout.kind, record.offset, L"a processor package must report at least one group mask.");
+        }
+        packages.push_back(std::move(masks).value());
     }
     return Status::Ok();
 }
@@ -257,7 +266,7 @@ Status ParseGroupRecord(const RawRecord& record, Topology& topology)
     return Status::Ok();
 }
 
-Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology& topology)
+Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology& topology, std::vector<std::vector<GroupAffinity>>& packages)
 {
     auto records = SplitRecords(buffer, kInfoLayout);
     if (!records)
@@ -275,7 +284,7 @@ Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology&
         case RelationProcessorModule:
         case RelationProcessorSharedComputeUnit:
             // package, die, module and shared compute unit records are validated but not stored
-            status = ParseProcessorRecord(record, topology);
+            status = ParseProcessorRecord(record, topology, packages);
             break;
         case RelationNumaNode:
             status = ParseNumaRecord(record, topology);
@@ -332,16 +341,18 @@ bool ForEachMaskProcessor(std::vector<LogicalProcessorInfo>& processors, std::sp
     return all_active;
 }
 
-void AssignIndex(Topology& topology, std::span<const GroupAffinity> masks, uint32_t LogicalProcessorInfo::* field, uint32_t value, const std::wstring& label)
+template <typename Slot>
+void AssignIndex(Topology& topology, std::span<const GroupAffinity> masks, Slot slot, uint32_t value, const std::wstring& label)
 {
     bool overlap = false;
     const bool all_active = ForEachMaskProcessor(topology.processors, masks, [&](LogicalProcessorInfo& processor) {
-        if (processor.*field != kUnknownIndex)
+        uint32_t& assigned = std::invoke(slot, processor);
+        if (assigned != kUnknownIndex)
         {
             overlap = true;
             return;
         }
-        processor.*field = value;
+        assigned = value;
     });
     if (!all_active)
     {
@@ -353,7 +364,7 @@ void AssignIndex(Topology& topology, std::span<const GroupAffinity> masks, uint3
     }
 }
 
-void BuildProcessors(Topology& topology)
+void BuildProcessors(Topology& topology, const std::vector<std::vector<GroupAffinity>>& packages)
 {
     for (const auto& group : topology.groups)
     {
@@ -368,6 +379,11 @@ void BuildProcessors(Topology& topology)
     {
         AssignIndex(topology, std::span(&topology.cores[index].processors, 1), &LogicalProcessorInfo::core_record_index, index, L"Core " + std::to_wstring(index));
     }
+    std::vector<uint32_t> package_of(topology.processors.size(), kUnknownIndex);
+    for (uint32_t index = 0; index < packages.size(); ++index)
+    {
+        AssignIndex(topology, packages[index], [&](const LogicalProcessorInfo& processor) -> uint32_t& { return package_of[static_cast<size_t>(&processor - topology.processors.data())]; }, index, L"Package " + std::to_wstring(index));
+    }
     for (const auto& node : topology.numa_nodes)
     {
         AssignIndex(topology, node.processors, &LogicalProcessorInfo::numa_node_number, node.node_number, L"NUMA node " + std::to_wstring(node.node_number));
@@ -379,7 +395,6 @@ void BuildProcessors(Topology& topology)
         const auto field = cache.level == 2 ? &LogicalProcessorInfo::l2_cache_record_index : &LogicalProcessorInfo::l3_cache_record_index;
         const bool all_active = ForEachMaskProcessor(topology.processors, cache.processors, [&](LogicalProcessorInfo& processor) {
             uint32_t& slot = processor.*field;
-            // prefer a unified or data cache over an instruction cache of the same level
             if (tracked && (slot == kUnknownIndex || (topology.caches[slot].type == CacheInstruction && cache.type != CacheInstruction)))
             {
                 slot = index;
@@ -624,11 +639,12 @@ Result<Topology> ParseTopology(std::span<const std::byte> logical_processor_info
     Topology topology;
     topology.cpu_sets_known = cpu_sets_known;
     topology.process_default_cpu_set_ids_known = process_defaults_known;
-    if (Status status = ParseLogicalProcessorRecords(logical_processor_information_ex, topology); !status)
+    std::vector<std::vector<GroupAffinity>> packages;
+    if (Status status = ParseLogicalProcessorRecords(logical_processor_information_ex, topology, packages); !status)
     {
         return status.error();
     }
-    BuildProcessors(topology);
+    BuildProcessors(topology, packages);
     if (cpu_sets_known)
     {
         if (Status status = ParseCpuSetRecords(cpu_set_information, topology); !status)

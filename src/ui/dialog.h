@@ -9,7 +9,6 @@
 #include <win32ui/dialog/message_dialog.h>
 
 #include <windows.h>
-
 #include <commctrl.h>
 
 #include <string>

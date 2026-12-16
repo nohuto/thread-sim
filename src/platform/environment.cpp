@@ -121,7 +121,11 @@ const wchar_t* PriorityClassKey(uint32_t priority_class)
 std::wstring PriorityClassLabel(uint32_t priority_class)
 {
     const auto* name = FindPriorityClass(priority_class);
-    return name ? name->label : L"Class " + std::to_wstring(priority_class);
+    if (name)
+    {
+        return name->label;
+    }
+    return priority_class ? L"Class " + std::to_wstring(priority_class) : L"Unknown";
 }
 
 }

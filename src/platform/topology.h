@@ -97,7 +97,7 @@ struct Topology
     std::vector<NumaNodeInfo> numa_nodes;
     std::vector<CpuSetInfo> cpu_sets; // empty when the CPU Set API is unavailable or failed
     bool cpu_sets_known = false;
-    std::vector<uint32_t> process_default_cpu_set_ids; // empty = no process default restriction
+    std::vector<uint32_t> process_default_cpu_set_ids; // empty and known means no process default restriction
     bool process_default_cpu_set_ids_known = false;
     std::vector<std::wstring> warnings;
     std::wstring source_label;

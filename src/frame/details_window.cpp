@@ -3,16 +3,12 @@
 
 #include "frame/details_window.h"
 
+#include "engine/validation.h"
 #include "frame/control_ids.h"
 #include "frame/formatting.h"
-
-#include "ui/controls.h"
-
-#include "engine/validation.h"
-
 #include "platform/text.h"
-
 #include "resource.h"
+#include "ui/controls.h"
 
 #include <win32ui/dialog/dialog_layout.h>
 #include <win32ui/dialog/dialog_metrics.h>
@@ -278,7 +274,6 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
     }
     if (refilled)
     {
-        // new rows widen the window to fit text, within monitor bounds
         RECT window = {};
         GetWindowRect(hwnd(), &window);
         MONITORINFO monitor = {sizeof(monitor)};

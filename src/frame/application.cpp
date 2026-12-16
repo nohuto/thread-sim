@@ -5,13 +5,10 @@
 
 #include "frame/main_window.h"
 #include "frame/processor_picker.h"
-
+#include "platform/file_io.h"
+#include "resource.h"
 #include "ui/controls.h"
 #include "ui/dialog.h"
-
-#include "platform/file_io.h"
-
-#include "resource.h"
 
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/system/app_runtime.h>

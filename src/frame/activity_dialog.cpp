@@ -3,16 +3,12 @@
 
 #include "frame/activity_dialog.h"
 
+#include "engine/validation.h"
 #include "frame/control_ids.h"
-
+#include "platform/text.h"
+#include "resource.h"
 #include "ui/controls.h"
 #include "ui/dialog.h"
-
-#include "engine/validation.h"
-
-#include "platform/text.h"
-
-#include "resource.h"
 
 #include <win32ui/dialog/combo_box.h>
 #include <win32ui/dialog/dialog_layout.h>
@@ -72,7 +68,6 @@ class ActivityDialog final : public win32ui::DialogWindow
         SetAccessibleName(wake_, L"Wake source");
         win32ui::SetComboItems(wake_, {engine::WakeSourceLabel(engine::WakeSource::kTimer), engine::WakeSourceLabel(engine::WakeSource::kEvent), engine::WakeSourceLabel(engine::WakeSource::kWindowMessage)});
         win32ui::SetComboItems(timer_, {engine::WaitableTimerKindLabel(engine::WaitableTimerKind::kDefault), engine::WaitableTimerKindLabel(engine::WaitableTimerKind::kHighResolution)});
-        // engine returns item text, combo fits the widest item
         RECT combo = {};
         GetWindowRect(timer_, &combo);
         const int width = std::max({static_cast<int>(combo.right - combo.left), win32ui::ComboFitWidth(timer_), win32ui::ComboFitWidth(wake_)});
@@ -136,7 +131,6 @@ class ActivityDialog final : public win32ui::DialogWindow
     }
 
   private:
-    // typed values apply immediately within range, leaving shows the clamped value
     bool Number(int code, HWND control, uint32_t* target, uint32_t minimum, uint32_t maximum)
     {
         if (code != EN_CHANGE && code != EN_KILLFOCUS)

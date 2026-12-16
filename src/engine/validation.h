@@ -4,9 +4,8 @@
 #pragma once
 
 #include "engine/config.h"
-
-#include "platform/topology.h"
 #include "platform/process_settings.h"
+#include "platform/topology.h"
 
 #include <string>
 #include <vector>
@@ -51,7 +50,7 @@ struct ValidationIssue
 {
     IssueSeverity severity = IssueSeverity::kError;
     IssueScope scope = IssueScope::kRun;
-    int thread = -1; // index into RunConfig::threads when scope == kThread
+    int thread = -1; // index into the run threads, thread scope only
     Field field = Field::kNone;
     std::wstring message;
 };

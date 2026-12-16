@@ -4,13 +4,10 @@
 #include "frame/main_window.h"
 
 #include "frame/window_detail.h"
-
+#include "platform/clock.h"
+#include "resource.h"
 #include "ui/controls.h"
 #include "ui/dialog.h"
-
-#include "platform/clock.h"
-
-#include "resource.h"
 
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/gdi/icon_loader.h>
@@ -32,7 +29,7 @@ void MainWindow::CreateChildren()
     fonts_.Create(dpi_);
     menu_.Build(hwnd_);
     CreateToolbar();
-    // shared grid setting for table and dialog lists, save on change
+    // shared grid setting for table and dialog lists
     win32ui::SetAllListGridLines(settings_.show_grid_lines);
     win32ui::SetListGridIcons(IDI_LIST_GRID_DARK, IDI_LIST_GRID_LIGHT);
     win32ui::SetListGridChanged([](void* context, bool shown) {
@@ -44,11 +41,10 @@ void MainWindow::CreateChildren()
     table_.Create(hwnd_, ids::kThreadTable);
     status_hooks_.frame = win32ui::ThemeDialogHooks();
     status_hooks_.context = this;
-    // first part shows run details, others show full text when truncated
+    // other parts show their full text when truncated
     status_hooks_.part_tip = [](void* context, int part) { return part == 0 ? static_cast<const MainWindow*>(context)->RunTipText() : std::wstring(); };
     status_hooks_.message_ended = [](void* context) { static_cast<MainWindow*>(context)->UpdateStatus(); };
     status_ = win32ui::CreateStatusBar(hwnd_, ids::kStatusBar, L"Status", &status_hooks_);
-    // size for typical text, last part fills the rest
     win32ui::SetStatusParts(status_, {{L"Stopping 99999.9 of 86400 s"}, {L"256 threads, 256 active, 256 selected"}, {L"PID 999999, Below normal, CPU 9999.9 %"}, {L"", 0, true}});
 
     children_ready_ = true;
@@ -149,7 +145,6 @@ void MainWindow::Layout()
 
 void MainWindow::ShowBars()
 {
-    // hidden toolbars cannot keep focus
     if (!settings_.show_toolbar && GetFocus() == toolbar_)
     {
         SetFocus(table_.hwnd());

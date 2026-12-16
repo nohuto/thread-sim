@@ -5,6 +5,8 @@
 
 #include "platform/text.h"
 
+#include <win32ui/system/strings.h>
+
 #include <algorithm>
 #include <iterator>
 #include <set>
@@ -46,6 +48,8 @@ using CpuSetIndex = std::unordered_map<uint32_t, const platform::CpuSetInfo*>;
 void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_config, const platform::Topology& topology, const CpuSetIndex& cpu_sets, const platform::ProcessSettings& process, Collector& out)
 {
     const int thread = static_cast<int>(index);
+    // a process mask below its whole group pins every thread there, an explicit full group mask reads like the multigroup default
+    const bool restricted = process.affinity && process.affinity != process.system_affinity;
     switch (affinity_config.mode)
     {
     case AffinityMode::kDefault:
@@ -63,8 +67,6 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
                 out.Thread(thread, Field::kGroupAffinityMask, L"Select at least one logical processor for group affinity.");
                 break;
             }
-            // a process mask below its whole group pins every thread there, otherwise any group is open
-            const bool restricted = process.affinity && process.affinity != process.system_affinity;
             if (restricted && (affinity_config.group_affinity.group != process.group || (affinity_config.group_affinity.mask & ~process.affinity) != 0))
             {
                 out.Thread(thread, Field::kGroupAffinityMask, L"Outside the process affinity.");
@@ -117,32 +119,29 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
 
     if (affinity_config.ideal_processor_enabled)
     {
-        const auto* group = topology.FindGroup(affinity_config.ideal_processor.group);
-        if (!group)
+        const ProcessorNumber ideal = affinity_config.ideal_processor;
+        if (!topology.FindGroup(ideal.group))
         {
-            out.Thread(thread, Field::kIdealProcessor, L"Ideal processor group " + std::to_wstring(affinity_config.ideal_processor.group) + L" does not exist.");
+            out.Thread(thread, Field::kIdealProcessor, L"Ideal processor group " + std::to_wstring(ideal.group) + L" does not exist.");
         }
-        else if (!ProcessorActive(topology, affinity_config.ideal_processor))
+        else if (!ProcessorActive(topology, ideal))
         {
-            out.Thread(thread, Field::kIdealProcessor, L"Ideal processor " + platform::FormatProcessorNumber(affinity_config.ideal_processor) + L" is not an active logical processor.");
+            out.Thread(thread, Field::kIdealProcessor, L"Ideal processor " + platform::FormatProcessorNumber(ideal) + L" is not an active logical processor.");
         }
-        else if (affinity_config.mode == AffinityMode::kGroupAffinity &&
-                 (affinity_config.ideal_processor.group != affinity_config.group_affinity.group || (affinity_config.group_affinity.mask & (1ull << affinity_config.ideal_processor.number)) == 0))
+        else if (affinity_config.mode == AffinityMode::kGroupAffinity && (ideal.group != affinity_config.group_affinity.group || (affinity_config.group_affinity.mask & (1ull << ideal.number)) == 0))
         {
             out.Thread(thread, Field::kIdealProcessor, L"The ideal processor is outside the group affinity mask. This combination is contradictory.");
         }
-        else if (affinity_config.mode == AffinityMode::kCpuSets)
+        else if (affinity_config.mode == AffinityMode::kCpuSets && std::ranges::none_of(affinity_config.selected_cpu_set_ids, [&](uint32_t id) {
+                     const auto found = cpu_sets.find(id);
+                     return found != cpu_sets.end() && found->second->group == ideal.group && found->second->logical_processor_index == ideal.number;
+                 }))
         {
-            const auto* processor = topology.FindProcessor(affinity_config.ideal_processor);
-            bool covered = false;
-            for (uint32_t id : affinity_config.selected_cpu_set_ids)
-            {
-                covered = covered || (processor && processor->has_cpu_set && processor->cpu_set_id == id);
-            }
-            if (!covered)
-            {
-                out.Thread(thread, Field::kIdealProcessor, L"The ideal processor is outside the selected CPU Sets. This combination is contradictory.");
-            }
+            out.Thread(thread, Field::kIdealProcessor, L"The ideal processor is outside the selected CPU Sets. This combination is contradictory.");
+        }
+        else if (restricted && (ideal.group != process.group || (process.affinity & (1ull << ideal.number)) == 0))
+        {
+            out.Thread(thread, Field::kIdealProcessor, L"The ideal processor is outside the process affinity.");
         }
     }
 }
@@ -256,6 +255,10 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
         else if (std::any_of(thread.name.begin(), thread.name.end(), [](wchar_t ch) { return ch < 0x20; }))
         {
             out.Thread(number, Field::kThreadName, L"Thread names cannot contain control characters.");
+        }
+        else if (!win32ui::WideToUtf8(thread.name))
+        {
+            out.Thread(number, Field::kThreadName, L"Thread names cannot contain unpaired surrogate characters.");
         }
         else if (!names.insert(name).second)
         {

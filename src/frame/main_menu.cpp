@@ -3,12 +3,10 @@
 
 #include "frame/main_menu.h"
 
-#include "frame/control_ids.h"
-#include "frame/formatting.h"
-
 #include "engine/config.h"
 #include "engine/snapshot.h"
-
+#include "frame/control_ids.h"
+#include "frame/formatting.h"
 #include "platform/environment.h"
 
 #include <win32ui/menu/popup_menu.h>

@@ -3,13 +3,10 @@
 
 #include "frame/thread_table.h"
 
-#include "frame/formatting.h"
-
-#include "ui/controls.h"
-
 #include "engine/validation.h"
-
+#include "frame/formatting.h"
 #include "platform/text.h"
+#include "ui/controls.h"
 
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
@@ -157,7 +154,6 @@ void ThreadTable::ApplyColumns(const std::vector<int>& widths, UINT dpi)
 
 void ThreadTable::ApplyColumnOrder()
 {
-    // identity, behaviour, priority, placement, usage
     constexpr TableColumn kOrder[] = {
         TableColumn::kIndex,
         TableColumn::kName,
@@ -267,7 +263,6 @@ void ThreadTable::RefreshAll(bool others_only)
         {
             selection.rows.push_back(row);
         }
-        // focused configured thread wins
         if (kept_focused_other_ && id == kept_focused_other_ && selection.focused < 0)
         {
             selection.focused = row;
@@ -326,7 +321,6 @@ void ThreadTable::RefreshVisible(bool others_only)
         ListView_RedrawItems(list_, first, last);
         return;
     }
-    // run updates change few numeric cells, invalidate only changed cells
     ReadColumnEdges();
     for (int row = first; row <= last; ++row)
     {
@@ -716,7 +710,6 @@ std::vector<int> ThreadTable::ColumnWidthsDip(UINT dpi) const
 
 void ThreadTable::SetColumnWidths(const std::vector<int>& widths_dip, UINT dpi)
 {
-    // saved widths for different columns dont apply
     if (widths_dip.size() != kColumnCount)
     {
         ResetColumns(dpi);

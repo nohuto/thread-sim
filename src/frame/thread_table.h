@@ -10,7 +10,6 @@
 #include <win32ui/list_view/sort.h>
 
 #include <windows.h>
-
 #include <commctrl.h>
 
 #include <array>

@@ -3,14 +3,11 @@
 
 #include "frame/main_window.h"
 
-#include "frame/window_detail.h"
-
-#include "ui/dialog.h"
-
 #include "engine/config_io.h"
 #include "engine/results_export.h"
-
+#include "frame/window_detail.h"
 #include "platform/environment.h"
+#include "ui/dialog.h"
 
 #include <win32ui/dialog/file_dialog.h>
 #include <win32ui/system/paths.h>

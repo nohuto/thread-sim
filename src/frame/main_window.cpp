@@ -3,21 +3,18 @@
 
 #include "frame/main_window.h"
 
+#include "engine/workload_backend.h"
 #include "frame/activity_dialog.h"
 #include "frame/control_ids.h"
 #include "frame/formatting.h"
 #include "frame/processor_picker.h"
 #include "frame/run_value_dialog.h"
 #include "frame/window_detail.h"
-
-#include "ui/controls.h"
-#include "ui/dialog.h"
-
-#include "engine/workload_backend.h"
-
 #include "platform/clock.h"
 #include "platform/environment.h"
 #include "platform/text.h"
+#include "ui/controls.h"
+#include "ui/dialog.h"
 
 #include <win32ui/dialog/edit.h>
 #include <win32ui/focus.h>
@@ -242,7 +239,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         return 0;
     case WM_SIZE:
         Layout();
-        // sample other threads again as soon as shown
         if ((wparam == SIZE_MINIMIZED) != other_sampling_paused_)
         {
             other_sampling_paused_ = wparam == SIZE_MINIMIZED;
@@ -325,7 +321,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
                 return 0;
             }
             const int64_t start = platform::QpcClock::Now();
-            // table accelerators apply only while it has focus
             const bool from_accelerator = HIWORD(wparam) == 1 && lparam == 0;
             if (from_accelerator && (id == cmd::kThreadRemove || id == cmd::kThreadRename || id == cmd::kEditCopy || id == cmd::kEditSelectAll) && GetFocus() != table_.hwnd())
             {
@@ -801,7 +796,6 @@ void MainWindow::UpdateStatus()
     const std::wstring threads = std::to_wstring(config_.threads.size()) + (config_.threads.size() == 1 ? L" thread, " : L" threads, ") + std::to_wstring(active) + L" active" +
                                  (others ? L", " + std::to_wstring(others) + L" other" : L"") + (selected > 1 ? L", " + std::to_wstring(selected) + L" selected" : L"");
     const std::wstring process = L"PID " + std::to_wstring(GetCurrentProcessId()) + L", " + platform::PriorityClassLabel(GetPriorityClass(GetCurrentProcess())) + process_cpu;
-    // show validation issues first, otherwise last message, name one error and count the rest
     std::wstring issues = win32ui::StatusMessage(status_);
     if (validation_.ErrorCount() == 1)
     {
@@ -953,7 +947,6 @@ std::optional<DetailsContent> MainWindow::DetailsContentOf(uint64_t key) const
     const size_t index = static_cast<size_t>(row - thread_keys_.begin());
     const int run_index = RunIndexOfRow(index);
     const bool in_run = snapshot_ && run_index >= 0 && static_cast<size_t>(run_index) < snapshot_->threads.size() && static_cast<size_t>(run_index) < run_config_.threads.size();
-    // show results with requested values from the config used by the run
     const engine::ThreadConfig& requested = in_run && results_stale_ ? run_config_.threads[static_cast<size_t>(run_index)] : config_.threads[index];
     return DetailsContent{&requested, in_run ? snapshot_.get() : nullptr, in_run ? &snapshot_->threads[static_cast<size_t>(run_index)] : nullptr};
 }
@@ -966,7 +959,6 @@ void MainWindow::UpdateDetails()
         const std::optional<DetailsContent> content = DetailsContentOf(window->thread_key());
         if (!content)
         {
-            // thread was removed or replaced by a new config
             DestroyWindow(window->window());
             continue;
         }
@@ -1200,7 +1192,6 @@ void MainWindow::OnCommand(int id)
         break;
     case cmd::kViewRefresh:
         RefreshEnvironment();
-        // during runs, request a coordinator sample without waiting for the interval
         if (RunBusy())
         {
             controller_->RequestSample();
@@ -1296,7 +1287,6 @@ void MainWindow::StartRun()
         ShowError(hwnd_, L"Start run", L"The run could not be started.", status.error());
         return;
     }
-    // replace result config only after the new run starts
     run_config_ = std::move(config);
     run_keys_ = thread_keys_;
     ui_generation_ = controller_->current_generation();
@@ -1853,7 +1843,11 @@ void MainWindow::SetProcessPriorityClass(DWORD priority_class)
         ShowError(hwnd_, L"Priority Class", L"The priority class could not be set.", status.error());
         return;
     }
-    if (applied != priority_class)
+    if (!applied)
+    {
+        SetStatusMessage(L"Priority class set, reading it back failed");
+    }
+    else if (applied != priority_class)
     {
         SetStatusMessage(L"Windows set " + platform::PriorityClassLabel(applied) + L", " + platform::PriorityClassLabel(priority_class) + L" needs SeIncreaseBasePriorityPrivilege");
     }
@@ -1885,7 +1879,6 @@ void MainWindow::EditProcessPlacement(int command)
         SetStatusMessage(L"The process affinity applies to its primary group " + std::to_wstring(current->group));
         return;
     }
-    // empty process selection restores every processor in its group
     const bool affinity = command == cmd::kProcessAffinity;
     const auto mask = picked->mask ? picked->mask : current->system_affinity;
     const auto apply = [&] { return affinity ? platform::SetProcessAffinity(mask) : platform::SetProcessDefaultCpuSetIds(picked->selected_cpu_set_ids); };

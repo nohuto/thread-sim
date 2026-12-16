@@ -5,13 +5,14 @@
 
 #include "engine/config_io.h"
 #include "engine/validation.h"
-
 #include "platform/file_io.h"
 #include "platform/text.h"
 
 #include <win32ui/json/writer.h>
 #include <win32ui/system/file_io.h>
 #include <win32ui/system/strings.h>
+
+#include <type_traits>
 
 namespace thread_sim::engine
 {
@@ -166,24 +167,21 @@ std::wstring Mask(uint64_t mask)
     return platform::FormatHex(mask, 16);
 }
 
-void WriteOptional(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<uint32_t>& value)
+template <typename T>
+void WriteOptional(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<T>& value)
 {
-    value ? writer.Unsigned(key, *value) : writer.Null(key);
-}
-
-void WriteOptional(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<int32_t>& value)
-{
-    value ? writer.Signed(key, *value) : writer.Null(key);
-}
-
-void WriteOptional(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<uint64_t>& value)
-{
-    value ? writer.Unsigned(key, *value) : writer.Null(key);
-}
-
-void WriteOptional(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<int64_t>& value)
-{
-    value ? writer.Signed(key, *value) : writer.Null(key);
+    if (!value)
+    {
+        writer.Null(key);
+    }
+    else if constexpr (std::is_signed_v<T>)
+    {
+        writer.Signed(key, *value);
+    }
+    else
+    {
+        writer.Unsigned(key, *value);
+    }
 }
 
 void AppendLatency(std::vector<std::wstring>& row, const std::optional<LatencySummary>& latency)
@@ -385,7 +383,8 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     {
         const RunSnapshot& snapshot = *input.snapshot;
         const uint32_t build = snapshot.environment ? snapshot.environment->windows_build : input.environment.windows_build;
-        writer.String(L"coordinator_thread_priority", L"time_critical");
+        // the gate opens only after the coordinator priority was raised
+        snapshot.origin_qpc ? writer.String(L"coordinator_thread_priority", L"time_critical") : writer.Null(L"coordinator_thread_priority");
         writer.String(L"run_id", snapshot.run_id);
         writer.String(L"state", StateKey(snapshot.state));
         writer.String(L"started_utc", snapshot.started_utc);
@@ -630,7 +629,7 @@ platform::Status ExportResults(const std::wstring& base_path, const ExportInput&
         // the new CSV stays, the error names where the previous one is
         return platform::LastWin32Error(L"Restore the previous CSV").WithContext(aside);
     }
-    else if (csv_written)
+    else if (!moved && csv_written)
     {
         DeleteFileW(csv_path.c_str());
     }

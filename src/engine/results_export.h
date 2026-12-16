@@ -5,7 +5,6 @@
 
 #include "engine/config.h"
 #include "engine/snapshot.h"
-
 #include "platform/environment.h"
 #include "platform/error.h"
 #include "platform/topology.h"

@@ -4,13 +4,10 @@
 #include "frame/processor_picker.h"
 
 #include "frame/control_ids.h"
-
+#include "platform/text.h"
+#include "resource.h"
 #include "ui/controls.h"
 #include "ui/dialog.h"
-
-#include "platform/text.h"
-
-#include "resource.h"
 
 #include <win32ui/dialog/combo_box.h>
 #include <win32ui/dialog/dialog_layout.h>
@@ -62,7 +59,6 @@ class PickerDialog final : public win32ui::DialogWindow
         min_height_dip_ = fonts().Grow(300);
         SetWindowTextW(hwnd(), options_.title.c_str());
         const bool multi = mode_ == PickerMode::kGroupAffinity || mode_ == PickerMode::kCpuSets;
-        // remove unused controls from visibility and tab order
         const auto keep = [&](int id, bool used) {
             HWND control = GetDlgItem(hwnd(), id);
             if (!used)

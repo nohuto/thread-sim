@@ -7,7 +7,6 @@
 #include <win32ui/system/date_time.h>
 
 #include <windows.h>
-
 #include <intrin.h>
 
 #include <cstdint>

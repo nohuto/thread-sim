@@ -23,7 +23,7 @@ enum class ErrorDomain : uint8_t
     kNtStatus,
     kCrt,
     kValidation, // rejected input, code is unused
-    kFormat,     // malformed file or record
+    kFormat,
     kUnsupported,
     kInternal,
 };

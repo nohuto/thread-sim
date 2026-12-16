@@ -4,13 +4,10 @@
 #include "frame/run_value_dialog.h"
 
 #include "frame/control_ids.h"
-
+#include "platform/text.h"
+#include "resource.h"
 #include "ui/controls.h"
 #include "ui/dialog.h"
-
-#include "platform/text.h"
-
-#include "resource.h"
 
 #include <algorithm>
 #include <string>
