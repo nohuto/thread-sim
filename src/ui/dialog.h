@@ -21,12 +21,4 @@ namespace thread_sim::ui
 INT_PTR ShowMessage(HWND owner, win32ui::MessageSpec spec);
 void ShowError(HWND owner, std::wstring_view title, std::wstring_view summary, const platform::Error& error);
 
-enum class SaveChoice
-{
-    kSave,
-    kDiscard,
-    kCancel,
-};
-SaveChoice AskSaveChanges(HWND owner, std::wstring_view document_name);
-
 }

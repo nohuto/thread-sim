@@ -721,7 +721,7 @@ void ThreadTable::SetColumnWidths(const std::vector<int>& widths_dip, UINT dpi)
     std::vector<int> widths;
     for (const int width : widths_dip)
     {
-        widths.push_back(win32ui::Scale(std::clamp(width, 0, 2000), dpi));
+        widths.push_back(win32ui::Scale(width, dpi));
     }
     ApplyColumns(widths, dpi);
 }

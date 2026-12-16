@@ -42,15 +42,18 @@ bool MainWindow::ConfirmDiscard()
     {
         return true;
     }
-    switch (AskSaveChanges(hwnd_, DocumentName()))
+    win32ui::MessageSpec spec;
+    spec.title = L"ThreadSim";
+    spec.message = L"Save changes to " + DocumentName() + L"?";
+    spec.buttons = {{IDYES, L"&Save"}, {IDNO, L"Do&n't save"}, {IDCANCEL, L"Cancel"}};
+    spec.default_id = IDYES;
+    spec.cancel_id = IDCANCEL;
+    const INT_PTR choice = ui::ShowMessage(hwnd_, std::move(spec));
+    if (choice == IDYES)
     {
-    case SaveChoice::kSave:
         return SaveDocument(false);
-    case SaveChoice::kDiscard:
-        return true;
-    default:
-        return false;
     }
+    return choice == IDNO;
 }
 
 void MainWindow::RequestClose()

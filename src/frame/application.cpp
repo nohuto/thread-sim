@@ -91,45 +91,40 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     win32ui::RegisterDialogClass(instance, L"thread-sim.Dialog", win32ui::ThemeDialogHooks(), IDI_APPICON);
     MainWindow::RegisterClasses(instance);
 
-    int exit_code = 0;
+    MainWindow window(options, std::move(environment));
+    if (!window.Create(show_command))
     {
-        auto window = std::make_unique<MainWindow>(options, std::move(environment));
-        if (!window->Create(show_command))
-        {
-            return Fail(L"The main window could not be created.");
-        }
-#if defined(THREAD_SIM_DEV)
-        bool idle_logged = false;
-#endif
-        MSG message = {};
-        for (;;)
-        {
-            if (!PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
-            {
-#if defined(THREAD_SIM_DEV)
-                if (!idle_logged)
-                {
-                    idle_logged = true;
-                    window->perf().Event("first_idle_since_process_start", MsSinceProcessStart());
-                }
-#endif
-                WaitMessage();
-                continue;
-            }
-            if (message.message == WM_QUIT)
-            {
-                exit_code = static_cast<int>(message.wParam);
-                break;
-            }
-            if (window->PreTranslate(&message))
-            {
-                continue;
-            }
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
+        return Fail(L"The main window could not be created.");
     }
-    return exit_code;
+#if defined(THREAD_SIM_DEV)
+    bool idle_logged = false;
+#endif
+    MSG message = {};
+    for (;;)
+    {
+        if (!PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+        {
+#if defined(THREAD_SIM_DEV)
+            if (!idle_logged)
+            {
+                idle_logged = true;
+                window.perf().Event("first_idle_since_process_start", MsSinceProcessStart());
+            }
+#endif
+            WaitMessage();
+            continue;
+        }
+        if (message.message == WM_QUIT)
+        {
+            return static_cast<int>(message.wParam);
+        }
+        if (window.PreTranslate(&message))
+        {
+            continue;
+        }
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
 }
 
 }

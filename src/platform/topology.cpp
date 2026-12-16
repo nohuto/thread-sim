@@ -688,18 +688,10 @@ std::wstring FormatMaskList(uint64_t mask)
 {
     std::wstring text;
     unsigned bit = 0;
-    while (bit < 64)
+    while (bit < 64 && (mask >> bit) != 0)
     {
-        if (((mask >> bit) & 1) == 0)
-        {
-            ++bit;
-            continue;
-        }
-        unsigned last = bit;
-        while (last + 1 < 64 && ((mask >> (last + 1)) & 1) != 0)
-        {
-            ++last;
-        }
+        bit += std::countr_zero(mask >> bit);
+        const unsigned last = bit + std::countr_one(mask >> bit) - 1;
         if (!text.empty())
         {
             text += L',';

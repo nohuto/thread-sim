@@ -673,7 +673,6 @@ bool MainWindow::CommandChecked(int id, const std::vector<uint32_t>& selected) c
 {
     const int representative = RepresentativeThread(selected);
     const engine::ThreadConfig* thread = representative >= 0 ? &config_.threads[static_cast<size_t>(representative)] : nullptr;
-    const engine::ThreadAffinityConfig affinity_config = thread ? thread->affinity : engine::ThreadAffinityConfig{};
     if (id >= cmd::kThreadPriorityFirst && id <= cmd::kThreadPriorityLast)
     {
         return thread && thread->scheduling.relative_priority == engine::kAllRelativeThreadPriorities[id - cmd::kThreadPriorityFirst];
@@ -711,11 +710,11 @@ bool MainWindow::CommandChecked(int id, const std::vector<uint32_t>& selected) c
     case cmd::kThreadSharedMutex:
         return thread && thread->uses_shared_mutex;
     case cmd::kThreadAffinity:
-        return thread && affinity_config.mode == engine::AffinityMode::kGroupAffinity;
+        return thread && thread->affinity.mode == engine::AffinityMode::kGroupAffinity;
     case cmd::kThreadCpuSets:
-        return thread && affinity_config.mode == engine::AffinityMode::kCpuSets;
+        return thread && thread->affinity.mode == engine::AffinityMode::kCpuSets;
     case cmd::kThreadIdeal:
-        return thread && affinity_config.ideal_processor_enabled;
+        return thread && thread->affinity.ideal_processor_enabled;
     case cmd::kThemeSystem:
         return win32ui::CurrentThemeMode() == win32ui::ThemeMode::kSystem;
     case cmd::kThemeLight:

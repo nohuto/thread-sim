@@ -15,8 +15,8 @@
 
 #include <optional>
 #include <set>
-#include <span>
 #include <string>
+#include <utility>
 
 namespace thread_sim::engine
 {
@@ -89,41 +89,6 @@ void WriteThread(JsonWriter& writer, const ThreadConfig& thread)
     writer.EndObject();
 }
 
-std::span<const std::wstring_view> RequiredKeys(std::wstring_view path)
-{
-    if (path == L"document")
-    {
-        static constexpr std::wstring_view keys[] = {L"format", L"name", L"duration_s", L"sample_interval_ms", L"threads"};
-        return keys;
-    }
-    if (path == L"processor")
-    {
-        static constexpr std::wstring_view keys[] = {L"group", L"number"};
-        return keys;
-    }
-    if (path == L"thread")
-    {
-        static constexpr std::wstring_view keys[] = {L"name", L"active", L"shared_mutex", L"scheduling", L"affinity", L"activity"};
-        return keys;
-    }
-    if (path == L"scheduling")
-    {
-        static constexpr std::wstring_view keys[] = {L"relative_priority", L"priority_boost_enabled"};
-        return keys;
-    }
-    if (path == L"affinity")
-    {
-        static constexpr std::wstring_view keys[] = {L"mode", L"group_affinity_group", L"group_affinity_processors", L"selected_cpu_set_ids", L"ideal_processor"};
-        return keys;
-    }
-    if (path == L"activity")
-    {
-        static constexpr std::wstring_view keys[] = {L"work_percent", L"period_ms", L"waitable_timer_kind"};
-        return keys;
-    }
-    return {};
-}
-
 class ConfigParser
 {
   public:
@@ -138,7 +103,7 @@ class ConfigParser
         bool format_seen = false;
         RunConfig& run = loaded->config;
         run = RunConfig{};
-        const bool ok = Object(L"document", [&](const std::wstring& key, bool* handled) {
+        const bool ok = Object(L"document", {L"format", L"name", L"duration_s", L"sample_interval_ms", L"threads"}, [&](const std::wstring& key, bool* handled) {
             *handled = true;
             if (key == L"format")
             {
@@ -166,7 +131,7 @@ class ConfigParser
                     return reader_.Skip();
                 }
                 uint32_t duration = 0;
-                if (!U32(&duration))
+                if (!Unsigned(&duration))
                 {
                     return false;
                 }
@@ -175,7 +140,7 @@ class ConfigParser
             }
             if (key == L"sample_interval_ms")
             {
-                return U32(&run.sample_interval_ms);
+                return Unsigned(&run.sample_interval_ms);
             }
             if (key == L"threads")
             {
@@ -214,7 +179,7 @@ class ConfigParser
 
   private:
     template <typename Handler>
-    bool Object(std::wstring_view path, const Handler& handler)
+    bool Object(std::wstring_view path, std::initializer_list<std::wstring_view> required, const Handler& handler)
     {
         const std::wstring where(path);
         if (reader_.Next() != L'{')
@@ -258,7 +223,7 @@ class ConfigParser
         {
             loaded_->warnings.push_back(L"Ignored " + std::to_wstring(unknown) + L" unknown keys in " + where + L", the first is \"" + first_unknown + L"\".");
         }
-        for (std::wstring_view key : RequiredKeys(path))
+        for (std::wstring_view key : required)
         {
             if (!seen.contains(std::wstring(key)))
             {
@@ -268,48 +233,19 @@ class ConfigParser
         return true;
     }
 
-    bool U32(uint32_t* out)
+    template <typename T>
+    bool Unsigned(T* out)
     {
         uint64_t value = 0;
         if (!reader_.Unsigned(&value))
         {
             return false;
         }
-        if (value > UINT32_MAX)
+        if (!std::in_range<T>(value))
         {
             return reader_.Fail(L"A number is out of range.");
         }
-        *out = static_cast<uint32_t>(value);
-        return true;
-    }
-
-    bool U16(uint16_t* out)
-    {
-        uint32_t value = 0;
-        if (!U32(&value))
-        {
-            return false;
-        }
-        if (value > UINT16_MAX)
-        {
-            return reader_.Fail(L"A number is out of range.");
-        }
-        *out = static_cast<uint16_t>(value);
-        return true;
-    }
-
-    bool U8(uint8_t* out)
-    {
-        uint32_t value = 0;
-        if (!U32(&value))
-        {
-            return false;
-        }
-        if (value > UINT8_MAX)
-        {
-            return reader_.Fail(L"A number is out of range.");
-        }
-        *out = static_cast<uint8_t>(value);
+        *out = static_cast<T>(value);
         return true;
     }
 
@@ -330,15 +266,15 @@ class ConfigParser
 
     bool Processor(ProcessorNumber* out)
     {
-        return Object(L"processor", [&](const std::wstring& key, bool* handled) {
+        return Object(L"processor", {L"group", L"number"}, [&](const std::wstring& key, bool* handled) {
             *handled = true;
             if (key == L"group")
             {
-                return U16(&out->group);
+                return Unsigned(&out->group);
             }
             if (key == L"number")
             {
-                return U8(&out->number);
+                return Unsigned(&out->number);
             }
             *handled = false;
             return true;
@@ -347,15 +283,15 @@ class ConfigParser
 
     bool Activity(ActivityConfig* out)
     {
-        return Object(L"activity", [&](const std::wstring& key, bool* handled) {
+        return Object(L"activity", {L"work_percent", L"period_ms", L"waitable_timer_kind"}, [&](const std::wstring& key, bool* handled) {
             *handled = true;
             if (key == L"work_percent")
             {
-                return U32(&out->work_percent);
+                return Unsigned(&out->work_percent);
             }
             if (key == L"period_ms")
             {
-                return U32(&out->period_ms);
+                return Unsigned(&out->period_ms);
             }
             if (key == L"waitable_timer_kind")
             {
@@ -363,7 +299,7 @@ class ConfigParser
             }
             if (key == L"start_delay_ms")
             {
-                return U32(&out->start_delay_ms);
+                return Unsigned(&out->start_delay_ms);
             }
             if (key == L"wake_source")
             {
@@ -376,7 +312,7 @@ class ConfigParser
 
     bool ThreadAffinity(ThreadAffinityConfig* out)
     {
-        return Object(L"affinity", [&](const std::wstring& key, bool* handled) {
+        return Object(L"affinity", {L"mode", L"group_affinity_group", L"group_affinity_processors", L"selected_cpu_set_ids", L"ideal_processor"}, [&](const std::wstring& key, bool* handled) {
             *handled = true;
             if (key == L"mode")
             {
@@ -384,14 +320,14 @@ class ConfigParser
             }
             if (key == L"group_affinity_group")
             {
-                return U16(&out->group_affinity.group);
+                return Unsigned(&out->group_affinity.group);
             }
             if (key == L"group_affinity_processors")
             {
                 out->group_affinity.mask = 0;
                 return reader_.Array([&] {
                     uint8_t number = 0;
-                    if (!U8(&number))
+                    if (!Unsigned(&number))
                     {
                         return false;
                     }
@@ -412,7 +348,7 @@ class ConfigParser
                         return reader_.Fail(L"Too many CPU Set IDs.");
                     }
                     uint32_t id = 0;
-                    if (!U32(&id))
+                    if (!Unsigned(&id))
                     {
                         return false;
                     }
@@ -437,7 +373,7 @@ class ConfigParser
 
     bool Thread(ThreadConfig* out)
     {
-        const bool ok = Object(L"thread", [&](const std::wstring& key, bool* handled) {
+        const bool ok = Object(L"thread", {L"name", L"active", L"shared_mutex", L"scheduling", L"affinity", L"activity"}, [&](const std::wstring& key, bool* handled) {
             *handled = true;
             if (key == L"name")
             {
@@ -453,7 +389,7 @@ class ConfigParser
             }
             if (key == L"scheduling")
             {
-                return Object(L"scheduling", [&](const std::wstring& inner, bool* inner_handled) {
+                return Object(L"scheduling", {L"relative_priority", L"priority_boost_enabled"}, [&](const std::wstring& inner, bool* inner_handled) {
                     *inner_handled = true;
                     if (inner == L"relative_priority")
                     {
@@ -483,7 +419,7 @@ class ConfigParser
 
     bool Fingerprint(TopologyFingerprint* out)
     {
-        return Object(L"saved_topology", [&](const std::wstring& key, bool* handled) {
+        return Object(L"saved_topology", {}, [&](const std::wstring& key, bool* handled) {
             *handled = true;
             if (key == L"group_masks")
             {
@@ -513,7 +449,7 @@ class ConfigParser
             }
             if (key == L"cpu_set_count")
             {
-                return U32(&out->cpu_set_count);
+                return Unsigned(&out->cpu_set_count);
             }
             if (key == L"cpu_set_hash")
             {

@@ -244,14 +244,12 @@ void DetailsWindow::Show(const DetailsContent& content)
 
 void DetailsWindow::SetRows(win32ui::TextRows rows)
 {
-    bool resort = false;
     const bool refilled = ListView_GetItemCount(list_) != static_cast<int>(rows.size());
+    bool changed = refilled;
     if (refilled)
     {
         const win32ui::RedrawScope redraw(list_, RDW_INVALIDATE);
-        rows_ = std::move(rows);
-        win32ui::SetListRows(list_, rows_);
-        resort = sort_column_ >= 0;
+        win32ui::SetListRows(list_, rows);
     }
     else
     {
@@ -265,12 +263,13 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
                 }
                 const int item = sort_column_ >= 0 ? win32ui::FindListViewItemByData(list_, static_cast<LPARAM>(row)) : static_cast<int>(row);
                 ListView_SetItemText(list_, item, column, const_cast<wchar_t*>(rows[row][static_cast<size_t>(column)].c_str()));
-                resort = resort || column == sort_column_;
+                changed = true;
             }
         }
-        rows_ = std::move(rows);
     }
-    if (resort)
+    rows_ = std::move(rows);
+    // earlier sort keys decide ties, so any changed cell can move a row
+    if (changed && sort_column_ >= 0)
     {
         win32ui::SortListViewItems(list_, sort_column_, false, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &rows_);
     }

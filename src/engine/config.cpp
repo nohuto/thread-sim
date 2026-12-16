@@ -3,6 +3,8 @@
 
 #include "engine/config.h"
 
+#include <algorithm>
+
 namespace thread_sim::engine
 {
 
@@ -52,31 +54,25 @@ constexpr Names<ActivityLevel> kActivityLevelNames[] = {
     {ActivityLevel::kCustom, L"custom", L"Custom"},
 };
 
+constexpr uint32_t kActivityLevelWork[] = {25, 50, 75, 100};
+
 template <typename Enum, size_t N>
 const Names<Enum>* Find(const Names<Enum> (&table)[N], Enum value)
 {
-    for (const auto& entry : table)
-    {
-        if (entry.value == value)
-        {
-            return &entry;
-        }
-    }
-    return nullptr;
+    const auto* entry = std::ranges::find(table, value, &Names<Enum>::value);
+    return entry == std::end(table) ? nullptr : entry;
 }
 
 template <typename Enum, size_t N>
 bool ParseKey(const Names<Enum> (&table)[N], std::wstring_view key, Enum* out)
 {
-    for (const auto& entry : table)
+    const auto* entry = std::ranges::find(table, key, &Names<Enum>::key);
+    if (entry == std::end(table))
     {
-        if (key == entry.key)
-        {
-            *out = entry.value;
-            return true;
-        }
+        return false;
     }
-    return false;
+    *out = entry->value;
+    return true;
 }
 
 template <typename Enum, size_t N>
@@ -132,31 +128,14 @@ const wchar_t* WakeSourceKey(WakeSource value)
 
 ActivityLevel ActivityLevelOf(const ActivityConfig& activity)
 {
-    for (ActivityLevel level : {ActivityLevel::kLow, ActivityLevel::kMedium, ActivityLevel::kBusy, ActivityLevel::kMaximum})
-    {
-        if (activity.work_percent == ActivityLevelWork(level))
-        {
-            return level;
-        }
-    }
-    return ActivityLevel::kCustom;
+    const auto* level = std::ranges::find(kActivityLevelWork, activity.work_percent);
+    return level == std::end(kActivityLevelWork) ? ActivityLevel::kCustom : static_cast<ActivityLevel>(level - std::begin(kActivityLevelWork));
 }
 
 uint32_t ActivityLevelWork(ActivityLevel value)
 {
-    switch (value)
-    {
-    case ActivityLevel::kLow:
-        return 25;
-    case ActivityLevel::kMedium:
-        return 50;
-    case ActivityLevel::kBusy:
-        return 75;
-    case ActivityLevel::kMaximum:
-        return 100;
-    default:
-        return 0;
-    }
+    const size_t index = static_cast<size_t>(value);
+    return index < std::size(kActivityLevelWork) ? kActivityLevelWork[index] : 0;
 }
 
 const wchar_t* ActivityLevelLabel(ActivityLevel value)
@@ -211,12 +190,7 @@ std::wstring NextThreadName(const RunConfig& run)
     for (size_t candidate = run.threads.size() + 1;; ++candidate)
     {
         std::wstring name = L"Thread " + std::to_wstring(candidate);
-        bool used = false;
-        for (const auto& thread : run.threads)
-        {
-            used = used || thread.name == name;
-        }
-        if (!used)
+        if (std::ranges::find(run.threads, name, &ThreadConfig::name) == run.threads.end())
         {
             return name;
         }

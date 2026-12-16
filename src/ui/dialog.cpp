@@ -29,17 +29,4 @@ void ShowError(HWND owner, std::wstring_view title, std::wstring_view summary, c
     ui::ShowMessage(owner, std::move(spec));
 }
 
-SaveChoice AskSaveChanges(HWND owner, std::wstring_view document_name)
-{
-    win32ui::MessageSpec spec;
-    spec.title = L"ThreadSim";
-    spec.message = L"Save changes to " + std::wstring(document_name) + L"?";
-    spec.buttons = {{IDYES, L"&Save"}, {IDNO, L"Do&n't save"}, {IDCANCEL, L"Cancel"}};
-    spec.default_id = IDYES;
-    spec.cancel_id = IDCANCEL;
-    const INT_PTR result = ui::ShowMessage(owner, std::move(spec));
-    return result == IDYES ? SaveChoice::kSave : result == IDNO ? SaveChoice::kDiscard
-                                                                : SaveChoice::kCancel;
-}
-
 }

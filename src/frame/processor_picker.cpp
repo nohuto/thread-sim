@@ -37,7 +37,7 @@ class PickerDialog final : public win32ui::DialogWindow
 {
   public:
     PickerDialog(const PickerOptions& options, const platform::Topology& topology, const PickerSelection& initial)
-        : options_(options), mode_(options.mode), topology_(topology), selection_(initial)
+        : options_(options), topology_(topology), selection_(initial)
     {
     }
 
@@ -52,7 +52,7 @@ class PickerDialog final : public win32ui::DialogWindow
         min_width_dip_ = fonts().Grow(480);
         min_height_dip_ = fonts().Grow(300);
         SetWindowTextW(hwnd(), options_.title.c_str());
-        const bool multi = mode_ == PickerMode::kGroupAffinity || mode_ == PickerMode::kCpuSets;
+        const bool multi = options_.mode == PickerMode::kGroupAffinity || options_.mode == PickerMode::kCpuSets;
         const auto keep = [&](int id, bool used) {
             HWND control = GetDlgItem(hwnd(), id);
             if (!used)
@@ -62,7 +62,7 @@ class PickerDialog final : public win32ui::DialogWindow
             }
             return control;
         };
-        const bool groups = mode_ == PickerMode::kGroupAffinity && topology_.groups.size() > 1;
+        const bool groups = options_.mode == PickerMode::kGroupAffinity && topology_.groups.size() > 1;
         group_label_ = keep(IDC_PICKER_GROUP_LABEL, groups);
         group_ = keep(IDC_PICKER_GROUP_COMBO, groups);
         if (group_)
@@ -82,16 +82,16 @@ class PickerDialog final : public win32ui::DialogWindow
         }
         win32ui::SetupDialogList(list_, nullptr, multi ? LVS_EX_CHECKBOXES : 0, PickerColumns());
         select_all_ = keep(IDC_PICKER_SELECT_ALL, multi);
-        clear_ = keep(IDC_PICKER_CLEAR, multi || mode_ == PickerMode::kSingleProcessor);
+        clear_ = keep(IDC_PICKER_CLEAR, multi || options_.mode == PickerMode::kSingleProcessor);
         ok_ = GetDlgItem(hwnd(), IDOK);
-        cancel_ = keep(IDCANCEL, mode_ != PickerMode::kBrowse);
-        if (mode_ == PickerMode::kBrowse)
+        cancel_ = keep(IDCANCEL, options_.mode != PickerMode::kBrowse);
+        if (options_.mode == PickerMode::kBrowse)
         {
             SetWindowTextW(ok_, L"Close");
         }
         const auto& all = topology_.groups;
         const auto shown = std::find_if(all.begin(), all.end(), [&](const platform::ProcessorGroupInfo& group) { return group.index == selection_.group; });
-        if (mode_ == PickerMode::kGroupAffinity && shown == all.end() && !all.empty())
+        if (options_.mode == PickerMode::kGroupAffinity && shown == all.end() && !all.empty())
         {
             selection_.group = all.front().index;
             selection_.mask = 0;
@@ -168,11 +168,11 @@ class PickerDialog final : public win32ui::DialogWindow
             if (code == BN_CLICKED)
             {
                 updating_ = true;
-                if (mode_ == PickerMode::kSingleProcessor)
+                if (options_.mode == PickerMode::kSingleProcessor)
                 {
                     ListView_SetItemState(list_, -1, 0, LVIS_SELECTED);
                 }
-                const int count = mode_ == PickerMode::kSingleProcessor ? 0 : ListView_GetItemCount(list_);
+                const int count = options_.mode == PickerMode::kSingleProcessor ? 0 : ListView_GetItemCount(list_);
                 for (int row = 0; row < count; ++row)
                 {
                     ListView_SetCheckState(list_, row, id == IDC_PICKER_SELECT_ALL);
@@ -202,8 +202,8 @@ class PickerDialog final : public win32ui::DialogWindow
         if (header->code == LVN_ITEMCHANGED && !updating_)
         {
             const auto* change = reinterpret_cast<const NMLISTVIEW*>(header);
-            const UINT relevant = mode_ == PickerMode::kSingleProcessor ? LVIS_SELECTED : mode_ == PickerMode::kBrowse ? 0
-                                                                                                                       : LVIS_STATEIMAGEMASK;
+            const UINT relevant = options_.mode == PickerMode::kSingleProcessor ? LVIS_SELECTED : options_.mode == PickerMode::kBrowse ? 0
+                                                                                                                                       : LVIS_STATEIMAGEMASK;
             if ((change->uChanged & LVIF_STATE) && ((change->uNewState ^ change->uOldState) & relevant))
             {
                 Collect();
@@ -214,7 +214,7 @@ class PickerDialog final : public win32ui::DialogWindow
             win32ui::SortListViewItems(list_, reinterpret_cast<NMLISTVIEW*>(header)->iSubItem, true, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &cells_);
             *handled = true;
         }
-        else if (header->code == NM_DBLCLK && mode_ == PickerMode::kSingleProcessor)
+        else if (header->code == NM_DBLCLK && options_.mode == PickerMode::kSingleProcessor)
         {
             if (selection_.has_processor)
             {
@@ -229,7 +229,7 @@ class PickerDialog final : public win32ui::DialogWindow
     std::vector<win32ui::ListColumn> PickerColumns() const
     {
         const auto column = [](const wchar_t* title, int width) { return win32ui::ListColumn{title, width, width}; };
-        if (mode_ == PickerMode::kCpuSets)
+        if (options_.mode == PickerMode::kCpuSets)
         {
             return {column(L"CPU Set ID", 90), column(L"Processor", 130), column(L"Core", 50), column(L"Last level cache", 100), column(L"NUMA node", 76), column(L"Efficiency class", 100), column(L"Scheduling class", 104), column(L"Flags", 180)};
         }
@@ -273,7 +273,7 @@ class PickerDialog final : public win32ui::DialogWindow
         sort_column_ = -1;
         sort_earlier_.clear();
         win32ui::UpdateListViewSort(list_, -1, true);
-        if (mode_ == PickerMode::kCpuSets)
+        if (options_.mode == PickerMode::kCpuSets)
         {
             for (size_t index = 0; index < topology_.cpu_sets.size(); ++index)
             {
@@ -287,7 +287,7 @@ class PickerDialog final : public win32ui::DialogWindow
             for (size_t index = 0; index < topology_.processors.size(); ++index)
             {
                 const auto& processor = topology_.processors[index];
-                if (mode_ == PickerMode::kGroupAffinity && processor.id.group != selection_.group)
+                if (options_.mode == PickerMode::kGroupAffinity && processor.id.group != selection_.group)
                 {
                     continue;
                 }
@@ -300,18 +300,18 @@ class PickerDialog final : public win32ui::DialogWindow
         for (size_t row = 0; row < source_.size(); ++row)
         {
             const int item = static_cast<int>(row);
-            if (mode_ == PickerMode::kCpuSets)
+            if (options_.mode == PickerMode::kCpuSets)
             {
                 const auto& ids = selection_.selected_cpu_set_ids;
                 ListView_SetCheckState(list_, item, std::find(ids.begin(), ids.end(), topology_.cpu_sets[source_[row]].id) != ids.end());
                 continue;
             }
             const auto& processor = topology_.processors[source_[row]];
-            if (mode_ == PickerMode::kGroupAffinity)
+            if (options_.mode == PickerMode::kGroupAffinity)
             {
                 ListView_SetCheckState(list_, item, (selection_.mask & (1ull << processor.id.number)) != 0);
             }
-            else if (mode_ == PickerMode::kSingleProcessor && selection_.has_processor && processor.id == selection_.processor)
+            else if (options_.mode == PickerMode::kSingleProcessor && selection_.has_processor && processor.id == selection_.processor)
             {
                 win32ui::SelectOnlyListRow(list_, item);
             }
@@ -336,7 +336,7 @@ class PickerDialog final : public win32ui::DialogWindow
     bool Collect()
     {
         const int count = ListView_GetItemCount(list_);
-        if (mode_ == PickerMode::kGroupAffinity)
+        if (options_.mode == PickerMode::kGroupAffinity)
         {
             uint64_t mask = 0;
             for (int row = 0; row < count; ++row)
@@ -348,7 +348,7 @@ class PickerDialog final : public win32ui::DialogWindow
             }
             selection_.mask = mask;
         }
-        else if (mode_ == PickerMode::kCpuSets)
+        else if (options_.mode == PickerMode::kCpuSets)
         {
             selection_.selected_cpu_set_ids.clear();
             for (int row = 0; row < count; ++row)
@@ -360,7 +360,7 @@ class PickerDialog final : public win32ui::DialogWindow
             }
             std::sort(selection_.selected_cpu_set_ids.begin(), selection_.selected_cpu_set_ids.end());
         }
-        else if (mode_ == PickerMode::kSingleProcessor)
+        else if (options_.mode == PickerMode::kSingleProcessor)
         {
             const int row = ListView_GetNextItem(list_, -1, LVNI_SELECTED);
             selection_.has_processor = row >= 0;
@@ -371,9 +371,9 @@ class PickerDialog final : public win32ui::DialogWindow
         }
         live_ = options_.run_live && options_.run_live();
         // a running thread always keeps an ideal processor
-        const bool complete = mode_ != PickerMode::kSingleProcessor || selection_.has_processor || !live_;
+        const bool complete = options_.mode != PickerMode::kSingleProcessor || selection_.has_processor || !live_;
         EnableWindow(ok_, complete);
-        if (mode_ == PickerMode::kSingleProcessor)
+        if (options_.mode == PickerMode::kSingleProcessor)
         {
             EnableWindow(clear_, !live_);
         }
@@ -397,8 +397,7 @@ class PickerDialog final : public win32ui::DialogWindow
         End(IDOK);
     }
 
-    PickerOptions options_;
-    PickerMode mode_;
+    const PickerOptions& options_;
     const platform::Topology& topology_;
     PickerSelection selection_;
     HWND group_label_ = nullptr;
