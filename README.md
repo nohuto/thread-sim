@@ -55,6 +55,7 @@ All releases have a detached GPG sig, import the [public key](https://pgp.novers
 curl.exe -fsSL https://pgp.noverse.dev -o public.asc
 gpg --import public.asc
 
+gpg --verify thread-sim-Setup-<version>-x64.exe.sig thread-sim-Setup-<version>-x64.exe
 gpg --verify thread-sim-Portable-<version>-x64.zip.sig thread-sim-Portable-<version>-x64.zip
 gpg --verify thread-sim.exe.sig thread-sim.exe
 ```
@@ -71,5 +72,5 @@ It must show `Good signature from "nohuto <contact@noverse.dev>"`, made by the s
 thread-sim.exe [--data-dir <dir>] [--config <file.jsonc>]
 ```
 
-- `--data-dir` = `settings.json` location (default `%LOCALAPPDATA%\thread-sim`)
+- `--data-dir` = `settings.json` location (default `%LOCALAPPDATA%\Noverse\ThreadSim`)
 - `--config` opens a config at startup

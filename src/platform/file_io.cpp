@@ -60,7 +60,7 @@ Status EnsureDirectory(const std::wstring& path)
 std::wstring DefaultDataDirectory()
 {
     const std::wstring local = win32ui::KnownFolderPath(FOLDERID_LocalAppData);
-    return local.empty() ? std::wstring() : win32ui::JoinPath(local, L"thread-sim");
+    return local.empty() ? std::wstring() : win32ui::JoinPath(local, L"Noverse\\ThreadSim");
 }
 
 }
