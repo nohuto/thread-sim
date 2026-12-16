@@ -36,48 +36,6 @@ const ThreadRunStateName* FindThreadRunState(ThreadRunState state)
     return index < std::size(kThreadRunStates) ? &kThreadRunStates[index] : nullptr;
 }
 
-}
-
-const wchar_t* RunStateLabel(RunState state)
-{
-    switch (state)
-    {
-    case RunState::kIdle:
-        return L"Idle";
-    case RunState::kStarting:
-        return L"Starting";
-    case RunState::kActive:
-        return L"Active";
-    case RunState::kStopping:
-        return L"Stopping";
-    case RunState::kCompleted:
-        return L"Completed";
-    case RunState::kFailed:
-        return L"Failed";
-    }
-    return L"Unknown";
-}
-
-const wchar_t* ThreadRunStateLabel(ThreadRunState state)
-{
-    const auto* name = FindThreadRunState(state);
-    return name ? name->label : L"Unknown";
-}
-
-const wchar_t* ThreadRunStateKey(ThreadRunState state)
-{
-    const auto* name = FindThreadRunState(state);
-    return name ? name->key : L"unknown";
-}
-
-bool IsTerminal(RunState state)
-{
-    return state == RunState::kCompleted || state == RunState::kFailed;
-}
-
-namespace
-{
-
 // kernel thread state and wait reason names in value order
 constexpr const wchar_t* kThreadStates[] = {L"Initialized", L"Ready", L"Running", L"Standby", L"Terminated", L"Waiting", L"Transition", L"DeferredReady", L"GateWaitObsolete", L"WaitingForProcessInSwap"};
 constexpr const wchar_t* kWaitReasons[] = {
@@ -150,6 +108,43 @@ uint32_t WaitReasonLimit(uint32_t build)
 
 }
 
+const wchar_t* RunStateLabel(RunState state)
+{
+    switch (state)
+    {
+    case RunState::kIdle:
+        return L"Idle";
+    case RunState::kStarting:
+        return L"Starting";
+    case RunState::kActive:
+        return L"Active";
+    case RunState::kStopping:
+        return L"Stopping";
+    case RunState::kCompleted:
+        return L"Completed";
+    case RunState::kFailed:
+        return L"Failed";
+    }
+    return L"Unknown";
+}
+
+const wchar_t* ThreadRunStateLabel(ThreadRunState state)
+{
+    const auto* name = FindThreadRunState(state);
+    return name ? name->label : L"Unknown";
+}
+
+const wchar_t* ThreadRunStateKey(ThreadRunState state)
+{
+    const auto* name = FindThreadRunState(state);
+    return name ? name->key : L"unknown";
+}
+
+bool IsTerminal(RunState state)
+{
+    return state == RunState::kCompleted || state == RunState::kFailed;
+}
+
 const wchar_t* ThreadStateName(uint32_t state)
 {
     return state < std::size(kThreadStates) ? kThreadStates[state] : nullptr;
@@ -178,12 +173,12 @@ std::wstring DescribeThreadState(const ThreadSample& sample, uint32_t build)
 
 std::wstring DescribeRelativePriority(int32_t value)
 {
-    const auto priority = static_cast<RelativeThreadPriority>(value);
-    if (std::find(std::begin(kAllRelativeThreadPriorities), std::end(kAllRelativeThreadPriorities), priority) == std::end(kAllRelativeThreadPriorities))
+    const auto* priority = std::ranges::find(kAllRelativeThreadPriorities, value, [](RelativeThreadPriority known) { return static_cast<int32_t>(known); });
+    if (priority == std::end(kAllRelativeThreadPriorities))
     {
         return std::to_wstring(value);
     }
-    return std::wstring(RelativeThreadPriorityLabel(priority)) + L" (" + std::to_wstring(value) + L")";
+    return std::wstring(RelativeThreadPriorityLabel(*priority)) + L" (" + std::to_wstring(value) + L")";
 }
 
 std::optional<double> CpuSecondsFromCycles(const RunSnapshot& run, const ThreadSnapshot& thread)

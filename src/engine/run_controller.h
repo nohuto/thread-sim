@@ -136,7 +136,7 @@ class RunContext
     void QueueThreadPolicy(ThreadPolicyRequest request);
     std::vector<ThreadPolicyRequest> TakeThreadPolicies(bool close);
     void RecordLiveChange(LiveChange change);
-    // setter runs under the log lock, so a change is either logged or after the final snapshot
+    // setter runs under the log lock, so a change is either logged or made after the log closed
     platform::Status ApplyProcessChange(std::wstring setting, std::wstring value, const std::function<platform::Status()>& apply);
     bool Initialize();
     platform::Error initialization_error() const

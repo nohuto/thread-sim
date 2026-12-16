@@ -147,15 +147,28 @@ class ProcessBoost
         if (!changed_)
         {
             changed_ = true;
-            if (const auto threads = query.Query(GetCurrentProcessId()))
+            const auto threads = query.Query(GetCurrentProcessId());
+            if (!threads)
+            {
+                Unread(threads.error());
+            }
+            else
             {
                 for (const auto& thread : threads.value())
                 {
                     win32ui::UniqueHandle handle(OpenThread(THREAD_QUERY_LIMITED_INFORMATION | THREAD_SET_LIMITED_INFORMATION, FALSE, thread.thread_id));
                     BOOL own = FALSE;
-                    if (handle && GetThreadPriorityBoost(handle.get(), &own) && (own != FALSE) != *original_)
+                    if (handle && GetThreadPriorityBoost(handle.get(), &own))
                     {
-                        kept_.push_back({std::move(handle), own != FALSE});
+                        if ((own != FALSE) != *original_)
+                        {
+                            kept_.push_back({std::move(handle), own != FALSE});
+                        }
+                    }
+                    // a thread that exited after the query has no flag to restore
+                    else if (handle || GetLastError() != ERROR_INVALID_PARAMETER)
+                    {
+                        Unread(platform::LastWin32Error(handle ? L"GetThreadPriorityBoost (other thread)" : L"OpenThread (other thread)"));
                     }
                 }
             }
@@ -186,6 +199,8 @@ class ProcessBoost
                 failure = platform::LastWin32Error(L"SetThreadPriorityBoost (restore other thread)");
             }
         }
+        kept_.clear();
+        failure = failure ? failure : unread_;
         return failure ? platform::Status(*failure) : platform::Status::Ok();
     }
 
@@ -196,8 +211,18 @@ class ProcessBoost
         bool disabled = false;
     };
 
+    void Unread(platform::Error error)
+    {
+        if (!unread_)
+        {
+            error.detail = L"The priority boost setting of other threads could not be read. Threads with their own setting may now use the process setting.";
+            unread_ = std::move(error);
+        }
+    }
+
     std::optional<bool> original_;
     std::optional<platform::Error> error_;
+    std::optional<platform::Error> unread_;
     bool current_ = false;
     bool changed_ = false;
     bool restored_ = false;
@@ -653,6 +678,7 @@ class Execution
                 const bool takes_wake = context_.Desired(thread.index) != ThreadRequest::kSuspend && state != ThreadRunState::kPending && state != ThreadRunState::kSuspending;
                 if (now >= entry.schedule.Boundary(entry.next))
                 {
+                    const uint64_t due = entry.next;
                     entry.next = entry.schedule.Containing(now) + 1;
                     const bool event = Config(thread).activity.wake_source == WakeSource::kEvent;
                     if (takes_wake && event && !SetEvent(thread.wake_event.get()))
@@ -661,7 +687,7 @@ class Execution
                     }
                     // one posted wake at a time, its period names the rest it ends
                     else if (takes_wake && !event && !thread.wake_posted.exchange(true, std::memory_order_acq_rel) &&
-                             !PostThreadMessageW(thread.id, WM_APP, static_cast<WPARAM>(entry.next - 1), 0))
+                             !PostThreadMessageW(thread.id, WM_APP, static_cast<WPARAM>(due), 0))
                     {
                         thread.wake_posted.store(false, std::memory_order_release);
                         Warn(thread, platform::LastWin32Error(L"PostThreadMessageW (activity wake)"));
@@ -1380,11 +1406,20 @@ class Execution
                     other_exclude_.push_back(thread.thread_id);
                 }
             }
-            base_.other_threads = system ? other_sampler_->SampleFromSystemThreads(other_exclude_, system.value(), queried, system_query_, advance) : std::vector<OtherThreadSnapshot>{};
+            if (system)
+            {
+                base_.other_threads = other_sampler_->SampleFromSystemThreads(other_exclude_, system.value(), queried, system_query_, advance);
+                base_.other_threads_error.reset();
+            }
+            else
+            {
+                base_.other_threads_error = system.error();
+            }
         }
         else
         {
             base_.other_threads.reset();
+            base_.other_threads_error.reset();
             other_sampler_.reset();
         }
         if (advance)
@@ -1506,7 +1541,6 @@ class Execution
                 return status(SetThreadSelectedCpuSets(thread->handle.get(), ids.empty() ? nullptr : ids.data(), static_cast<ULONG>(ids.size())), L"SetThreadSelectedCpuSets");
             });
         };
-        // the old placement is cleared first, a failed clear keeps it and skips the new one
         AffinityMode placed = previous_affinity.mode;
         bool placement_failed = false;
         if (previous_affinity.mode == AffinityMode::kGroupAffinity && affinity.mode != AffinityMode::kGroupAffinity)
@@ -1655,15 +1689,17 @@ class Execution
         {
             UpdateSuspension();
             const int64_t now = QpcClock::Now();
-            if (context_.stop_requested() || (deadline && now >= *deadline) || end_.load(std::memory_order_relaxed))
+            const bool stop = context_.stop_requested() || (deadline && now >= *deadline) || end_.load(std::memory_order_relaxed);
+            if (stop || AllExited())
             {
-                base_.state = RunState::kStopping;
-                End();
-                Publish();
-                break;
-            }
-            if (AllExited())
-            {
+                // join samples do not advance, so the final cpu interval ends here
+                Sample();
+                if (stop)
+                {
+                    base_.state = RunState::kStopping;
+                    End();
+                    Publish();
+                }
                 break;
             }
             const int64_t next_sample = context_.run_origin() + static_cast<int64_t>(MultiplyDivide(sample_number * interval_us, frequency, 1'000'000));

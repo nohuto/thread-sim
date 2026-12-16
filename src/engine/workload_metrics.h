@@ -24,8 +24,8 @@ class WriteVersion
     {
         value_.store(value_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
     }
-    template <typename Read>
-    bool Read(Read&& read) const noexcept
+    template <typename Reader>
+    bool Read(Reader&& read) const noexcept
     {
         for (int attempt = 0; attempt < 8; ++attempt)
         {

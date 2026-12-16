@@ -174,8 +174,9 @@ struct RunSnapshot
     int64_t end_qpc = 0;
     std::optional<platform::Error> failure;
     std::vector<ThreadSnapshot> threads;
-    // unset until sampled, a failed system query gives an empty list
+    // unset until sampled, a failed system query keeps the last list
     std::optional<std::vector<OtherThreadSnapshot>> other_threads;
+    std::optional<platform::Error> other_threads_error;
     std::shared_ptr<const std::vector<LiveChange>> live_changes;
     std::vector<std::wstring> notices;
     std::optional<ProcessSnapshot> process;

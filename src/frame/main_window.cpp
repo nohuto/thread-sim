@@ -1352,6 +1352,10 @@ void MainWindow::OnSnapshot()
     {
         table_.SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>>(snapshot_, &*snapshot_->other_threads));
     }
+    if (settings_.show_all_threads && snapshot_->other_threads_error)
+    {
+        SetStatusMessage(L"The other threads could not be sampled: " + snapshot_->other_threads_error->Describe());
+    }
     table_.RefreshVisible();
     UpdateDetails();
     if (snapshot_->final && !was_final)

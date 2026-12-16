@@ -99,26 +99,32 @@ const wchar_t* RelativeThreadPriorityLabel(RelativeThreadPriority value)
 {
     return LabelOf(kRelativeThreadPriorityNames, value);
 }
+
 const wchar_t* RelativeThreadPriorityKey(RelativeThreadPriority value)
 {
     return KeyOf(kRelativeThreadPriorityNames, value);
 }
+
 const wchar_t* AffinityModeKey(AffinityMode value)
 {
     return KeyOf(kAffinityModeNames, value);
 }
+
 const wchar_t* WaitableTimerKindLabel(WaitableTimerKind value)
 {
     return LabelOf(kWaitableTimerKindNames, value);
 }
+
 const wchar_t* WaitableTimerKindKey(WaitableTimerKind value)
 {
     return KeyOf(kWaitableTimerKindNames, value);
 }
+
 const wchar_t* WakeSourceLabel(WakeSource value)
 {
     return LabelOf(kWakeSourceNames, value);
 }
+
 const wchar_t* WakeSourceKey(WakeSource value)
 {
     return KeyOf(kWakeSourceNames, value);
@@ -167,14 +173,17 @@ bool ParseRelativeThreadPriorityKey(std::wstring_view key, RelativeThreadPriorit
 {
     return ParseKey(kRelativeThreadPriorityNames, key, out);
 }
+
 bool ParseAffinityModeKey(std::wstring_view key, AffinityMode* out)
 {
     return ParseKey(kAffinityModeNames, key, out);
 }
+
 bool ParseWaitableTimerKindKey(std::wstring_view key, WaitableTimerKind* out)
 {
     return ParseKey(kWaitableTimerKindNames, key, out);
 }
+
 bool ParseWakeSourceKey(std::wstring_view key, WakeSource* out)
 {
     return ParseKey(kWakeSourceNames, key, out);

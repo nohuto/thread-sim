@@ -41,6 +41,7 @@ void WriteActivity(JsonWriter& writer, const ActivityConfig& activity)
     writer.String(L"wake_source", WakeSourceKey(activity.wake_source));
     writer.EndObject();
 }
+
 void WriteThread(JsonWriter& writer, const ThreadConfig& thread)
 {
     writer.BeginObject();

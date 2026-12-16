@@ -457,6 +457,7 @@ void RunController::Coordinate(CoordinatorState& state)
         failed.started_utc = state.plan->started_utc;
         failed.ended_utc = UtcNowIso8601();
         failed.failure = fault ? *fault : platform::InternalError(L"Run backend", L"The backend returned without a final state.");
+        state.context->TakeThreadPolicies(true);
         state.context->Publish(std::move(failed));
     }
 }
