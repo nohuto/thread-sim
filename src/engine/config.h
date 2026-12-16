@@ -125,6 +125,7 @@ struct RunConfig
     bool operator==(const RunConfig&) const = default;
 };
 
+const wchar_t* RelativeThreadPriorityLabel(RelativeThreadPriority value);
 const wchar_t* RelativeThreadPriorityKey(RelativeThreadPriority value);
 const wchar_t* AffinityModeKey(AffinityMode value);
 const wchar_t* WaitableTimerKindLabel(WaitableTimerKind value);

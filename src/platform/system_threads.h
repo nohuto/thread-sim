@@ -28,16 +28,21 @@ struct SystemProcess
 {
     uint32_t thread_count = 0;
     int32_t base_priority = 0;
+    uint64_t cycle_time = 0;
 };
 
-Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* process = nullptr);
+struct ProcessCycles
+{
+    uint32_t process_id = 0;
+    int64_t create_time = 0;
+    uint64_t cycle_time = 0;
+};
+
+Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* process = nullptr, std::vector<ProcessCycles>* cycles = nullptr);
 
 struct SystemThreadQueryOptions
 {
-    std::function<LONG(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG, PHANDLE)> get_next_thread;
-    std::function<LONG(HANDLE, ULONG, PVOID, ULONG, PULONG)> query_information_thread;
     std::function<LONG(ULONG, PVOID, ULONG, PULONG)> query_system_information;
-    std::function<int64_t()> now;
 };
 
 class SystemThreadQuery
@@ -49,14 +54,18 @@ class SystemThreadQuery
     {
     }
     Result<std::vector<SystemThread>> Query(uint32_t process_id);
-    Result<std::vector<SystemThread>> QueryCurrentProcess();
-    bool using_system_process_information() const noexcept
-    {
-        return use_system_process_information_;
-    }
     const std::optional<SystemProcess>& process() const noexcept
     {
         return process_;
+    }
+    // cycles of all processors since the first query, the denominator of cpu shares as in system informer
+    std::optional<uint64_t> system_cycles() const noexcept
+    {
+        return system_cycles_;
+    }
+    uint32_t processor_count() const noexcept
+    {
+        return processor_count_;
     }
     size_t buffer_size() const noexcept
     {
@@ -72,16 +81,17 @@ class SystemThreadQuery
     }
 
   private:
-    Result<std::vector<SystemThread>> QueryCurrentProcessThreads();
+    void AddSystemCycles();
 
     SystemThreadQueryOptions options_;
-    bool current_process_threads_unavailable_ = false;
-    bool current_process_threads_incomplete_ = false;
-    bool use_system_process_information_ = false;
-    std::optional<int64_t> last_current_process_check_;
-    std::vector<uint32_t> current_process_thread_ids_;
     std::optional<SystemProcess> process_;
     std::vector<std::byte> buffer_;
+    std::vector<ProcessCycles> cycles_;
+    std::vector<ProcessCycles> previous_cycles_;
+    std::vector<uint64_t> processor_cycles_;
+    std::optional<uint64_t> interrupt_cycles_;
+    std::optional<uint64_t> system_cycles_;
+    uint32_t processor_count_ = 0;
     size_t returned_size_ = 0;
     int64_t last_call_ticks_ = 0;
 };

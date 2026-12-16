@@ -5,17 +5,17 @@
 
 #include "engine/process_threads.h"
 #include "engine/workload_metrics.h"
-
 #include "platform/clock.h"
 #include "platform/system_threads.h"
 
 #include <win32ui/system/worker.h>
 
+#include <intrin.h>
+#include <process.h>
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
-#include <intrin.h>
-#include <process.h>
 
 namespace thread_sim::engine
 {
@@ -37,8 +37,9 @@ struct alignas(64) ThreadCounters
     LatencyHistogram mutex;
     std::array<std::atomic<uint64_t>, 32> priority_reads{};
     std::array<std::atomic<uint64_t>, 32> priority_offsets{};
+    WriteVersion priority_version;
     std::atomic<bool> priority_measured{false};
-    std::array<std::byte, 39> tail_padding{};
+    std::array<std::byte, 19> tail_padding{};
 };
 
 static_assert(alignof(ThreadCounters) == 64);
@@ -64,10 +65,10 @@ struct Thread
     bool joined = false;
     bool final_times = false;
     std::atomic<bool> finished{false};
+    std::atomic<bool> wake_posted{false};
     std::optional<platform::Error> error;
     std::optional<std::wstring> warning;
     std::optional<uint64_t> last_cycles;
-    int64_t last_qpc = 0;
 };
 
 class CoordinatorPriority
@@ -77,6 +78,8 @@ class CoordinatorPriority
         : previous_(GetThreadPriority(GetCurrentThread()))
     {
     }
+    CoordinatorPriority(const CoordinatorPriority&) = delete;
+    CoordinatorPriority& operator=(const CoordinatorPriority&) = delete;
     platform::Status Raise()
     {
         if (previous_ == THREAD_PRIORITY_ERROR_RETURN)
@@ -103,6 +106,104 @@ class CoordinatorPriority
     bool raised_ = false;
 };
 
+// new threads take the process boost flag, the toggle also reaches existing threads, so they get their own flag back
+class ProcessBoost
+{
+  public:
+    ProcessBoost()
+    {
+        BOOL disabled = FALSE;
+        if (GetProcessPriorityBoost(GetCurrentProcess(), &disabled))
+        {
+            original_ = disabled != FALSE;
+            current_ = *original_;
+        }
+        else
+        {
+            error_ = platform::LastWin32Error(L"GetProcessPriorityBoost");
+        }
+    }
+    ProcessBoost(const ProcessBoost&) = delete;
+    ProcessBoost& operator=(const ProcessBoost&) = delete;
+    ~ProcessBoost()
+    {
+        (void)Restore();
+    }
+    bool changed() const noexcept
+    {
+        return changed_;
+    }
+    platform::Status Prepare(bool boosts_off, platform::SystemThreadQuery& query)
+    {
+        if (!original_)
+        {
+            return boosts_off ? platform::Status(*error_) : platform::Status::Ok();
+        }
+        const bool disabled = boosts_off || *original_;
+        if (disabled == current_)
+        {
+            return platform::Status::Ok();
+        }
+        if (!changed_)
+        {
+            changed_ = true;
+            if (const auto threads = query.Query(GetCurrentProcessId()))
+            {
+                for (const auto& thread : threads.value())
+                {
+                    win32ui::UniqueHandle handle(OpenThread(THREAD_QUERY_LIMITED_INFORMATION | THREAD_SET_LIMITED_INFORMATION, FALSE, thread.thread_id));
+                    BOOL own = FALSE;
+                    if (handle && GetThreadPriorityBoost(handle.get(), &own) && (own != FALSE) != *original_)
+                    {
+                        kept_.push_back({std::move(handle), own != FALSE});
+                    }
+                }
+            }
+        }
+        if (!SetProcessPriorityBoost(GetCurrentProcess(), disabled))
+        {
+            return platform::LastWin32Error(L"SetProcessPriorityBoost");
+        }
+        current_ = disabled;
+        return platform::Status::Ok();
+    }
+    platform::Status Restore()
+    {
+        if (!changed_ || restored_)
+        {
+            return platform::Status::Ok();
+        }
+        restored_ = true;
+        if (!SetProcessPriorityBoost(GetCurrentProcess(), *original_))
+        {
+            return platform::LastWin32Error(L"SetProcessPriorityBoost (restore)");
+        }
+        std::optional<platform::Error> failure;
+        for (const auto& thread : kept_)
+        {
+            if (!SetThreadPriorityBoost(thread.handle.get(), thread.disabled) && !failure)
+            {
+                failure = platform::LastWin32Error(L"SetThreadPriorityBoost (restore other thread)");
+            }
+        }
+        return failure ? platform::Status(*failure) : platform::Status::Ok();
+    }
+
+  private:
+    struct Kept
+    {
+        win32ui::UniqueHandle handle;
+        bool disabled = false;
+    };
+
+    std::optional<bool> original_;
+    std::optional<platform::Error> error_;
+    bool current_ = false;
+    bool changed_ = false;
+    bool restored_ = false;
+    std::vector<Kept> kept_;
+};
+
 class Execution
 {
   public:
@@ -119,8 +220,6 @@ class Execution
         threads_.reserve(plan.config.threads.size());
         for (size_t index = 0; index < plan.config.threads.size(); ++index)
         {
-            base_.threads[index].index = static_cast<uint32_t>(index);
-            base_.threads[index].active = plan.config.threads[index].active;
             auto thread = std::make_unique<Thread>();
             thread->owner = this;
             thread->index = index;
@@ -154,7 +253,7 @@ class Execution
                 if (!thread->suspended)
                 {
                     thread->parked.store(false, std::memory_order_release);
-                    SetEvent(context_.thread_event(thread->index));
+                    SetEvent(context_.ThreadEvent(thread->index));
                 }
             }
             if (!pending)
@@ -204,46 +303,42 @@ class Execution
         {
             WaitForSingleObject(context_.stop_event(), options_.setup_delay_ms);
         }
-        // new threads start with the foreground boost, so workers without boosts are created with process boosts off
-        BOOL process_boost_disabled = FALSE;
-        const bool restore_process_boost = GetProcessPriorityBoost(GetCurrentProcess(), &process_boost_disabled) != FALSE;
-        struct RestoreProcessBoost
+        ProcessBoost process_boost;
+        bool stopped = false;
+        bool created = true;
+        for (auto& thread : threads_)
         {
-            bool restore;
-            BOOL disabled;
-            ~RestoreProcessBoost()
+            stopped = context_.stop_requested();
+            if (stopped)
             {
-                if (restore)
-                {
-                    SetProcessPriorityBoost(GetCurrentProcess(), disabled);
-                }
-            }
-        };
-        for (RestoreProcessBoost restore_boost{restore_process_boost, process_boost_disabled}; auto& thread : threads_)
-        {
-            if (context_.stop_requested())
-            {
-                AbortSetup(false);
-                return;
+                break;
             }
             if (!Config(*thread).active)
             {
                 continue;
             }
-            if (restore_process_boost)
+            if (const auto prepared = process_boost.Prepare(!Config(*thread).scheduling.priority_boost_enabled, system_query_); !prepared)
             {
-                SetProcessPriorityBoost(GetCurrentProcess(), Config(*thread).scheduling.priority_boost_enabled ? process_boost_disabled : TRUE);
+                base_.threads[thread->index].warning = platform::Error(prepared.error()).WithContext(ThreadContext(thread->index, Config(*thread))).Describe();
             }
-            if (!Setup(*thread))
+            created = Setup(*thread);
+            if (!created)
             {
-                AbortSetup(true);
-                return;
+                break;
             }
         }
-        // SetProcessPriorityBoost also sets every existing thread, so each worker gets its own setting again
+        if (const auto restored = process_boost.Restore(); !restored)
+        {
+            base_.notices.push_back(restored.error().Describe());
+        }
+        if (stopped || !created)
+        {
+            AbortSetup(!created);
+            return;
+        }
         for (auto& thread : threads_)
         {
-            if (!thread->handle || !restore_process_boost)
+            if (!thread->handle || !process_boost.changed())
             {
                 continue;
             }
@@ -289,9 +384,7 @@ class Execution
             AbortSetup(base_.failure.has_value());
             return;
         }
-        const int64_t origin = QpcClock::Now();
-        context_.SetRunOrigin(origin);
-        base_.origin_qpc = origin;
+        context_.SetRunOrigin(QpcClock::Now());
         SetEvent(gate_.get());
         if (!StartWaker())
         {
@@ -398,8 +491,11 @@ class Execution
             return false;
         }
         thread.handle.reset(reinterpret_cast<HANDLE>(created));
-        // clearing a group affinity goes back to the group the thread started in
-        GetThreadGroupAffinity(thread.handle.get(), &thread.initial_affinity);
+        // clearing a group affinity goes back to this group, a failed read leaves an empty mask that refuses the clear
+        if (!GetThreadGroupAffinity(thread.handle.get(), &thread.initial_affinity))
+        {
+            thread.initial_affinity = {};
+        }
         thread.suspended = true;
         observed.thread_id = id;
         thread.id = id;
@@ -548,13 +644,13 @@ class Execution
             for (auto& entry : schedules)
             {
                 auto& thread = *entry.thread;
-                if (thread.finished.load(std::memory_order_acquire) || context_.desired(thread.index) == ThreadRequest::kStop)
+                if (thread.finished.load(std::memory_order_acquire) || context_.Desired(thread.index) == ThreadRequest::kStop)
                 {
                     continue;
                 }
-                // suspended or still pending worker cannot take a wake, posted messages would pile up in its queue
+                // posted wakes would pile up in the queue of a suspended or pending worker
                 const ThreadRunState state = thread.counters.state.load(std::memory_order_relaxed);
-                const bool takes_wake = context_.desired(thread.index) != ThreadRequest::kSuspend && state != ThreadRunState::kPending && state != ThreadRunState::kSuspending;
+                const bool takes_wake = context_.Desired(thread.index) != ThreadRequest::kSuspend && state != ThreadRunState::kPending && state != ThreadRunState::kSuspending;
                 if (now >= entry.schedule.Boundary(entry.next))
                 {
                     entry.next = entry.schedule.Containing(now) + 1;
@@ -563,8 +659,11 @@ class Execution
                     {
                         Warn(thread, platform::LastWin32Error(L"SetEvent (activity wake)"));
                     }
-                    else if (takes_wake && !event && !PostThreadMessageW(thread.id, WM_APP, 0, 0))
+                    // one posted wake at a time, its period names the rest it ends
+                    else if (takes_wake && !event && !thread.wake_posted.exchange(true, std::memory_order_acq_rel) &&
+                             !PostThreadMessageW(thread.id, WM_APP, static_cast<WPARAM>(entry.next - 1), 0))
                     {
+                        thread.wake_posted.store(false, std::memory_order_release);
                         Warn(thread, platform::LastWin32Error(L"PostThreadMessageW (activity wake)"));
                     }
                 }
@@ -606,16 +705,22 @@ class Execution
                 Fail(thread, platform::Win32Error(ERROR_GEN_FAILURE, L"ResumeThread"));
                 return false;
             }
-            if (ResumeThread(thread.handle.get()) == static_cast<DWORD>(-1))
+            const DWORD previous = ResumeThread(thread.handle.get());
+            if (previous == static_cast<DWORD>(-1))
             {
                 Fail(thread, platform::LastWin32Error(L"ResumeThread"));
                 return false;
             }
             thread.suspended = false;
+            // the app releases only its own count
+            if (previous > 1)
+            {
+                Warn(thread, platform::InternalError(L"Resume thread", L"Another suspension keeps the thread suspended, suspend count " + std::to_wstring(previous - 1) + L"."));
+            }
         }
         if (thread.parked.exchange(false, std::memory_order_acq_rel))
         {
-            SetEvent(context_.thread_event(thread.index));
+            SetEvent(context_.ThreadEvent(thread.index));
         }
         return true;
     }
@@ -661,7 +766,7 @@ class Execution
         {
             thread.owner->Fail(thread, platform::InternalError(L"Thread workload", L"An exception interrupted the thread."));
         }
-        // stopped state may wake the coordinator before thread exit, this wake follows the last access
+        // this wake follows the last access to the thread
         thread.finished.store(true, std::memory_order_release);
         SetEvent(thread.owner->changed_.get());
         return 0;
@@ -716,7 +821,7 @@ class Execution
 
     bool Checkpoint(Thread& thread, bool& owns, bool& resumed)
     {
-        auto request = context_.desired(thread.index);
+        auto request = context_.Desired(thread.index);
         if (end_.load(std::memory_order_relaxed) || request == ThreadRequest::kStop)
         {
             if (Release(thread, owns))
@@ -734,7 +839,7 @@ class Execution
         SetEvent(changed_.get());
         while (thread.parked.load(std::memory_order_acquire))
         {
-            if (WaitForSingleObject(context_.thread_event(thread.index), INFINITE) == WAIT_FAILED)
+            if (WaitForSingleObject(context_.ThreadEvent(thread.index), INFINITE) == WAIT_FAILED)
             {
                 thread.park_error.store(GetLastError(), std::memory_order_release);
                 SetEvent(changed_.get());
@@ -746,7 +851,7 @@ class Execution
             Fail(thread, platform::Win32Error(park_error, L"WaitForSingleObject (suspend)"));
             return false;
         }
-        request = context_.desired(thread.index);
+        request = context_.Desired(thread.index);
         if (end_.load(std::memory_order_relaxed) || request == ThreadRequest::kStop)
         {
             if (Release(thread, owns))
@@ -762,8 +867,13 @@ class Execution
     bool Acquire(Thread& thread, bool& owns)
     {
         const int64_t requested = QpcClock::Now();
-        const HANDLE handles[] = {mutex_.get(), context_.stop_event(), context_.thread_event(thread.index), end_event_.get()};
+        const HANDLE handles[] = {mutex_.get(), context_.stop_event(), context_.ThreadEvent(thread.index), end_event_.get()};
         const DWORD wait = WaitForMultipleObjects(4, handles, FALSE, INFINITE);
+        if (wait == WAIT_FAILED)
+        {
+            Fail(thread, platform::LastWin32Error(L"WaitForMultipleObjects (shared mutex)"));
+            return false;
+        }
         const int64_t acquired = QpcClock::Now();
         if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED_0)
         {
@@ -776,47 +886,40 @@ class Execution
             }
             return true;
         }
-        if (wait == WAIT_FAILED)
-        {
-            Fail(thread, platform::LastWin32Error(L"WaitForMultipleObjects (shared mutex)"));
-            return false;
-        }
         return true;
     }
 
-    bool Rest(Thread& thread, int64_t boundary)
+    bool Rest(Thread& thread, int64_t boundary, uint64_t period)
     {
         const WakeSource source = Config(thread).activity.wake_source;
         if (source != WakeSource::kTimer)
         {
             DWORD wait = WAIT_FAILED;
-            int64_t woke = 0;
-            bool signaled = false;
             if (source == WakeSource::kEvent)
             {
-                const HANDLE handles[] = {thread.wake_event.get(), context_.stop_event(), context_.thread_event(thread.index), end_event_.get()};
+                const HANDLE handles[] = {thread.wake_event.get(), context_.stop_event(), context_.ThreadEvent(thread.index), end_event_.get()};
                 wait = WaitForMultipleObjects(4, handles, FALSE, INFINITE);
-                woke = QpcClock::Now();
-                signaled = wait == WAIT_OBJECT_0;
             }
             else
             {
-                const HANDLE handles[] = {context_.stop_event(), context_.thread_event(thread.index), end_event_.get()};
+                const HANDLE handles[] = {context_.stop_event(), context_.ThreadEvent(thread.index), end_event_.get()};
                 wait = MsgWaitForMultipleObjectsEx(3, handles, INFINITE, QS_POSTMESSAGE, MWMO_INPUTAVAILABLE);
-                woke = QpcClock::Now();
-                if (wait == WAIT_OBJECT_0 + 3)
-                {
-                    MSG message{};
-                    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
-                    {
-                        signaled = true;
-                    }
-                }
             }
             if (wait == WAIT_FAILED)
             {
                 Fail(thread, platform::LastWin32Error(source == WakeSource::kEvent ? L"WaitForMultipleObjects (activity event)" : L"MsgWaitForMultipleObjectsEx (activity messages)"));
                 return false;
+            }
+            const int64_t woke = QpcClock::Now();
+            bool signaled = source == WakeSource::kEvent && wait == WAIT_OBJECT_0;
+            if (source == WakeSource::kWindowMessage && wait == WAIT_OBJECT_0 + 3)
+            {
+                thread.wake_posted.store(false, std::memory_order_release);
+                MSG message{};
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+                {
+                    signaled = signaled || (message.message == WM_APP && message.wParam == period);
+                }
             }
             // signal left from a boundary the thread worked through ends the wait early and is not a wake
             if (signaled && woke >= boundary)
@@ -839,17 +942,16 @@ class Execution
             Fail(thread, platform::LastWin32Error(L"SetWaitableTimer"));
             return false;
         }
-        const HANDLE handles[] = {thread.timer.get(), context_.stop_event(), context_.thread_event(thread.index), end_event_.get()};
+        const HANDLE handles[] = {thread.timer.get(), context_.stop_event(), context_.ThreadEvent(thread.index), end_event_.get()};
         const DWORD wait = WaitForMultipleObjects(4, handles, FALSE, INFINITE);
-        const int64_t woke = QpcClock::Now();
-        if (wait == WAIT_OBJECT_0)
-        {
-            thread.counters.wake.Record(static_cast<uint64_t>(std::max<int64_t>(0, QpcClock::TicksToMicroseconds(woke - boundary))));
-        }
         if (wait == WAIT_FAILED)
         {
             Fail(thread, platform::LastWin32Error(L"WaitForMultipleObjects (activity timer)"));
             return false;
+        }
+        if (wait == WAIT_OBJECT_0)
+        {
+            thread.counters.wake.Record(static_cast<uint64_t>(std::max<int64_t>(0, QpcClock::TicksToMicroseconds(QpcClock::Now() - boundary))));
         }
         return true;
     }
@@ -865,11 +967,13 @@ class Execution
         if (priority)
         {
             const size_t level = static_cast<size_t>(std::clamp(priority.value(), 0, 31));
+            thread.counters.priority_version.Begin();
             thread.counters.priority_reads[level].fetch_add(1, std::memory_order_relaxed);
             if (Config(thread).activity.work_percent < 100)
             {
                 thread.counters.priority_offsets[level].fetch_add(static_cast<uint64_t>(QpcClock::TicksToMicroseconds(now - window_start)), std::memory_order_relaxed);
             }
+            thread.counters.priority_version.End();
             thread.counters.priority_measured.store(true, std::memory_order_relaxed);
         }
     }
@@ -901,23 +1005,32 @@ class Execution
         const bool continuous = config.activity.work_percent == 100;
         const PeriodSchedule schedule(context_.run_origin(), QpcClock::Frequency(), config.activity);
         bool owns = false;
-        struct Ownership
+        class Ownership
         {
-            HANDLE mutex;
-            bool& owns;
+          public:
+            Ownership(HANDLE mutex, bool& owned)
+                : mutex_(mutex), owns_(owned)
+            {
+            }
+            Ownership(const Ownership&) = delete;
+            Ownership& operator=(const Ownership&) = delete;
             ~Ownership()
             {
-                if (owns)
+                if (owns_)
                 {
-                    ReleaseMutex(mutex);
+                    ReleaseMutex(mutex_);
                 }
             }
-        } ownership{mutex_.get(), owns};
+
+          private:
+            HANDLE mutex_;
+            bool& owns_;
+        } ownership(mutex_.get(), owns);
         uint64_t expected = 0;
         if (config.activity.start_delay_ms > 0)
         {
             const int64_t release = context_.run_origin() + static_cast<int64_t>(MultiplyDivide(config.activity.start_delay_ms, static_cast<uint64_t>(QpcClock::Frequency()), 1000));
-            const HANDLE handles[] = {context_.stop_event(), end_event_.get(), context_.thread_event(thread.index)};
+            const HANDLE handles[] = {context_.stop_event(), end_event_.get(), context_.ThreadEvent(thread.index)};
             for (;;)
             {
                 bool resumed = false;
@@ -976,7 +1089,7 @@ class Execution
                 if (!decision.work)
                 {
                     State(thread, ThreadRunState::kResting);
-                    if (!Rest(thread, schedule.Boundary(expected)))
+                    if (!Rest(thread, schedule.Boundary(expected), expected))
                     {
                         return;
                     }
@@ -1057,32 +1170,13 @@ class Execution
     {
         if (!invariant_counter_)
         {
-            base_.notices.push_back(L"Time stamp counter is not invariant. CPU measurements from cycles are unavailable.");
-        }
-        ULONG64 process_cycles = 0;
-        if (QueryProcessCycleTime(GetCurrentProcess(), &process_cycles))
-        {
-            process_cycles_ = process_cycles;
-            process_qpc_ = QpcClock::Now();
+            base_.notices.push_back(L"Time stamp counter is not invariant. CPU time from cycles is unavailable.");
         }
         rate_qpc_ = QpcClock::Now();
         rate_tsc_ = __rdtsc();
-        for (auto& thread : threads_)
-        {
-            if (!thread->handle)
-            {
-                continue;
-            }
-            ULONG64 cycles = 0;
-            if (QueryThreadCycleTime(thread->handle.get(), &cycles))
-            {
-                thread->last_cycles = cycles;
-                thread->last_qpc = QpcClock::Now();
-            }
-        }
     }
 
-    // cycles are TSC ticks measured against QPC, GetThreadTimes reports about half of 25 ms bursts
+    // cycles are tsc ticks measured against qpc for cpu time estimates, thread times miss short bursts
     void MeasureCycleRate()
     {
         const int64_t now = QpcClock::Now();
@@ -1102,9 +1196,40 @@ class Execution
         const int64_t started = QpcClock::Now();
         const auto system = system_query_.Query(GetCurrentProcessId());
         const int64_t queried = QpcClock::Now();
-        base_.last_sample_interval_us = QpcClock::TicksToMicroseconds(started - (last_sample_ ? last_sample_ : context_.run_origin()));
-        last_sample_ = started;
         MeasureCycleRate();
+        // cpu values move together, at least 50 ms apart, the join keeps the last live interval
+        const auto system_cycles = system ? system_query_.system_cycles() : std::nullopt;
+        const bool advance = system_cycles && !joining_ && (!cpu_system_cycles_ || started - cpu_qpc_ >= QpcClock::Frequency() / 20);
+        const uint64_t system_delta = advance && cpu_system_cycles_ ? *system_cycles - *cpu_system_cycles_ : 0;
+        const uint32_t processors = system_query_.processor_count();
+        const auto track = [&](std::optional<uint64_t>& last, std::optional<uint64_t> cycles, std::optional<double>& percent, std::optional<uint64_t>* delta) {
+            if (!cycles || !system_cycles)
+            {
+                percent.reset();
+                if (delta)
+                {
+                    delta->reset();
+                }
+                last = system_cycles ? cycles : last;
+            }
+            else if (advance)
+            {
+                percent = last && system_delta ? CpuPercent(*last, *cycles, system_delta, processors) : std::nullopt;
+                if (delta)
+                {
+                    *delta = last && *cycles >= *last ? std::optional(*cycles - *last) : std::nullopt;
+                }
+                last = cycles;
+            }
+        };
+        if (!system_cycles)
+        {
+            base_.last_sample_interval_us.reset();
+        }
+        else if (advance)
+        {
+            base_.last_sample_interval_us = cpu_system_cycles_ ? std::optional(QpcClock::TicksToMicroseconds(started - cpu_qpc_)) : std::nullopt;
+        }
         if (!base_.process)
         {
             base_.process.emplace();
@@ -1112,31 +1237,14 @@ class Execution
         auto& process = *base_.process;
         process.thread_count.reset();
         process.base_priority.reset();
+        std::optional<uint64_t> process_cycles;
         if (system_query_.process())
         {
             process.thread_count = system_query_.process()->thread_count;
             process.base_priority = system_query_.process()->base_priority;
+            process_cycles = system_query_.process()->cycle_time;
         }
-        ULONG64 process_cycles = 0;
-        if (QueryProcessCycleTime(GetCurrentProcess(), &process_cycles))
-        {
-            const int64_t now = QpcClock::Now();
-            const bool long_enough = now - process_qpc_ >= QpcClock::Frequency() / 20;
-            if (process_cycles_ && long_enough && base_.cycle_counter_hz)
-            {
-                process.cpu_percent_one_logical_processor = 100.0 * static_cast<double>(process_cycles - *process_cycles_) * static_cast<double>(QpcClock::Frequency()) /
-                                                            (*base_.cycle_counter_hz * static_cast<double>(now - process_qpc_));
-            }
-            if (!process_cycles_ || long_enough)
-            {
-                process_cycles_ = process_cycles;
-                process_qpc_ = now;
-            }
-        }
-        else
-        {
-            process.cpu_percent_one_logical_processor.reset();
-        }
+        track(process_cycles_, process_cycles, process.cpu_percent_one_logical_processor, nullptr);
         size_t sampled = 0;
         int64_t readback_ticks = 0;
         for (auto& owner : threads_)
@@ -1157,7 +1265,7 @@ class Execution
                 ReadThreadPolicy(thread.handle.get(), observed.applied);
                 readback_ticks += QpcClock::Now() - read_started;
             }
-            if (context_.desired(thread.index) == ThreadRequest::kSuspend && observed.state != ThreadRunState::kSuspended &&
+            if (context_.Desired(thread.index) == ThreadRequest::kSuspend && observed.state != ThreadRunState::kSuspended &&
                 observed.state != ThreadRunState::kStopped && observed.state != ThreadRunState::kFailed)
             {
                 observed.state = ThreadRunState::kSuspending;
@@ -1167,26 +1275,38 @@ class Execution
             {
                 observed.missed_periods = static_cast<uint32_t>(std::min<uint64_t>(UINT32_MAX, thread.counters.missed.load(std::memory_order_relaxed)));
                 observed.overruns = static_cast<uint32_t>(std::min<uint64_t>(UINT32_MAX, thread.counters.overruns.load(std::memory_order_relaxed)));
-                observed.wake_lateness = thread.counters.wake.Summarize();
+                if (auto summary = thread.counters.wake.Summarize())
+                {
+                    observed.wake_lateness = summary;
+                }
             }
             if (config.uses_shared_mutex)
             {
-                observed.mutex_wait = thread.counters.mutex.Summarize();
+                if (auto summary = thread.counters.mutex.Summarize())
+                {
+                    observed.mutex_wait = summary;
+                }
             }
             if (thread.counters.priority_measured.load(std::memory_order_relaxed))
             {
                 RunningPriority priority;
-                for (size_t index = 0; index < priority.reads.size(); ++index)
+                const bool consistent = thread.counters.priority_version.Read([&] {
+                    for (size_t index = 0; index < priority.reads.size(); ++index)
+                    {
+                        priority.reads[index] = thread.counters.priority_reads[index].load(std::memory_order_relaxed);
+                        priority.window_offset_us_sum[index] = thread.counters.priority_offsets[index].load(std::memory_order_relaxed);
+                    }
+                });
+                if (consistent)
                 {
-                    priority.reads[index] = thread.counters.priority_reads[index].load(std::memory_order_relaxed);
-                    priority.window_offset_us_sum[index] = thread.counters.priority_offsets[index].load(std::memory_order_relaxed);
+                    observed.running_priority = priority;
                 }
-                observed.running_priority = priority;
             }
             if (!thread.final_times)
             {
                 FILETIME created{}, exit{}, kernel{}, user{};
-                if (GetThreadTimes(thread.handle.get(), &created, &exit, &kernel, &user))
+                const bool times = GetThreadTimes(thread.handle.get(), &created, &exit, &kernel, &user) != FALSE;
+                if (times)
                 {
                     observed.kernel_time_100ns = platform::FileTimeTicks(kernel);
                     observed.user_time_100ns = platform::FileTimeTicks(user);
@@ -1194,44 +1314,22 @@ class Execution
                 else
                 {
                     observed.warning = platform::LastWin32Error(L"GetThreadTimes").WithContext(ThreadContext(thread.index, config)).Describe();
+                    observed.kernel_time_100ns.reset();
+                    observed.user_time_100ns.reset();
                 }
                 ULONG64 cycles = 0;
                 if (QueryThreadCycleTime(thread.handle.get(), &cycles))
                 {
-                    const int64_t now = QpcClock::Now();
                     observed.cycles_total = cycles;
-                    // a sample right after start or an acknowledgement is too short, the interval runs to 50 ms at least
-                    const bool long_enough = now - thread.last_qpc >= QpcClock::Frequency() / 20;
-                    if (thread.last_cycles && long_enough)
-                    {
-                        observed.cycles_delta = cycles - *thread.last_cycles;
-                        if (base_.cycle_counter_hz)
-                        {
-                            observed.cpu_percent_one_logical_processor = 100.0 * static_cast<double>(*observed.cycles_delta) * static_cast<double>(QpcClock::Frequency()) /
-                                                                         (*base_.cycle_counter_hz * static_cast<double>(now - thread.last_qpc));
-                        }
-                    }
-                    if (!thread.last_cycles || long_enough)
-                    {
-                        thread.last_cycles = cycles;
-                        thread.last_qpc = now;
-                    }
                 }
                 else
                 {
                     observed.warning = platform::LastWin32Error(L"QueryThreadCycleTime").WithContext(ThreadContext(thread.index, config)).Describe();
+                    observed.cycles_total.reset();
                 }
-                thread.final_times = exited;
+                thread.final_times = exited && times && observed.cycles_total;
             }
-            else if (!joining_)
-            {
-                // threads that ended used no CPU here, threads that ran to the end keep their last share
-                observed.cycles_delta = 0;
-                if (base_.cycle_counter_hz)
-                {
-                    observed.cpu_percent_one_logical_processor = 0.0;
-                }
-            }
+            track(thread.last_cycles, observed.cycles_total, observed.cpu_percent_one_logical_processor, &observed.cycles_delta);
             if (exited && observed.sample)
             {
                 observed.sample->previous = true;
@@ -1267,12 +1365,11 @@ class Execution
                 observed.sample = std::move(sample);
             }
         }
-        base_.other_threads.clear();
         if (context_.sample_other_threads())
         {
             if (!other_sampler_)
             {
-                other_sampler_ = std::make_unique<ProcessThreadSampler>(options_.force_variable_counter);
+                other_sampler_ = std::make_unique<ProcessThreadSampler>();
                 other_exclude_.reserve(threads_.size());
             }
             other_exclude_.clear();
@@ -1283,14 +1380,17 @@ class Execution
                     other_exclude_.push_back(thread.thread_id);
                 }
             }
-            if (system)
-            {
-                base_.other_threads = other_sampler_->SampleFromSystemThreads(other_exclude_, system.value(), queried);
-            }
+            base_.other_threads = system ? other_sampler_->SampleFromSystemThreads(other_exclude_, system.value(), queried, system_query_) : std::vector<OtherThreadSnapshot>{};
         }
         else
         {
+            base_.other_threads.reset();
             other_sampler_.reset();
+        }
+        if (advance)
+        {
+            cpu_system_cycles_ = system_cycles;
+            cpu_qpc_ = started;
         }
         CollectStatus();
         if (observer_enabled_ && options_.sample_observer)
@@ -1312,7 +1412,8 @@ class Execution
             }
             if (threads_[index]->warning)
             {
-                observed.warning = threads_[index]->warning;
+                observed.warning = std::move(threads_[index]->warning);
+                threads_[index]->warning.reset();
             }
         }
         if (failure_)
@@ -1337,7 +1438,7 @@ class Execution
         AppliedSettings* applied = thread ? &base_.threads[request.thread].applied : nullptr;
         std::optional<platform::Error> unavailable;
         if (!thread || !Config(*thread).active || !thread->handle || end_.load(std::memory_order_relaxed) ||
-            context_.desired(request.thread) == ThreadRequest::kStop || thread->finished.load(std::memory_order_acquire) ||
+            context_.Desired(request.thread) == ThreadRequest::kStop || thread->finished.load(std::memory_order_acquire) ||
             thread->counters.state.load(std::memory_order_relaxed) == ThreadRunState::kFailed ||
             thread->counters.state.load(std::memory_order_relaxed) == ThreadRunState::kStopped)
         {
@@ -1385,6 +1486,7 @@ class Execution
                 *outcome = {true, change.succeeded, change.error};
             }
             context_.RecordLiveChange(std::move(change));
+            return status.ok();
         };
         auto status = [](BOOL succeeded, const wchar_t* operation) {
             return succeeded ? platform::Status::Ok() : platform::Status(platform::LastWin32Error(operation));
@@ -1393,24 +1495,30 @@ class Execution
             return L"group " + std::to_wstring(group.group) + L": " + platform::FormatMaskList(group.mask);
         };
         const auto& affinity = request.affinity;
-        if (affinity.mode == AffinityMode::kGroupAffinity &&
-            (previous_affinity.mode != affinity.mode || previous_affinity.group_affinity != affinity.group_affinity))
-        {
-            set(L"group_affinity", group_value(affinity.group_affinity), applied ? &applied->group_affinity : nullptr, [&] {
-                GROUP_AFFINITY group{};
-                group.Group = affinity.group_affinity.group;
-                group.Mask = affinity.group_affinity.mask;
-                return status(SetThreadGroupAffinity(thread->handle.get(), &group, nullptr), L"SetThreadGroupAffinity");
+        auto set_cpu_sets = [&](std::span<const uint32_t> selected) {
+            const std::vector<ULONG> ids(selected.begin(), selected.end());
+            std::wstring value;
+            for (ULONG id : ids)
+            {
+                value += (value.empty() ? L"" : L",") + std::to_wstring(id);
+            }
+            return set(L"selected_cpu_sets", value, applied ? &applied->selected_cpu_sets : nullptr, [&] {
+                return status(SetThreadSelectedCpuSets(thread->handle.get(), ids.empty() ? nullptr : ids.data(), static_cast<ULONG>(ids.size())), L"SetThreadSelectedCpuSets");
             });
-        }
-        if (affinity.mode != AffinityMode::kGroupAffinity && previous_affinity.mode == AffinityMode::kGroupAffinity)
+        };
+        // the old placement is cleared first, a failed clear keeps it and skips the new one
+        AffinityMode placed = previous_affinity.mode;
+        bool placement_failed = false;
+        if (previous_affinity.mode == AffinityMode::kGroupAffinity && affinity.mode != AffinityMode::kGroupAffinity)
         {
             std::wstring value = AffinityModeKey(AffinityMode::kDefault);
-            set(L"group_affinity", value, applied ? &applied->group_affinity : nullptr, [&] {
-                GROUP_AFFINITY primary{};
-                if (!GetThreadGroupAffinity(GetCurrentThread(), &primary))
+            const bool cleared = set(L"group_affinity", value, applied ? &applied->group_affinity : nullptr, [&] {
+                // one group affinity cannot restore a thread that may run in several groups
+                if (GetActiveProcessorGroupCount() > 1 || !thread->initial_affinity.Mask)
                 {
-                    return platform::Status(platform::LastWin32Error(L"GetThreadGroupAffinity (process group)"));
+                    platform::Error error = platform::Win32Error(ERROR_NOT_SUPPORTED, L"Clear thread group affinity");
+                    error.detail = L"The thread placement before the group affinity cannot be restored. The change applies to the next run.";
+                    return platform::Status(error);
                 }
                 DWORD_PTR process_mask = 0, system_mask = 0;
                 if (!GetProcessAffinityMask(GetCurrentProcess(), &process_mask, &system_mask))
@@ -1418,28 +1526,32 @@ class Execution
                     return platform::Status(platform::LastWin32Error(L"GetProcessAffinityMask"));
                 }
                 GROUP_AFFINITY group = thread->initial_affinity;
-                // the process mask covers only the primary group and is 0 once threads run in several groups
-                if (group.Group == primary.Group && process_mask)
-                {
-                    group.Mask = process_mask;
-                }
+                group.Mask = process_mask ? process_mask : group.Mask;
                 value = group_value({group.Group, group.Mask});
                 return status(SetThreadGroupAffinity(thread->handle.get(), &group, nullptr), L"SetThreadGroupAffinity");
             });
+            placed = cleared ? AffinityMode::kDefault : placed;
+            placement_failed = !cleared;
         }
-        if ((affinity.mode == AffinityMode::kCpuSets &&
-             (previous_affinity.mode != affinity.mode || previous_affinity.selected_cpu_set_ids != affinity.selected_cpu_set_ids)) ||
-            (affinity.mode != AffinityMode::kCpuSets && previous_affinity.mode == AffinityMode::kCpuSets))
+        else if (previous_affinity.mode == AffinityMode::kCpuSets && affinity.mode != AffinityMode::kCpuSets)
         {
-            const std::vector<ULONG> ids = affinity.mode == AffinityMode::kCpuSets ? std::vector<ULONG>(affinity.selected_cpu_set_ids.begin(), affinity.selected_cpu_set_ids.end()) : std::vector<ULONG>{};
-            std::wstring value;
-            for (ULONG id : ids)
-            {
-                value += (value.empty() ? L"" : L",") + std::to_wstring(id);
-            }
-            set(L"selected_cpu_sets", value, applied ? &applied->selected_cpu_sets : nullptr, [&] {
-                return status(SetThreadSelectedCpuSets(thread->handle.get(), ids.empty() ? nullptr : ids.data(), static_cast<ULONG>(ids.size())), L"SetThreadSelectedCpuSets");
+            placed = set_cpu_sets({}) ? AffinityMode::kDefault : placed;
+            placement_failed = placed != AffinityMode::kDefault;
+        }
+        if (!placement_failed && affinity.mode == AffinityMode::kGroupAffinity &&
+            (previous_affinity.mode != affinity.mode || previous_affinity.group_affinity != affinity.group_affinity))
+        {
+            placement_failed = !set(L"group_affinity", group_value(affinity.group_affinity), applied ? &applied->group_affinity : nullptr, [&] {
+                GROUP_AFFINITY group{};
+                group.Group = affinity.group_affinity.group;
+                group.Mask = affinity.group_affinity.mask;
+                return status(SetThreadGroupAffinity(thread->handle.get(), &group, nullptr), L"SetThreadGroupAffinity");
             });
+        }
+        else if (!placement_failed && affinity.mode == AffinityMode::kCpuSets &&
+                 (previous_affinity.mode != affinity.mode || previous_affinity.selected_cpu_set_ids != affinity.selected_cpu_set_ids))
+        {
+            placement_failed = !set_cpu_sets(affinity.selected_cpu_set_ids);
         }
         if (affinity.ideal_processor_enabled &&
             (!previous_affinity.ideal_processor_enabled || previous_affinity.ideal_processor != affinity.ideal_processor))
@@ -1468,13 +1580,13 @@ class Execution
         }
         if (thread)
         {
-            // failed setting keeps its previous value, so asking for it again retries it
+            // failed settings keep the value windows still has so a repeat request retries them
             const auto failed_setting = [&](std::wstring_view setting) { return std::find(failed.begin(), failed.end(), setting) != failed.end(); };
             thread->requested_scheduling = request.scheduling;
             thread->requested_affinity = affinity;
-            if (failed_setting(L"group_affinity") || failed_setting(L"selected_cpu_sets"))
+            if (placement_failed)
             {
-                thread->requested_affinity.mode = previous_affinity.mode;
+                thread->requested_affinity.mode = placed;
                 thread->requested_affinity.group_affinity = previous_affinity.group_affinity;
                 thread->requested_affinity.selected_cpu_set_ids = previous_affinity.selected_cpu_set_ids;
             }
@@ -1507,7 +1619,7 @@ class Execution
             {
                 continue;
             }
-            if (context_.desired(thread.index) != ThreadRequest::kSuspend || end_.load(std::memory_order_relaxed) ||
+            if (context_.Desired(thread.index) != ThreadRequest::kSuspend || end_.load(std::memory_order_relaxed) ||
                 thread.park_error.load(std::memory_order_acquire) != ERROR_SUCCESS)
             {
                 Resume(thread);
@@ -1696,8 +1808,8 @@ class Execution
     std::unique_ptr<ProcessThreadSampler> other_sampler_;
     std::vector<uint32_t> other_exclude_;
     std::optional<uint64_t> process_cycles_;
-    int64_t process_qpc_ = 0;
-    int64_t last_sample_ = 0;
+    std::optional<uint64_t> cpu_system_cycles_;
+    int64_t cpu_qpc_ = 0;
     int64_t rate_qpc_ = 0;
     uint64_t rate_tsc_ = 0;
     bool invariant_counter_ = false;

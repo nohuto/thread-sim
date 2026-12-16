@@ -3,9 +3,10 @@
 
 #include "engine/workload_metrics.h"
 
+#include <intrin.h>
+
 #include <algorithm>
 #include <bit>
-#include <intrin.h>
 
 namespace thread_sim::engine
 {
@@ -40,35 +41,49 @@ uint64_t LatencyHistogram::LowerBound(size_t bucket) noexcept
 
 void LatencyHistogram::Record(uint64_t us) noexcept
 {
+    version_.Begin();
     buckets_[Bucket(us)].fetch_add(1, std::memory_order_relaxed);
     max_.store(std::max(us, max_.load(std::memory_order_relaxed)), std::memory_order_relaxed);
     count_.fetch_add(1, std::memory_order_relaxed);
+    version_.End();
 }
 
-LatencySummary LatencyHistogram::Summarize() const noexcept
+std::optional<LatencySummary> LatencyHistogram::Summarize() const noexcept
 {
     LatencySummary result;
-    result.count = count_.load(std::memory_order_relaxed);
-    result.max_us = static_cast<int64_t>(max_.load(std::memory_order_relaxed));
-    const uint64_t p50 = result.count / 2 + result.count % 2;
-    const uint64_t p99 = result.count - result.count / 100;
-    uint64_t cumulative = 0;
-    bool middle = false;
-    for (size_t index = 0; result.count && index < kBucketCount; ++index)
+    const bool consistent = version_.Read([&] {
+        result = {};
+        result.count = count_.load(std::memory_order_relaxed);
+        result.max_us = static_cast<int64_t>(max_.load(std::memory_order_relaxed));
+        const uint64_t p50 = result.count / 2 + result.count % 2;
+        const uint64_t p99 = result.count - result.count / 100;
+        uint64_t cumulative = 0;
+        bool middle = false;
+        for (size_t index = 0; result.count && index < kBucketCount; ++index)
+        {
+            cumulative += buckets_[index].load(std::memory_order_relaxed);
+            if (!middle && cumulative >= p50)
+            {
+                result.p50_us = static_cast<int64_t>(LowerBound(index));
+                middle = true;
+            }
+            if (cumulative >= p99)
+            {
+                result.p99_us = static_cast<int64_t>(LowerBound(index));
+                break;
+            }
+        }
+    });
+    return consistent ? std::optional(result) : std::nullopt;
+}
+
+std::optional<double> CpuPercent(uint64_t from, uint64_t to, uint64_t system_delta, uint32_t processors) noexcept
+{
+    if (to < from || !system_delta || !processors)
     {
-        cumulative += buckets_[index].load(std::memory_order_relaxed);
-        if (!middle && cumulative >= p50)
-        {
-            result.p50_us = static_cast<int64_t>(LowerBound(index));
-            middle = true;
-        }
-        if (cumulative >= p99)
-        {
-            result.p99_us = static_cast<int64_t>(LowerBound(index));
-            break;
-        }
+        return std::nullopt;
     }
-    return result;
+    return 100.0 * static_cast<double>(to - from) * processors / static_cast<double>(system_delta);
 }
 
 uint64_t MultiplyDivide(uint64_t value, uint64_t multiplier, uint64_t divisor) noexcept

@@ -5,7 +5,6 @@
 
 #include "engine/config.h"
 #include "engine/snapshot.h"
-
 #include "platform/environment.h"
 #include "platform/error.h"
 #include "platform/topology.h"
@@ -85,7 +84,7 @@ struct ThreadPolicyRequest
     ThreadAffinityConfig affinity;
 };
 
-// shared by the UI, coordinator and workers, only the coordinator calls Publish and SetRunOrigin
+// shared by ui, coordinator and workers, only the coordinator publishes
 class RunContext
 {
   public:
@@ -105,12 +104,12 @@ class RunContext
     {
         return request_event_.get();
     }
-    HANDLE thread_event(size_t thread) const noexcept;
+    HANDLE ThreadEvent(size_t thread) const noexcept;
     bool stop_requested() const noexcept
     {
         return stop_all_.load(std::memory_order_acquire);
     }
-    ThreadRequest desired(size_t thread) const noexcept;
+    ThreadRequest Desired(size_t thread) const noexcept;
     void SetRunOrigin(int64_t qpc) noexcept;
     int64_t run_origin() const noexcept
     {
@@ -135,8 +134,10 @@ class RunContext
     void RequestStopAll();
     void RequestThreads(std::span<const uint32_t> threads, ThreadRequest request);
     void QueueThreadPolicy(ThreadPolicyRequest request);
-    std::vector<ThreadPolicyRequest> TakeThreadPolicies(bool close = false);
+    std::vector<ThreadPolicyRequest> TakeThreadPolicies(bool close);
     void RecordLiveChange(LiveChange change);
+    // setter runs under the log lock, so a change is either logged or after the final snapshot
+    platform::Status ApplyProcessChange(std::wstring setting, std::wstring value, const std::function<platform::Status()>& apply);
     bool Initialize();
     platform::Error initialization_error() const
     {
@@ -160,15 +161,17 @@ class RunContext
     std::mutex policy_mutex_;
     std::vector<ThreadPolicyRequest> policy_requests_;
     std::vector<LiveChange> live_changes_;
+    std::shared_ptr<const std::vector<LiveChange>> published_changes_;
+    std::vector<uint32_t> live_change_counts_;
     bool live_changes_closed_ = false;
 };
 
 class Backend
 {
   public:
-    // coordinator destroys backend after Run, destructor must not throw
+    // destroyed on the coordinator after Run, must not throw
     virtual ~Backend() = default;
-    // runs on the coordinator, honors stop promptly, joins all threads even on exceptions, ends Completed or Failed
+    // runs on the coordinator, honors stop promptly, joins every thread, ends completed or failed
     virtual void Run(RunContext& context) = 0;
 };
 
@@ -189,7 +192,7 @@ class RunController
     void RequestStopAll();
 
     void ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity);
-    void RecordProcessChange(std::wstring setting, std::wstring value, const platform::Status& status);
+    platform::Status ApplyProcessChange(std::wstring setting, std::wstring value, const std::function<platform::Status()>& apply);
 
     void SetSampleOtherThreads(bool enabled) noexcept;
     void RequestSample();
@@ -203,9 +206,7 @@ class RunController
     {
         return static_cast<bool>(coordinator_);
     }
-    // nonblocking
     bool TryReap();
-    // waits up to timeout_ms for coordinator exit
     bool WaitIdle(uint32_t timeout_ms);
     const SnapshotMailbox& mailbox() const noexcept
     {
@@ -225,7 +226,6 @@ class RunController
     win32ui::UniqueHandle coordinator_;
 };
 
-std::wstring MakeRunId();
 std::wstring UtcNowIso8601();
 
 }

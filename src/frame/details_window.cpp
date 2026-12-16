@@ -217,7 +217,7 @@ void DetailsWindow::Show(const DetailsContent& content)
     if (observed)
     {
         const auto cycle_seconds = engine::CpuSecondsFromCycles(*run, *observed);
-        rows.push_back({L"CPU time", L"", L"", cycle_seconds ? platform::FormatFixed(*cycle_seconds, 3) + L" s" : std::wstring()});
+        rows.push_back({L"Est. CPU time", L"", L"", cycle_seconds ? platform::FormatFixed(*cycle_seconds, 3) + L" s" : std::wstring()});
         rows.push_back({L"User, kernel time", L"", L"", observed->user_time_100ns && observed->kernel_time_100ns ? Seconds(*observed->user_time_100ns) + L", " + Seconds(*observed->kernel_time_100ns) : std::wstring()});
         rows.push_back({L"CPU %", L"", L"", observed->cpu_percent_one_logical_processor ? platform::FormatFixed(*observed->cpu_percent_one_logical_processor, 1) + L" %" : std::wstring()});
         rows.push_back({L"Cycles", L"", L"", observed->cycles_total ? std::to_wstring(*observed->cycles_total) : std::wstring()});

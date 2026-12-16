@@ -5,7 +5,6 @@
 
 #include "platform/clock.h"
 
-#include <win32ui/handle_owner.h>
 #include <win32ui/system_api.h>
 
 #include <algorithm>
@@ -43,11 +42,14 @@ struct SystemProcessInformation
 {
     ULONG next_entry_offset;
     ULONG number_of_threads;
-    std::byte reserved1[64];
+    std::byte reserved1[16];
+    ULONGLONG cycle_time;
+    LARGE_INTEGER create_time;
+    std::byte reserved2[32];
     LONG base_priority;
     ULONG padding;
     HANDLE process_id;
-    std::byte reserved2[168];
+    std::byte reserved3[168];
 };
 
 struct ThreadBasicInformation
@@ -63,6 +65,8 @@ struct ThreadBasicInformation
 static_assert(sizeof(SystemProcessInformation) == 256);
 static_assert(offsetof(SystemProcessInformation, next_entry_offset) == 0);
 static_assert(offsetof(SystemProcessInformation, number_of_threads) == 4);
+static_assert(offsetof(SystemProcessInformation, cycle_time) == 24);
+static_assert(offsetof(SystemProcessInformation, create_time) == 32);
 static_assert(offsetof(SystemProcessInformation, process_id) == 80);
 static_assert(offsetof(SystemProcessInformation, base_priority) == 72);
 static_assert(sizeof(SystemThreadInformation) == 80);
@@ -81,14 +85,9 @@ Error QueryError(LONG status, std::wstring_view operation)
     return NtStatusError(status, operation);
 }
 
-bool UnsupportedThreadQuery(LONG status)
-{
-    return status == static_cast<LONG>(0xC0000003u) || status == static_cast<LONG>(0xC0000002u);
 }
 
-}
-
-Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* summary)
+Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* summary, std::vector<ProcessCycles>* cycles)
 {
     std::vector<SystemThread> result;
     SystemProcess matched;
@@ -110,10 +109,14 @@ Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> 
         {
             return FormatError(L"Parse system threads", L"The process offsets or thread count are invalid.");
         }
+        if (cycles)
+        {
+            cycles->push_back({static_cast<uint32_t>(reinterpret_cast<uintptr_t>(process.process_id)), process.create_time.QuadPart, process.cycle_time});
+        }
         if (reinterpret_cast<uintptr_t>(process.process_id) == process_id)
         {
             found = true;
-            matched = {process.number_of_threads, process.base_priority};
+            matched = {process.number_of_threads, process.base_priority, process.cycle_time};
             result.reserve(process.number_of_threads);
             for (size_t index = 0; index < process.number_of_threads; ++index)
             {
@@ -181,140 +184,61 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
             return FormatError(L"NtQuerySystemInformation", L"The returned size exceeds the buffer.");
         }
         SystemProcess summary;
-        auto threads = ParseSystemThreads(std::span<const std::byte>(buffer_.data(), returned), process_id, &summary);
+        cycles_.clear();
+        auto threads = ParseSystemThreads(std::span<const std::byte>(buffer_.data(), returned), process_id, &summary, &cycles_);
         if (threads)
         {
             process_ = summary;
+            AddSystemCycles();
         }
         return threads;
     }
     return InternalError(L"NtQuerySystemInformation", L"The system sample kept growing during the query.");
 }
 
-Result<std::vector<SystemThread>> SystemThreadQuery::QueryCurrentProcess()
+void SystemThreadQuery::AddSystemCycles()
 {
-    const auto full_sample = [&] {
-        use_system_process_information_ = true;
-        return Query(GetCurrentProcessId());
-    };
-    if (current_process_threads_unavailable_)
+    // per process deltas, a new process adds all its cycles, an exited one misses its last interval
+    std::sort(cycles_.begin(), cycles_.end(), [](const auto& left, const auto& right) { return left.process_id < right.process_id; });
+    uint64_t total = system_cycles_.value_or(0);
+    for (const auto& process : cycles_)
     {
-        return full_sample();
+        const auto previous = std::lower_bound(previous_cycles_.begin(), previous_cycles_.end(), process.process_id, [](const auto& entry, uint32_t id) { return entry.process_id < id; });
+        if (previous == previous_cycles_.end() || previous->process_id != process.process_id || previous->create_time != process.create_time)
+        {
+            total += process.cycle_time;
+        }
+        else if (process.cycle_time > previous->cycle_time)
+        {
+            total += process.cycle_time - previous->cycle_time;
+        }
     }
-    const int64_t now = options_.now ? options_.now() : QpcClock::Now();
-    if (!last_current_process_check_)
+    previous_cycles_.swap(cycles_);
+    // interrupt and dpc cycles belong to no process
+    using QueryFunction = LONG(NTAPI*)(ULONG, PVOID, ULONG, PVOID, ULONG, PULONG);
+    static const auto query = win32ui::ImportProc<QueryFunction>(L"ntdll.dll", "NtQuerySystemInformationEx");
+    uint64_t interrupts = 0;
+    bool counted = query != nullptr;
+    processor_count_ = 0;
+    for (USHORT group = 0, groups = GetActiveProcessorGroupCount(); group < groups; ++group)
     {
-        last_current_process_check_ = now;
+        processor_cycles_.assign(GetActiveProcessorCount(group), 0);
+        processor_count_ += static_cast<uint32_t>(processor_cycles_.size());
+        counted = counted && query(108, &group, sizeof(group), processor_cycles_.data(), static_cast<ULONG>(processor_cycles_.size() * sizeof(uint64_t)), nullptr) >= 0;
+        for (uint64_t cycles : processor_cycles_)
+        {
+            interrupts += cycles;
+        }
     }
-    if (now - *last_current_process_check_ >= 5 * QpcClock::Frequency())
+    if (counted)
     {
-        last_current_process_check_ = now;
-        if (current_process_threads_incomplete_)
+        if (interrupt_cycles_ && interrupts > *interrupt_cycles_)
         {
-            auto walked = QueryCurrentProcessThreads();
-            if (!walked)
-            {
-                return full_sample();
-            }
+            total += interrupts - *interrupt_cycles_;
         }
-        auto threads = full_sample();
-        if (threads && !current_process_thread_ids_.empty())
-        {
-            // compare IDs as a new thread can replace an exited thread without changing the count
-            current_process_threads_incomplete_ = std::any_of(threads->begin(), threads->end(), [&](const auto& thread) {
-                return !std::binary_search(current_process_thread_ids_.begin(), current_process_thread_ids_.end(), thread.thread_id);
-            });
-        }
-        return threads;
+        interrupt_cycles_ = interrupts;
     }
-    if (current_process_threads_incomplete_)
-    {
-        return full_sample();
-    }
-    auto threads = QueryCurrentProcessThreads();
-    if (threads)
-    {
-        use_system_process_information_ = false;
-        return threads;
-    }
-    return full_sample();
-}
-
-Result<std::vector<SystemThread>> SystemThreadQuery::QueryCurrentProcessThreads()
-{
-    process_.reset();
-    returned_size_ = 0;
-    last_call_ticks_ = 0;
-    using NextFunction = LONG(NTAPI*)(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG, PHANDLE);
-    using QueryFunction = LONG(NTAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
-    static const auto next = win32ui::ImportProc<NextFunction>(L"ntdll.dll", "NtGetNextThread");
-    static const auto query = win32ui::ImportProc<QueryFunction>(L"ntdll.dll", "NtQueryInformationThread");
-    if ((!next && !options_.get_next_thread) || (!query && !options_.query_information_thread))
-    {
-        current_process_threads_unavailable_ = true;
-        return UnsupportedError(L"ThreadSystemThreadInformation", L"the NT thread entry points are unavailable");
-    }
-    std::vector<SystemThread> result;
-    win32ui::UniqueHandle current;
-    for (;;)
-    {
-        HANDLE handle = nullptr;
-        const int64_t next_started = QpcClock::Now();
-        // MAXIMUM_ALLOWED can open a thread that denies only THREAD_QUERY_LIMITED_INFORMATION
-        const LONG next_status = options_.get_next_thread
-                                     ? options_.get_next_thread(GetCurrentProcess(), current.get(), MAXIMUM_ALLOWED, 0, 0, &handle)
-                                     : next(GetCurrentProcess(), current.get(), MAXIMUM_ALLOWED, 0, 0, &handle);
-        last_call_ticks_ += QpcClock::Now() - next_started;
-        win32ui::UniqueHandle opened(handle);
-        if (next_status == static_cast<LONG>(0x8000001Au))
-        {
-            if (result.empty())
-            {
-                return FormatError(L"NtGetNextThread", L"the current process has no accessible threads");
-            }
-            current_process_thread_ids_.clear();
-            for (const auto& thread : result)
-            {
-                current_process_thread_ids_.push_back(thread.thread_id);
-            }
-            std::sort(current_process_thread_ids_.begin(), current_process_thread_ids_.end());
-            return result;
-        }
-        if (next_status < 0)
-        {
-            current_process_threads_unavailable_ = UnsupportedThreadQuery(next_status);
-            return QueryError(next_status, L"NtGetNextThread");
-        }
-        if (!opened)
-        {
-            return FormatError(L"NtGetNextThread", L"the returned thread handle is invalid");
-        }
-        current = std::move(opened);
-        SystemThreadInformation information{};
-        ULONG returned = 0;
-        const int64_t query_started = QpcClock::Now();
-        const LONG status = options_.query_information_thread
-                                ? options_.query_information_thread(current.get(), 40, &information, sizeof(information), &returned)
-                                : query(current.get(), 40, &information, sizeof(information), &returned);
-        last_call_ticks_ += QpcClock::Now() - query_started;
-        if (status < 0)
-        {
-            current_process_threads_unavailable_ = UnsupportedThreadQuery(status);
-            return QueryError(status, L"NtQueryInformationThread (ThreadSystemThreadInformation)");
-        }
-        if (returned != sizeof(information))
-        {
-            current_process_threads_unavailable_ = true;
-            return FormatError(L"ThreadSystemThreadInformation", L"the returned thread record size is invalid");
-        }
-        const uintptr_t thread_id = reinterpret_cast<uintptr_t>(information.client_id.thread);
-        if (reinterpret_cast<uintptr_t>(information.client_id.process) != GetCurrentProcessId() ||
-            !thread_id || thread_id > std::numeric_limits<uint32_t>::max())
-        {
-            return FormatError(L"ThreadSystemThreadInformation", L"the returned thread identity is invalid");
-        }
-        result.push_back({static_cast<uint32_t>(thread_id), information.thread_state, information.wait_reason, information.base_priority, information.priority, information.context_switches});
-    }
+    system_cycles_ = total;
 }
 
 Result<int32_t> QueryRunningThreadPriority()

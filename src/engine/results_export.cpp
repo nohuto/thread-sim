@@ -366,9 +366,9 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     writer.String(L"format", L"thread-sim.run-metadata");
     writer.String(L"app_version", input.app_version);
     writer.BeginArray(L"live_changes");
-    if (input.snapshot)
+    if (input.snapshot && input.snapshot->live_changes)
     {
-        for (const auto& change : input.snapshot->live_changes)
+        for (const auto& change : *input.snapshot->live_changes)
         {
             writer.BeginObject();
             writer.Number(L"elapsed_s", static_cast<double>(change.elapsed_us) / 1e6, 6);
@@ -402,6 +402,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
         writer.Signed(L"origin_qpc", snapshot.origin_qpc);
         writer.Signed(L"end_qpc", snapshot.end_qpc);
         writer.String(L"clock_note", L"QPC origin is the start gate release. Elapsed times are relative to it. UTC timestamps are wall clock correlation only.");
+        writer.String(L"cpu_note", L"CPU percent is the cycle share of all processors in the last interval, 100 is one busy logical processor. cpu_s_from_cycles is an estimate, cycles divided by cycle_counter_hz.");
         WriteError(writer, L"failure", snapshot.failure);
         writer.BeginArray(L"threads");
         for (const auto& thread : snapshot.threads)

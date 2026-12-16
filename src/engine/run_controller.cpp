@@ -4,17 +4,16 @@
 #include "engine/run_controller.h"
 
 #include "engine/validation.h"
-
 #include "platform/clock.h"
 
 #include <win32ui/system/worker.h>
 
 #include <bcrypt.h>
+#include <process.h>
 
 #include <cerrno>
 #include <cstdio>
 #include <exception>
-#include <process.h>
 
 namespace thread_sim::engine
 {
@@ -92,15 +91,16 @@ bool RunContext::Initialize()
     {
         desired_[index].store(static_cast<uint8_t>(ThreadRequest::kRun), std::memory_order_relaxed);
     }
+    live_change_counts_.resize(count);
     return true;
 }
 
-HANDLE RunContext::thread_event(size_t thread) const noexcept
+HANDLE RunContext::ThreadEvent(size_t thread) const noexcept
 {
     return thread < thread_events_.size() ? thread_events_[thread].get() : nullptr;
 }
 
-ThreadRequest RunContext::desired(size_t thread) const noexcept
+ThreadRequest RunContext::Desired(size_t thread) const noexcept
 {
     if (stop_all_.load(std::memory_order_acquire))
     {
@@ -126,38 +126,31 @@ int64_t RunContext::ElapsedSinceOriginUs(int64_t qpc) const noexcept
 
 void RunContext::Publish(RunSnapshot snapshot)
 {
+    if (snapshot.other_threads && !sample_other_threads())
     {
-        std::lock_guard lock(policy_mutex_);
-        snapshot.live_changes = live_changes_;
-    }
-    if (!snapshot.other_threads.empty() && !sample_other_threads())
-    {
-        snapshot.other_threads.clear();
+        snapshot.other_threads.reset();
     }
     snapshot.generation = plan_.generation;
     snapshot.sequence = ++sequence_;
     snapshot.final = IsTerminal(snapshot.state);
     snapshot.threads.resize(plan_.config.threads.size());
-    for (size_t index = 0; index < snapshot.threads.size(); ++index)
     {
-        auto& thread = snapshot.threads[index];
-        if (!plan_.config.threads[index].active)
+        std::lock_guard lock(policy_mutex_);
+        if (!published_changes_)
         {
-            thread = ThreadSnapshot{};
+            published_changes_ = std::make_shared<const std::vector<LiveChange>>(live_changes_);
         }
-        thread.index = static_cast<uint32_t>(index);
-        thread.active = plan_.config.threads[index].active;
-        thread.live_change_count = 0;
-    }
-    for (const auto& change : snapshot.live_changes)
-    {
-        if (change.thread_index && *change.thread_index < snapshot.threads.size())
+        snapshot.live_changes = published_changes_;
+        for (size_t index = 0; index < snapshot.threads.size(); ++index)
         {
-            auto& count = snapshot.threads[*change.thread_index].live_change_count;
-            if (count < UINT32_MAX)
+            auto& thread = snapshot.threads[index];
+            if (!plan_.config.threads[index].active)
             {
-                ++count;
+                thread = ThreadSnapshot{};
             }
+            thread.index = static_cast<uint32_t>(index);
+            thread.active = plan_.config.threads[index].active;
+            thread.live_change_count = index < live_change_counts_.size() ? live_change_counts_[index] : 0;
         }
     }
     snapshot.topology = plan_.topology;
@@ -170,10 +163,11 @@ void RunContext::Publish(RunSnapshot snapshot)
     {
         snapshot.end_qpc = platform::QpcClock::Now();
     }
-    published_final_ = published_final_ || snapshot.final;
+    const bool final = snapshot.final;
     auto shared = std::make_shared<const RunSnapshot>(std::move(snapshot));
     last_ = shared;
     mailbox_->Publish(std::move(shared));
+    published_final_ = published_final_ || final;
 }
 
 void RunContext::RequestStopAll()
@@ -200,7 +194,7 @@ void RunContext::RequestThreads(std::span<const uint32_t> threads, ThreadRequest
         {
             if (desired_[thread].compare_exchange_weak(current, static_cast<uint8_t>(request), std::memory_order_acq_rel))
             {
-                SetEvent(thread_event(thread));
+                SetEvent(ThreadEvent(thread));
                 changed = true;
                 break;
             }
@@ -234,18 +228,43 @@ std::vector<ThreadPolicyRequest> RunContext::TakeThreadPolicies(bool close)
     return requests;
 }
 
+// the coordinator records the change it is applying, no wake needed
 void RunContext::RecordLiveChange(LiveChange change)
 {
+    std::lock_guard lock(policy_mutex_);
+    change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(platform::QpcClock::Now()) : 0;
+    if (change.thread_index && *change.thread_index < live_change_counts_.size() && live_change_counts_[*change.thread_index] < UINT32_MAX)
+    {
+        ++live_change_counts_[*change.thread_index];
+    }
+    live_changes_.push_back(std::move(change));
+    published_changes_.reset();
+}
+
+platform::Status RunContext::ApplyProcessChange(std::wstring setting, std::wstring value, const std::function<platform::Status()>& apply)
+{
+    platform::Status status;
     {
         std::lock_guard lock(policy_mutex_);
-        if (live_changes_closed_ && !change.thread_index)
+        status = apply();
+        if (live_changes_closed_)
         {
-            return;
+            return status;
         }
+        LiveChange change;
         change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(platform::QpcClock::Now()) : 0;
+        change.setting = std::move(setting);
+        change.value = std::move(value);
+        change.succeeded = status.ok();
+        if (!status)
+        {
+            change.error = status.error();
+        }
         live_changes_.push_back(std::move(change));
+        published_changes_.reset();
     }
     SetEvent(request_event_.get());
+    return status;
 }
 
 namespace
@@ -261,6 +280,21 @@ std::wstring ExceptionText(const std::exception& exception)
     return text;
 }
 
+std::wstring MakeRunId()
+{
+    SYSTEMTIME time = {};
+    GetSystemTime(&time);
+    uint32_t random = 0;
+    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&random), sizeof(random), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
+    {
+        const uint64_t mix = static_cast<uint64_t>(platform::QpcClock::Now()) ^ (static_cast<uint64_t>(GetCurrentProcessId()) * 2654435761ull);
+        random = static_cast<uint32_t>(mix ^ (mix >> 32));
+    }
+    wchar_t buffer[48] = {};
+    swprintf_s(buffer, L"%04u%02u%02u-%02u%02u%02u-%08X", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, random);
+    return buffer;
+}
+
 }
 
 struct RunController::CoordinatorState
@@ -269,6 +303,8 @@ struct RunController::CoordinatorState
     std::unique_ptr<RunContext> context;
     std::unique_ptr<Backend> backend;
     std::shared_ptr<SnapshotMailbox> mailbox;
+    // first side to let go sets it, the second deletes, the controller lets go only after the stop timeout
+    std::atomic<bool> released{false};
 };
 
 RunController::RunController(BackendFactory factory, NotificationSink* sink)
@@ -284,8 +320,10 @@ RunController::~RunController()
         if (WaitForSingleObject(coordinator_.get(), 5000) != WAIT_OBJECT_0)
         {
             mailbox_->DisconnectSink();
-            state_.release();
-            coordinator_.release();
+            if (!state_->released.exchange(true, std::memory_order_acq_rel))
+            {
+                state_.release();
+            }
         }
     }
 }
@@ -355,13 +393,6 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
     starting.requested_duration_s = config.duration_s;
     starting.sample_interval_ms = config.sample_interval_ms;
     starting.qpc_frequency = platform::QpcClock::Frequency();
-    for (size_t index = 0; index < config.threads.size(); ++index)
-    {
-        ThreadSnapshot thread;
-        thread.index = static_cast<uint32_t>(index);
-        thread.active = config.threads[index].active;
-        starting.threads.push_back(std::move(thread));
-    }
     state_->context->Publish(std::move(starting));
 
     const uintptr_t thread = _beginthreadex(nullptr, 0, &RunController::CoordinatorEntry, state_.get(), 0, nullptr);
@@ -385,7 +416,12 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
 
 unsigned __stdcall RunController::CoordinatorEntry(void* parameter)
 {
-    Coordinate(*static_cast<CoordinatorState*>(parameter));
+    auto* state = static_cast<CoordinatorState*>(parameter);
+    Coordinate(*state);
+    if (state->released.exchange(true, std::memory_order_acq_rel))
+    {
+        delete state;
+    }
     return 0;
 }
 
@@ -409,7 +445,7 @@ void RunController::Coordinate(CoordinatorState& state)
     {
         fault = platform::InternalError(L"Run backend", L"An unknown exception interrupted the backend.");
     }
-    // destroy on the coordinator so backend destructor joins cannot block the UI
+    // destroy on the coordinator so backend destructor joins cannot block the ui
     state.backend.reset();
     if (!state.context->published_final())
     {
@@ -465,20 +501,9 @@ void RunController::ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& s
     }
 }
 
-void RunController::RecordProcessChange(std::wstring setting, std::wstring value, const platform::Status& status)
+platform::Status RunController::ApplyProcessChange(std::wstring setting, std::wstring value, const std::function<platform::Status()>& apply)
 {
-    if (state_ && state_->context)
-    {
-        LiveChange change;
-        change.setting = std::move(setting);
-        change.value = std::move(value);
-        change.succeeded = status.ok();
-        if (!status)
-        {
-            change.error = status.error();
-        }
-        state_->context->RecordLiveChange(std::move(change));
-    }
+    return state_ && state_->context ? state_->context->ApplyProcessChange(std::move(setting), std::move(value), apply) : apply();
 }
 
 void RunController::SetSampleOtherThreads(bool enabled) noexcept
@@ -531,21 +556,6 @@ std::wstring UtcNowIso8601()
     GetSystemTime(&time);
     wchar_t buffer[40] = {};
     swprintf_s(buffer, L"%04u-%02u-%02uT%02u:%02u:%02u.%03uZ", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, time.wMilliseconds);
-    return buffer;
-}
-
-std::wstring MakeRunId()
-{
-    SYSTEMTIME time = {};
-    GetSystemTime(&time);
-    uint32_t random = 0;
-    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&random), sizeof(random), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
-    {
-        const uint64_t mix = static_cast<uint64_t>(platform::QpcClock::Now()) ^ (static_cast<uint64_t>(GetCurrentProcessId()) * 2654435761ull);
-        random = static_cast<uint32_t>(mix ^ (mix >> 32));
-    }
-    wchar_t buffer[48] = {};
-    swprintf_s(buffer, L"%04u%02u%02u-%02u%02u%02u-%08X", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, random);
     return buffer;
 }
 

@@ -3,10 +3,40 @@
 
 #include "engine/snapshot.h"
 
+#include <algorithm>
 #include <iterator>
 
 namespace thread_sim::engine
 {
+
+namespace
+{
+
+struct ThreadRunStateName
+{
+    const wchar_t* key;
+    const wchar_t* label;
+};
+
+// indexed by ThreadRunState
+constexpr ThreadRunStateName kThreadRunStates[] = {
+    {L"pending", L"Pending"},
+    {L"working", L"Working"},
+    {L"resting", L"Resting"},
+    {L"suspending", L"Suspending"},
+    {L"suspended", L"Suspended"},
+    {L"stopped", L"Stopped"},
+    {L"failed", L"Failed"},
+};
+static_assert(std::size(kThreadRunStates) == static_cast<size_t>(ThreadRunState::kFailed) + 1);
+
+const ThreadRunStateName* FindThreadRunState(ThreadRunState state)
+{
+    const auto index = static_cast<size_t>(state);
+    return index < std::size(kThreadRunStates) ? &kThreadRunStates[index] : nullptr;
+}
+
+}
 
 const wchar_t* RunStateLabel(RunState state)
 {
@@ -30,46 +60,14 @@ const wchar_t* RunStateLabel(RunState state)
 
 const wchar_t* ThreadRunStateLabel(ThreadRunState state)
 {
-    switch (state)
-    {
-    case ThreadRunState::kPending:
-        return L"Pending";
-    case ThreadRunState::kWorking:
-        return L"Working";
-    case ThreadRunState::kResting:
-        return L"Resting";
-    case ThreadRunState::kSuspending:
-        return L"Suspending";
-    case ThreadRunState::kSuspended:
-        return L"Suspended";
-    case ThreadRunState::kStopped:
-        return L"Stopped";
-    case ThreadRunState::kFailed:
-        return L"Failed";
-    }
-    return L"Unknown";
+    const auto* name = FindThreadRunState(state);
+    return name ? name->label : L"Unknown";
 }
 
 const wchar_t* ThreadRunStateKey(ThreadRunState state)
 {
-    switch (state)
-    {
-    case ThreadRunState::kPending:
-        return L"pending";
-    case ThreadRunState::kWorking:
-        return L"working";
-    case ThreadRunState::kResting:
-        return L"resting";
-    case ThreadRunState::kSuspending:
-        return L"suspending";
-    case ThreadRunState::kSuspended:
-        return L"suspended";
-    case ThreadRunState::kStopped:
-        return L"stopped";
-    case ThreadRunState::kFailed:
-        return L"failed";
-    }
-    return L"unknown";
+    const auto* name = FindThreadRunState(state);
+    return name ? name->key : L"unknown";
 }
 
 bool IsTerminal(RunState state)
@@ -80,7 +78,7 @@ bool IsTerminal(RunState state)
 namespace
 {
 
-// kernel _KTHREAD_STATE and _KWAIT_REASON names/values, unchanged since build 1507
+// kernel thread state and wait reason names in value order
 constexpr const wchar_t* kThreadStates[] = {L"Initialized", L"Ready", L"Running", L"Standby", L"Terminated", L"Waiting", L"Transition", L"DeferredReady", L"GateWaitObsolete", L"WaitingForProcessInSwap"};
 constexpr const wchar_t* kWaitReasons[] = {
     L"Executive",
@@ -150,22 +148,6 @@ uint32_t WaitReasonLimit(uint32_t build)
     return 39;
 }
 
-struct RelativePriorityName
-{
-    int32_t value;
-    const wchar_t* name;
-};
-
-constexpr RelativePriorityName kRelativePriorities[] = {
-    {-15, L"Idle"},
-    {-2, L"Lowest"},
-    {-1, L"Below normal"},
-    {0, L"Normal"},
-    {1, L"Above normal"},
-    {2, L"Highest"},
-    {15, L"Time critical"},
-};
-
 }
 
 const wchar_t* ThreadStateName(uint32_t state)
@@ -196,14 +178,12 @@ std::wstring DescribeThreadState(const ThreadSample& sample, uint32_t build)
 
 std::wstring DescribeRelativePriority(int32_t value)
 {
-    for (const auto& entry : kRelativePriorities)
+    const auto priority = static_cast<RelativeThreadPriority>(value);
+    if (std::find(std::begin(kAllRelativeThreadPriorities), std::end(kAllRelativeThreadPriorities), priority) == std::end(kAllRelativeThreadPriorities))
     {
-        if (entry.value == value)
-        {
-            return std::wstring(entry.name) + L" (" + std::to_wstring(value) + L")";
-        }
+        return std::to_wstring(value);
     }
-    return std::to_wstring(value);
+    return std::wstring(RelativeThreadPriorityLabel(priority)) + L" (" + std::to_wstring(value) + L")";
 }
 
 std::optional<double> CpuSecondsFromCycles(const RunSnapshot& run, const ThreadSnapshot& thread)

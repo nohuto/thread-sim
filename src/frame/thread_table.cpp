@@ -50,7 +50,7 @@ constexpr ColumnSpec kColumns[] = {
     {L"Ideal processor", 140, false},
     {L"Shared mutex", 90, false},
     {L"CPU %", 64, true},
-    {L"CPU time (s)", 84, true},
+    {L"Est. CPU time (s)", 108, true},
     {L"Context switches", 104, true},
 };
 static_assert(std::size(kColumns) == static_cast<size_t>(TableColumn::kCount));

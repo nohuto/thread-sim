@@ -1,10 +1,12 @@
 // three threads share logical CPU 1 for 10s, dynamic boosts disabled
 //
 // use 'Normal' process priority, 'Low' has base priority 6, 'Medium' 8 and 'High' 10
-// 'Low' starts first and owns the shared mutex, 'Medium' starts after 100ms and never waits, 'High' starts after 200ms and waits for the mutex
-// 'Medium' keeps 'Low' from running, so 'High' waits behind a lower priority thread
+// 'Low' starts first to take the shared mutex, 'Medium' starts after 100ms and never waits, 'High' starts after 200ms to wait for the mutex
+// the start offsets make this order likely but do not guarantee it, check the mutex wait of 'High' in the results
+// when the order holds, 'Medium' keeps 'Low' from running, so 'High' waits behind a lower priority thread
 //
-// after ~4s of ready time Windows boosts 'Low' to 15 for one quantum, it releases the mutex and 'High' works until 9s
+// once 'Low' has been ready for more than 300 clock ticks (about 4.7s at 15.6ms) and the balance set manager scans it, Windows boosts it to 15
+// 'Low' then releases the mutex and 'High' runs, 9s is the configured end of its first work window
 
 {
   "format": "thread-sim.run-config",

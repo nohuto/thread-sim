@@ -6,7 +6,6 @@
 #pragma once
 
 #include "engine/config.h"
-
 #include "platform/environment.h"
 #include "platform/error.h"
 #include "platform/topology.h"
@@ -43,15 +42,13 @@ enum class ThreadRunState : uint8_t
     kFailed,
 };
 
-// _KTHREAD_STATE value reported by SYSTEM_THREAD_INFORMATION.ThreadState
 inline constexpr uint32_t kThreadStateWaiting = 5;
 
-// SYSTEM_THREAD_INFORMATION for one thread at sample_qpc
 struct ThreadSample
 {
     int64_t sample_qpc = 0;
-    std::optional<uint32_t> thread_state; // _KTHREAD_STATE
-    std::optional<uint32_t> wait_reason;  // _KWAIT_REASON, kept only while Waiting
+    std::optional<uint32_t> thread_state;
+    std::optional<uint32_t> wait_reason; // kept only while waiting
     std::optional<int32_t> base_priority;
     std::optional<int32_t> current_priority;
     std::optional<uint32_t> context_switches;
@@ -70,12 +67,12 @@ struct AppliedSettings
 {
     std::optional<platform::Error> readback_error;
     SettingOutcome relative_priority;
-    std::optional<int32_t> relative_priority_readback; // GetThreadPriority, relative THREAD_PRIORITY_* value
+    std::optional<int32_t> relative_priority_readback;
     SettingOutcome priority_boost;
-    std::optional<bool> priority_boost_disabled_readback; // GetThreadPriorityBoost, TRUE when boosts are disabled
+    std::optional<bool> priority_boost_disabled_readback;
     SettingOutcome group_affinity;
     SettingOutcome selected_cpu_sets;
-    std::optional<platform::GroupAffinity> group_affinity_readback; // GetThreadGroupAffinity
+    std::optional<platform::GroupAffinity> group_affinity_readback;
     std::optional<std::vector<uint32_t>> selected_cpu_set_ids_readback;
     SettingOutcome ideal_processor;
     std::optional<ProcessorNumber> ideal_processor_readback;
@@ -105,15 +102,16 @@ struct ThreadSnapshot
     ThreadRunState state = ThreadRunState::kPending;
     std::optional<ThreadSample> sample;
     AppliedSettings applied;
-    // cycles as a share of the last sample interval, 100 means one continuously busy logical processor
+    // share of all processor cycles in the last interval, 100 is one busy logical processor
     std::optional<double> cpu_percent_one_logical_processor;
     std::optional<uint64_t> user_time_100ns;
     std::optional<uint64_t> kernel_time_100ns;
-    std::optional<uint64_t> cycles_total; // QueryThreadCycleTime raw counter
+    std::optional<uint64_t> cycles_total;
     std::optional<uint64_t> cycles_delta;
-    std::optional<uint64_t> work_batches;   // unavailable until the thread reports
-    std::optional<uint32_t> missed_periods; // activities below 100 percent only
-    std::optional<uint32_t> overruns;       // ^
+    std::optional<uint64_t> work_batches; // unavailable until the thread reports
+    // activities below 100 percent only
+    std::optional<uint32_t> missed_periods;
+    std::optional<uint32_t> overruns;
     std::optional<LatencySummary> wake_lateness;
     std::optional<LatencySummary> mutex_wait;
     std::optional<RunningPriority> running_priority;
@@ -163,21 +161,22 @@ struct RunSnapshot
     RunState state = RunState::kIdle;
     bool final = false;
     std::wstring run_id;
-    std::wstring started_utc; // ISO 8601
+    std::wstring started_utc; // iso 8601
     std::wstring ended_utc;
     int64_t elapsed_us = 0;
     std::optional<uint32_t> requested_duration_s;
     uint32_t sample_interval_ms = 0;
-    std::optional<int64_t> last_sample_interval_us; // measured, may differ from the request
+    std::optional<int64_t> last_sample_interval_us; // interval of the cpu values, may differ from the request
     int64_t qpc_frequency = 0;
-    // QueryThreadCycleTime units per second, measured against QPC during the run
+    // thread cycles per second measured against qpc, only for cpu time estimates
     std::optional<double> cycle_counter_hz;
     int64_t origin_qpc = 0;
     int64_t end_qpc = 0;
     std::optional<platform::Error> failure;
     std::vector<ThreadSnapshot> threads;
-    std::vector<OtherThreadSnapshot> other_threads;
-    std::vector<LiveChange> live_changes;
+    // unset until sampled, a failed system query gives an empty list
+    std::optional<std::vector<OtherThreadSnapshot>> other_threads;
+    std::shared_ptr<const std::vector<LiveChange>> live_changes;
     std::vector<std::wstring> notices;
     std::optional<ProcessSnapshot> process;
     std::shared_ptr<const platform::Topology> topology;

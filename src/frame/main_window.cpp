@@ -1348,9 +1348,9 @@ void MainWindow::OnSnapshot()
     snapshot_ = std::move(snapshot);
     table_.SetData(&config_, snapshot_);
     // coordinator samples other threads with run threads, none before the first sample
-    if (settings_.show_all_threads && !snapshot_->other_threads.empty())
+    if (settings_.show_all_threads && snapshot_->other_threads)
     {
-        table_.SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>>(snapshot_, &snapshot_->other_threads));
+        table_.SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>>(snapshot_, &*snapshot_->other_threads));
     }
     table_.RefreshVisible();
     UpdateDetails();
@@ -1836,11 +1836,8 @@ void MainWindow::ShowAbout()
 
 void MainWindow::SetProcessPriorityClass(DWORD priority_class)
 {
-    const platform::Status status = platform::SetProcessPriorityClassValue(priority_class);
-    if (RunLive())
-    {
-        controller_->RecordProcessChange(L"priority_class", PriorityClassName(priority_class), status);
-    }
+    const auto apply = [&] { return platform::SetProcessPriorityClassValue(priority_class); };
+    const platform::Status status = RunLive() ? controller_->ApplyProcessChange(L"priority_class", PriorityClassName(priority_class), apply) : apply();
     if (!status)
     {
         ShowError(hwnd_, L"Priority Class", L"The priority class could not be set.", status.error());
@@ -1881,12 +1878,11 @@ void MainWindow::EditProcessPlacement(int command)
         return;
     }
     // empty process selection restores every processor in its group
-    const platform::Status status = command == cmd::kProcessAffinity ? platform::SetProcessAffinity(picked->mask ? picked->mask : current->system_affinity)
-                                                                     : platform::SetProcessDefaultCpuSetIds(picked->selected_cpu_set_ids);
-    if (RunLive())
-    {
-        controller_->RecordProcessChange(command == cmd::kProcessAffinity ? L"process_affinity" : L"process_default_cpu_sets", command == cmd::kProcessAffinity ? platform::DescribeGroupAffinity(current->group, picked->mask ? picked->mask : current->system_affinity) : DescribeCpuSetIds(picked->selected_cpu_set_ids), status);
-    }
+    const bool affinity = command == cmd::kProcessAffinity;
+    const auto mask = picked->mask ? picked->mask : current->system_affinity;
+    const auto apply = [&] { return affinity ? platform::SetProcessAffinity(mask) : platform::SetProcessDefaultCpuSetIds(picked->selected_cpu_set_ids); };
+    const platform::Status status = RunLive() ? controller_->ApplyProcessChange(affinity ? L"process_affinity" : L"process_default_cpu_sets", affinity ? platform::DescribeGroupAffinity(current->group, mask) : DescribeCpuSetIds(picked->selected_cpu_set_ids), apply)
+                                              : apply();
     if (!status)
     {
         ShowError(hwnd_, title, L"The setting could not be applied.", status.error());

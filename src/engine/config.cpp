@@ -95,6 +95,10 @@ const wchar_t* LabelOf(const Names<Enum> (&table)[N], Enum value)
 
 }
 
+const wchar_t* RelativeThreadPriorityLabel(RelativeThreadPriority value)
+{
+    return LabelOf(kRelativeThreadPriorityNames, value);
+}
 const wchar_t* RelativeThreadPriorityKey(RelativeThreadPriority value)
 {
     return KeyOf(kRelativeThreadPriorityNames, value);

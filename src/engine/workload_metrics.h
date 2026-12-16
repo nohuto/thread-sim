@@ -11,6 +11,43 @@
 namespace thread_sim::engine
 {
 
+// one writer, a reader retries while a write overlaps its reads
+class WriteVersion
+{
+  public:
+    void Begin() noexcept
+    {
+        value_.store(value_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+    }
+    void End() noexcept
+    {
+        value_.store(value_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+    }
+    template <typename Read>
+    bool Read(Read&& read) const noexcept
+    {
+        for (int attempt = 0; attempt < 8; ++attempt)
+        {
+            const uint32_t before = value_.load(std::memory_order_acquire);
+            if (before % 2 == 0)
+            {
+                read();
+                std::atomic_thread_fence(std::memory_order_acquire);
+                if (value_.load(std::memory_order_relaxed) == before)
+                {
+                    return true;
+                }
+            }
+            YieldProcessor();
+        }
+        return false;
+    }
+
+  private:
+    std::atomic<uint32_t> value_{0};
+};
+
 class LatencyHistogram
 {
   public:
@@ -18,13 +55,18 @@ class LatencyHistogram
     static size_t Bucket(uint64_t us) noexcept;
     static uint64_t LowerBound(size_t bucket) noexcept;
     void Record(uint64_t us) noexcept;
-    LatencySummary Summarize() const noexcept;
+    // empty when every attempt overlapped a write
+    std::optional<LatencySummary> Summarize() const noexcept;
 
   private:
     std::array<std::atomic<uint64_t>, kBucketCount> buckets_{};
     std::atomic<uint64_t> count_{0};
     std::atomic<uint64_t> max_{0};
+    WriteVersion version_;
 };
+
+// system_delta covers all processors, the result is a share of one
+std::optional<double> CpuPercent(uint64_t from, uint64_t to, uint64_t system_delta, uint32_t processors) noexcept;
 
 uint64_t MultiplyDivide(uint64_t value, uint64_t multiplier, uint64_t divisor) noexcept;
 
