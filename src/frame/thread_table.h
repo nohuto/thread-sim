@@ -68,7 +68,6 @@ class ThreadTable
     std::vector<int> ColumnWidthsDip(UINT dpi) const;
     void SetColumnWidths(const std::vector<int>& widths_dip, UINT dpi);
     void ResetColumns(UINT dpi);
-    std::wstring CellText(int thread, TableColumn column) const;
     int CheckBoxAt(POINT point) const;
     void RedrawCheckBoxes(const std::vector<uint32_t>& threads);
 
@@ -76,6 +75,7 @@ class ThreadTable
     int RowOf(int thread) const;
     const engine::OtherThreadSnapshot* OtherAt(int row) const;
     std::wstring RowText(int row, TableColumn column) const;
+    std::wstring CellText(int thread, TableColumn column, bool sort_key) const;
     void KeepOtherSelection();
     void Resort(bool others_only);
     const engine::ThreadSnapshot* Observed(int thread) const;
@@ -102,7 +102,7 @@ class ThreadTable
     bool sort_ascending_ = true;
     win32ui::SortKeys sort_earlier_;
     mutable wchar_t text_[512] = {};
-    std::vector<CellTexts> shown_; // cell text per row at last refresh
+    std::vector<CellTexts> shown_; // cell text as last painted
     std::array<std::pair<int, int>, static_cast<size_t>(TableColumn::kCount)> column_edges_ = {};
     RECT row_bounds_ = {};
 };

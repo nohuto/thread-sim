@@ -3,13 +3,11 @@
 
 #include "frame/run_value_dialog.h"
 
-#include "frame/control_ids.h"
-#include "platform/text.h"
+#include "frame/formatting.h"
 #include "resource.h"
 #include "ui/controls.h"
 #include "ui/dialog.h"
 
-#include <algorithm>
 #include <string>
 
 namespace thread_sim::frame
@@ -19,8 +17,6 @@ using namespace ui;
 
 namespace
 {
-
-static_assert(IDC_RUN_VALUE_EDIT == ids::kRunValueEdit);
 
 class RunValueDialog final : public win32ui::DialogWindow
 {
@@ -43,7 +39,7 @@ class RunValueDialog final : public win32ui::DialogWindow
 
     void OnCreate() override
     {
-        edit_ = GetDlgItem(hwnd(), ids::kRunValueEdit);
+        edit_ = GetDlgItem(hwnd(), IDC_RUN_VALUE_EDIT);
         SetAccessibleName(edit_, field_ == engine::Field::kRunDuration ? L"Run duration seconds" : L"Sample interval milliseconds");
         loading_ = true;
         SetTextIfChanged(edit_, std::to_wstring(*Value()).c_str());
@@ -63,16 +59,16 @@ class RunValueDialog final : public win32ui::DialogWindow
         }
         switch (id)
         {
-        case ids::kRunValueEdit:
+        case IDC_RUN_VALUE_EDIT:
             if (code == EN_KILLFOCUS)
             {
                 Clamp();
             }
             return true;
         case IDOK:
-            if (code == BN_CLICKED || code == 0)
+            if (code == BN_CLICKED)
             {
-                // Enter leaves focus in the field, so clamp here too
+                // enter leaves focus in the field, so clamp here too
                 Clamp();
                 End(IDOK);
             }
@@ -99,10 +95,9 @@ class RunValueDialog final : public win32ui::DialogWindow
     void Clamp()
     {
         const bool duration = field_ == engine::Field::kRunDuration;
-        const auto parsed = platform::ParseUnsigned(WindowText(edit_));
-        if (parsed)
+        if (const auto value = ParseClamped(WindowText(edit_), duration ? engine::kMinRunDurationS : engine::kMinSampleIntervalMs, duration ? engine::kMaxRunDurationS : engine::kMaxSampleIntervalMs))
         {
-            *Value() = static_cast<uint32_t>(std::clamp<uint64_t>(*parsed, duration ? engine::kMinRunDurationS : engine::kMinSampleIntervalMs, duration ? engine::kMaxRunDurationS : engine::kMaxSampleIntervalMs));
+            *Value() = *value;
         }
         loading_ = true;
         SetTextIfChanged(edit_, std::to_wstring(*Value()).c_str());
@@ -123,8 +118,14 @@ bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, engine::Field fie
     {
         return false;
     }
+    const bool duration = field == engine::Field::kRunDuration;
     RunValueDialog dialog(*config, field);
-    if (dialog.RunModal(owner, MAKEINTRESOURCEW(field == engine::Field::kRunDuration ? IDD_RUN_DURATION : IDD_UPDATE_SPEED)) != IDOK)
+    const INT_PTR result = dialog.RunModal(owner, MAKEINTRESOURCEW(duration ? IDD_RUN_DURATION : IDD_UPDATE_SPEED));
+    if (result == -1)
+    {
+        ShowError(owner, duration ? L"Run duration" : L"Update speed", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
+    }
+    if (result != IDOK)
     {
         return false;
     }

@@ -3,7 +3,6 @@
 
 #include "frame/processor_picker.h"
 
-#include "frame/control_ids.h"
 #include "platform/text.h"
 #include "resource.h"
 #include "ui/controls.h"
@@ -37,8 +36,6 @@ int TextHeight(HWND control, HFONT font, int width)
     return text.empty() || width <= 0 ? 0 : win32ui::TextHeight(control, font, text, width, DT_WORDBREAK);
 }
 
-static_assert(IDC_PICKER_LIST == ids::kPickerList && IDC_PICKER_GROUP_COMBO == ids::kPickerGroupCombo && IDC_PICKER_SELECT_ALL == ids::kPickerSelectAll && IDC_PICKER_CLEAR == ids::kPickerClear && IDC_PICKER_VALIDATION == ids::kPickerValidation && IDC_PICKER_WARNINGS == ids::kPickerWarnings);
-
 class PickerDialog final : public win32ui::DialogWindow
 {
   public:
@@ -70,7 +67,7 @@ class PickerDialog final : public win32ui::DialogWindow
         };
         const bool groups = mode_ == PickerMode::kGroupAffinity && topology_.groups.size() > 1;
         group_label_ = keep(IDC_PICKER_GROUP_LABEL, groups);
-        group_ = keep(ids::kPickerGroupCombo, groups);
+        group_ = keep(IDC_PICKER_GROUP_COMBO, groups);
         if (group_)
         {
             SetAccessibleName(group_, L"Processor group");
@@ -81,32 +78,32 @@ class PickerDialog final : public win32ui::DialogWindow
             }
             win32ui::SetComboItems(group_, texts);
         }
-        list_ = GetDlgItem(hwnd(), ids::kPickerList);
+        list_ = GetDlgItem(hwnd(), IDC_PICKER_LIST);
         if (!multi)
         {
             SetWindowLongPtrW(list_, GWL_STYLE, GetWindowLongPtrW(list_, GWL_STYLE) | LVS_SINGLESEL);
         }
         win32ui::SetupDialogList(list_, nullptr, multi ? LVS_EX_CHECKBOXES : 0, PickerColumns());
-        errors_ = GetDlgItem(hwnd(), ids::kPickerValidation);
+        errors_ = GetDlgItem(hwnd(), IDC_PICKER_VALIDATION);
         win32ui::SetTextRole(errors_, win32ui::TextRole::kError);
-        warnings_ = GetDlgItem(hwnd(), ids::kPickerWarnings);
-        select_all_ = keep(ids::kPickerSelectAll, multi);
-        clear_ = keep(ids::kPickerClear, multi || options_.allow_none);
+        warnings_ = GetDlgItem(hwnd(), IDC_PICKER_WARNINGS);
+        select_all_ = keep(IDC_PICKER_SELECT_ALL, multi);
+        clear_ = keep(IDC_PICKER_CLEAR, multi || options_.allow_none);
         ok_ = GetDlgItem(hwnd(), IDOK);
         cancel_ = keep(IDCANCEL, mode_ != PickerMode::kBrowse);
         if (mode_ == PickerMode::kBrowse)
         {
             SetWindowTextW(ok_, L"Close");
         }
-        int group_index = 0;
-        for (size_t index = 0; index < topology_.groups.size(); ++index)
+        const auto& all = topology_.groups;
+        const auto shown = std::find_if(all.begin(), all.end(), [&](const platform::ProcessorGroupInfo& group) { return group.index == selection_.group; });
+        if (shown == all.end() && !all.empty())
         {
-            if (topology_.groups[index].index == selection_.group)
-            {
-                group_index = static_cast<int>(index);
-            }
+            // a group missing on this host opens the first group, the saved mask does not apply there
+            selection_.group = all.front().index;
+            selection_.mask = 0;
         }
-        win32ui::SetComboIndex(group_, group_index);
+        win32ui::SetComboIndex(group_, shown == all.end() ? 0 : static_cast<int>(shown - all.begin()));
         Populate();
     }
 
@@ -127,9 +124,11 @@ class PickerDialog final : public win32ui::DialogWindow
         const int button_height = TextPx(kButtonHeight);
         const int buttons_top = height - Px(kDialogButtonBottomMargin) - button_height;
         const int text_width = width - 2 * margin;
-        const int error_height = TextHeight(errors_, fonts().ui(), text_width);
-        const int warning_height = TextHeight(warnings_, fonts().ui(), text_width);
         int bottom = buttons_top - Px(kBlockGap);
+        // long validation output is clipped to half of the list area, a taller dialog shows more of it
+        const int room = std::max(0, bottom - top) / 2;
+        const int error_height = std::min(TextHeight(errors_, fonts().ui(), text_width), room);
+        const int warning_height = std::min(TextHeight(warnings_, fonts().ui(), text_width), room - error_height);
         if (warning_height > 0)
         {
             bottom -= warning_height;
@@ -163,7 +162,7 @@ class PickerDialog final : public win32ui::DialogWindow
     {
         switch (id)
         {
-        case ids::kPickerGroupCombo:
+        case IDC_PICKER_GROUP_COMBO:
             if (code == CBN_SELCHANGE)
             {
                 const int index = static_cast<int>(SendMessageW(group_, CB_GETCURSEL, 0, 0));
@@ -175,8 +174,8 @@ class PickerDialog final : public win32ui::DialogWindow
                 }
             }
             return true;
-        case ids::kPickerSelectAll:
-        case ids::kPickerClear:
+        case IDC_PICKER_SELECT_ALL:
+        case IDC_PICKER_CLEAR:
             if (code == BN_CLICKED)
             {
                 updating_ = true;
@@ -187,14 +186,14 @@ class PickerDialog final : public win32ui::DialogWindow
                 const int count = mode_ == PickerMode::kSingleProcessor ? 0 : ListView_GetItemCount(list_);
                 for (int row = 0; row < count; ++row)
                 {
-                    ListView_SetCheckState(list_, row, id == ids::kPickerSelectAll);
+                    ListView_SetCheckState(list_, row, id == IDC_PICKER_SELECT_ALL);
                 }
                 updating_ = false;
                 Collect();
             }
             return true;
         case IDOK:
-            if (code == BN_CLICKED || code == 0)
+            if (code == BN_CLICKED)
             {
                 Collect();
                 if (!IsWindowEnabled(ok_))
@@ -466,7 +465,12 @@ std::optional<PickerSelection> ShowProcessorPicker(HWND owner, const PickerOptio
 #else
     PickerDialog dialog(options, topology, initial);
 #endif
-    if (dialog.RunModal(owner, MAKEINTRESOURCEW(IDD_PROCESSOR_PICKER)) != IDOK || options.mode == PickerMode::kBrowse)
+    const INT_PTR result = dialog.RunModal(owner, MAKEINTRESOURCEW(IDD_PROCESSOR_PICKER));
+    if (result == -1)
+    {
+        ShowError(owner, options.title, L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
+    }
+    if (result != IDOK || options.mode == PickerMode::kBrowse)
     {
         return std::nullopt;
     }

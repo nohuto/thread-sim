@@ -8,7 +8,9 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace thread_sim::frame
@@ -24,5 +26,8 @@ inline std::wstring DescribeDuration(std::optional<uint32_t> seconds)
 
 std::wstring DescribeInterval(uint32_t milliseconds);
 std::wstring DescribeCpuSetIds(const std::vector<uint32_t>& ids);
+std::wstring DescribeSampleValue(const engine::ThreadSample& sample, int64_t value);
+std::wstring DescribeAffinityReadback(const platform::GroupAffinity& affinity);
+std::optional<uint32_t> ParseClamped(std::wstring_view text, uint32_t minimum, uint32_t maximum);
 
 }

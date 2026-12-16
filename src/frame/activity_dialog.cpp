@@ -4,8 +4,7 @@
 #include "frame/activity_dialog.h"
 
 #include "engine/validation.h"
-#include "frame/control_ids.h"
-#include "platform/text.h"
+#include "frame/formatting.h"
 #include "resource.h"
 #include "ui/controls.h"
 #include "ui/dialog.h"
@@ -17,6 +16,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <tuple>
 
@@ -28,8 +28,6 @@ using namespace ui;
 namespace
 {
 
-static_assert(IDC_ACTIVITY_WORK_EDIT == ids::kActivityWorkEdit && IDC_ACTIVITY_PERIOD_EDIT == ids::kActivityPeriodEdit && IDC_ACTIVITY_TIMER_COMBO == ids::kActivityTimerCombo && IDC_ACTIVITY_DELAY_EDIT == ids::kActivityDelayEdit && IDC_ACTIVITY_WAKE_COMBO == ids::kActivityWakeCombo);
-
 class ActivityDialog final : public win32ui::DialogWindow
 {
   public:
@@ -39,9 +37,14 @@ class ActivityDialog final : public win32ui::DialogWindow
     {
     }
 
-    const engine::ActivityConfig& activity() const
+    engine::ActivityConfig Apply(engine::ActivityConfig activity) const
     {
-        return activity_;
+        activity.work_percent = edited_.contains(work_) ? activity_.work_percent : activity.work_percent;
+        activity.period_ms = edited_.contains(period_) ? activity_.period_ms : activity.period_ms;
+        activity.waitable_timer_kind = edited_.contains(timer_) ? activity_.waitable_timer_kind : activity.waitable_timer_kind;
+        activity.start_delay_ms = edited_.contains(delay_) ? activity_.start_delay_ms : activity.start_delay_ms;
+        activity.wake_source = edited_.contains(wake_) ? activity_.wake_source : activity.wake_source;
+        return activity;
     }
 
   protected:
@@ -53,14 +56,14 @@ class ActivityDialog final : public win32ui::DialogWindow
     void OnCreate() override
     {
         SetWindowTextW(hwnd(), title_.c_str());
-        work_ = GetDlgItem(hwnd(), ids::kActivityWorkEdit);
+        work_ = GetDlgItem(hwnd(), IDC_ACTIVITY_WORK_EDIT);
         period_label_ = GetDlgItem(hwnd(), IDC_ACTIVITY_PERIOD_LABEL);
-        period_ = GetDlgItem(hwnd(), ids::kActivityPeriodEdit);
+        period_ = GetDlgItem(hwnd(), IDC_ACTIVITY_PERIOD_EDIT);
         timer_label_ = GetDlgItem(hwnd(), IDC_ACTIVITY_TIMER_LABEL);
-        timer_ = GetDlgItem(hwnd(), ids::kActivityTimerCombo);
-        delay_ = GetDlgItem(hwnd(), ids::kActivityDelayEdit);
+        timer_ = GetDlgItem(hwnd(), IDC_ACTIVITY_TIMER_COMBO);
+        delay_ = GetDlgItem(hwnd(), IDC_ACTIVITY_DELAY_EDIT);
         wake_label_ = GetDlgItem(hwnd(), IDC_ACTIVITY_WAKE_LABEL);
-        wake_ = GetDlgItem(hwnd(), ids::kActivityWakeCombo);
+        wake_ = GetDlgItem(hwnd(), IDC_ACTIVITY_WAKE_COMBO);
         SetAccessibleName(work_, L"Work percent of each period");
         SetAccessibleName(period_, L"Period milliseconds");
         SetAccessibleName(timer_, L"Waitable timer kind");
@@ -96,29 +99,31 @@ class ActivityDialog final : public win32ui::DialogWindow
         }
         switch (id)
         {
-        case ids::kActivityWorkEdit:
+        case IDC_ACTIVITY_WORK_EDIT:
             return Number(code, control, &activity_.work_percent, engine::kMinWorkPercent, engine::kMaxWorkPercent);
-        case ids::kActivityPeriodEdit:
+        case IDC_ACTIVITY_PERIOD_EDIT:
             return Number(code, control, &activity_.period_ms, engine::kMinPeriodMs, engine::kMaxPeriodMs);
-        case ids::kActivityDelayEdit:
+        case IDC_ACTIVITY_DELAY_EDIT:
             return Number(code, control, &activity_.start_delay_ms, 0, engine::kMaxStartDelayMs);
-        case ids::kActivityTimerCombo:
+        case IDC_ACTIVITY_TIMER_COMBO:
             if (code == CBN_SELCHANGE && ComboBox_GetCurSel(control) >= 0)
             {
                 activity_.waitable_timer_kind = static_cast<engine::WaitableTimerKind>(ComboBox_GetCurSel(control));
+                edited_.insert(control);
             }
             return true;
-        case ids::kActivityWakeCombo:
+        case IDC_ACTIVITY_WAKE_COMBO:
             if (code == CBN_SELCHANGE && ComboBox_GetCurSel(control) >= 0)
             {
                 activity_.wake_source = static_cast<engine::WakeSource>(ComboBox_GetCurSel(control));
+                edited_.insert(control);
                 UpdateRelevance();
             }
             return true;
         case IDOK:
-            if (code == BN_CLICKED || code == 0)
+            if (code == BN_CLICKED)
             {
-                // Enter leaves focus in the field, so clamp here too
+                // enter leaves focus in the field, so clamp here too
                 Number(EN_KILLFOCUS, work_, &activity_.work_percent, engine::kMinWorkPercent, engine::kMaxWorkPercent);
                 Number(EN_KILLFOCUS, period_, &activity_.period_ms, engine::kMinPeriodMs, engine::kMaxPeriodMs);
                 Number(EN_KILLFOCUS, delay_, &activity_.start_delay_ms, 0, engine::kMaxStartDelayMs);
@@ -137,10 +142,13 @@ class ActivityDialog final : public win32ui::DialogWindow
         {
             return true;
         }
-        const auto parsed = platform::ParseUnsigned(WindowText(control));
-        if (parsed)
+        if (code == EN_CHANGE)
         {
-            *target = static_cast<uint32_t>(std::clamp<uint64_t>(*parsed, minimum, maximum));
+            edited_.insert(control);
+        }
+        if (const auto value = ParseClamped(WindowText(control), minimum, maximum))
+        {
+            *target = *value;
         }
         if (code == EN_KILLFOCUS)
         {
@@ -152,7 +160,6 @@ class ActivityDialog final : public win32ui::DialogWindow
         return true;
     }
 
-    // period also bounds shared mutex ownership, the timer only applies when waiting between slices
     void UpdateRelevance()
     {
         const engine::ActivityRelevance relevance = engine::RelevanceOf(activity_, uses_shared_mutex_);
@@ -191,6 +198,7 @@ class ActivityDialog final : public win32ui::DialogWindow
     HWND timer_label_ = nullptr, timer_ = nullptr;
     HWND delay_ = nullptr;
     HWND wake_label_ = nullptr, wake_ = nullptr;
+    std::set<HWND> edited_;
     bool loading_ = false;
 };
 
@@ -205,15 +213,21 @@ bool ShowActivityDialog(HWND owner, engine::RunConfig* config, const std::vector
     const std::wstring scope = threads.size() == 1 ? config->threads[static_cast<size_t>(focused)].name : std::to_wstring(threads.size()) + L" threads";
     const bool any_shared_mutex = std::any_of(threads.begin(), threads.end(), [&](uint32_t thread) { return config->threads[thread].uses_shared_mutex; });
     ActivityDialog dialog(*config, focused, any_shared_mutex, focus, L"Activity of " + scope);
-    if (dialog.RunModal(owner, MAKEINTRESOURCEW(IDD_ACTIVITY)) != IDOK)
+    const INT_PTR result = dialog.RunModal(owner, MAKEINTRESOURCEW(IDD_ACTIVITY));
+    if (result == -1)
+    {
+        ShowError(owner, L"Activity", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
+    }
+    if (result != IDOK)
     {
         return false;
     }
     bool changed = false;
     for (uint32_t thread : threads)
     {
-        changed = changed || config->threads[thread].activity != dialog.activity();
-        config->threads[thread].activity = dialog.activity();
+        const engine::ActivityConfig activity = dialog.Apply(config->threads[thread].activity);
+        changed = changed || config->threads[thread].activity != activity;
+        config->threads[thread].activity = activity;
     }
     return changed;
 }

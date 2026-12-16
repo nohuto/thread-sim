@@ -54,18 +54,22 @@ static_assert(std::size(kColumns) == static_cast<size_t>(TableColumn::kCount));
 
 constexpr size_t kColumnCount = static_cast<size_t>(TableColumn::kCount);
 
-std::wstring Percent(double value)
-{
-    return platform::FormatFixed(value, 1);
-}
-
 std::wstring ActivityText(const engine::ActivityConfig& activity, bool uses_shared_mutex)
 {
     return DescribeActivity(activity, uses_shared_mutex) + (engine::RelevanceOf(activity, uses_shared_mutex).waitable_timer_kind && activity.waitable_timer_kind == engine::WaitableTimerKind::kHighResolution ? L", high resolution timer" : L"");
 }
 
-// other threads have no config, show Windows readback
-std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn column)
+// the priority column sorts by level, its cells show the label
+std::wstring PriorityText(std::optional<int32_t> priority, bool sort_key)
+{
+    if (!priority)
+    {
+        return {};
+    }
+    return sort_key ? std::to_wstring(*priority) : engine::DescribeRelativePriority(*priority);
+}
+
+std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn column, bool sort_key)
 {
     const engine::ThreadSample* sample = thread.sample && !thread.sample->previous && !thread.sample->error ? &*thread.sample : nullptr;
     switch (column)
@@ -77,7 +81,7 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
     case TableColumn::kState:
         return sample ? engine::DescribeThreadState(*sample, win32ui::OsVersion().dwBuildNumber) : std::wstring();
     case TableColumn::kRelativePriority:
-        return thread.relative_priority ? engine::DescribeRelativePriority(*thread.relative_priority) : std::wstring();
+        return PriorityText(thread.relative_priority, sort_key);
     case TableColumn::kBasePriority:
         return sample && sample->base_priority ? std::to_wstring(*sample->base_priority) : std::wstring();
     case TableColumn::kCurrentPriority:
@@ -85,13 +89,13 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
     case TableColumn::kPriorityBoost:
         return thread.priority_boost_disabled ? (*thread.priority_boost_disabled ? L"Off" : L"On") : std::wstring();
     case TableColumn::kGroupAffinity:
-        return thread.group_affinity ? platform::DescribeGroupAffinity(thread.group_affinity->group, thread.group_affinity->mask) : std::wstring();
+        return thread.group_affinity ? DescribeAffinityReadback(*thread.group_affinity) : std::wstring();
     case TableColumn::kSelectedCpuSets:
         return DescribeCpuSetIds(thread.selected_cpu_set_ids);
     case TableColumn::kIdealProcessor:
         return thread.ideal_processor ? platform::DescribeProcessor(*thread.ideal_processor) : std::wstring();
     case TableColumn::kCpuPercent:
-        return thread.cpu_percent_one_logical_processor ? Percent(*thread.cpu_percent_one_logical_processor) : std::wstring();
+        return thread.cpu_percent_one_logical_processor ? platform::FormatFixed(*thread.cpu_percent_one_logical_processor, 1) : std::wstring();
     case TableColumn::kCpuTime:
         // use GetThreadTimes without a run counter rate to convert cycles
         return thread.user_time_100ns && thread.kernel_time_100ns ? platform::FormatFixed(static_cast<double>(*thread.user_time_100ns + *thread.kernel_time_100ns) / 1e7, 3) : std::wstring();
@@ -225,7 +229,6 @@ void ThreadTable::RefreshAll(bool others_only)
     const std::vector<uint32_t> selected = SelectedThreads();
     const int focused = FocusedThread();
     const int mark = ThreadAt(ListView_GetSelectionMark(list_));
-    // preserve other thread selection by TID
     if (!others_moved_)
     {
         KeepOtherSelection();
@@ -386,7 +389,7 @@ const engine::OtherThreadSnapshot* ThreadTable::OtherAt(int row) const
 std::wstring ThreadTable::RowText(int row, TableColumn column) const
 {
     const engine::OtherThreadSnapshot* other = OtherAt(row);
-    return other ? OtherText(*other, column) : CellText(ThreadAt(row), column);
+    return other ? OtherText(*other, column, false) : CellText(ThreadAt(row), column, false);
 }
 
 const engine::ThreadSnapshot* ThreadTable::Observed(int thread) const
@@ -398,7 +401,7 @@ const engine::ThreadSnapshot* ThreadTable::Observed(int thread) const
     return &snapshot_->threads[static_cast<size_t>(thread)];
 }
 
-std::wstring ThreadTable::CellText(int thread, TableColumn column) const
+std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key) const
 {
     if (!config_ || thread < 0 || static_cast<size_t>(thread) >= config_->threads.size())
     {
@@ -420,15 +423,11 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column) const
     case TableColumn::kState:
         return observed ? ThreadStateText(*observed, snapshot_->environment ? snapshot_->environment->windows_build : 0) : std::wstring();
     case TableColumn::kRelativePriority:
-        if (applied)
-        {
-            return applied->relative_priority_readback ? engine::DescribeRelativePriority(*applied->relative_priority_readback) : std::wstring();
-        }
-        return engine::DescribeRelativePriority(static_cast<int32_t>(config.scheduling.relative_priority));
+        return PriorityText(applied ? applied->relative_priority_readback : static_cast<int32_t>(config.scheduling.relative_priority), sort_key);
     case TableColumn::kBasePriority:
-        return sample && sample->base_priority ? std::to_wstring(*sample->base_priority) : std::wstring();
+        return sample && sample->base_priority ? DescribeSampleValue(*sample, *sample->base_priority) : std::wstring();
     case TableColumn::kCurrentPriority:
-        return sample && sample->current_priority ? std::to_wstring(*sample->current_priority) : std::wstring();
+        return sample && sample->current_priority ? DescribeSampleValue(*sample, *sample->current_priority) : std::wstring();
     case TableColumn::kPriorityBoost:
         if (applied)
         {
@@ -439,7 +438,7 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column) const
         {
             if (applied)
             {
-                return applied->group_affinity_readback ? platform::DescribeGroupAffinity(applied->group_affinity_readback->group, applied->group_affinity_readback->mask) : std::wstring();
+                return applied->group_affinity_readback ? DescribeAffinityReadback(*applied->group_affinity_readback) : std::wstring();
             }
             const engine::ThreadAffinityConfig& affinity_config = config.affinity;
             return affinity_config.mode == engine::AffinityMode::kGroupAffinity ? platform::DescribeGroupAffinity(affinity_config.group_affinity.group, affinity_config.group_affinity.mask) : std::wstring();
@@ -467,7 +466,7 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column) const
     case TableColumn::kSharedMutex:
         return config.uses_shared_mutex ? L"Yes" : L"";
     case TableColumn::kCpuPercent:
-        return observed && observed->cpu_percent_one_logical_processor ? Percent(*observed->cpu_percent_one_logical_processor) : std::wstring();
+        return observed && observed->cpu_percent_one_logical_processor ? platform::FormatFixed(*observed->cpu_percent_one_logical_processor, 1) : std::wstring();
     case TableColumn::kCpuTime:
         if (const auto seconds = observed ? engine::CpuSecondsFromCycles(*snapshot_, *observed) : std::nullopt)
         {
@@ -475,7 +474,7 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column) const
         }
         return {};
     case TableColumn::kContextSwitches:
-        return sample && sample->context_switches ? std::to_wstring(*sample->context_switches) : std::wstring();
+        return sample && sample->context_switches ? DescribeSampleValue(*sample, *sample->context_switches) : std::wstring();
     default:
         return {};
     }
@@ -507,9 +506,9 @@ void ThreadTable::Resort(bool others_only)
     };
     if (!others_only)
     {
-        sort(view_, [&](size_t thread, TableColumn column) { return CellText(static_cast<int>(thread), column); });
+        sort(view_, [&](size_t thread, TableColumn column) { return CellText(static_cast<int>(thread), column, true); });
     }
-    sort(other_view_, [&](size_t other, TableColumn column) { return OtherText((*others_)[other], column); });
+    sort(other_view_, [&](size_t other, TableColumn column) { return OtherText((*others_)[other], column, true); });
 }
 
 bool ThreadTable::OnNotify(NMHDR* header, LRESULT* result)

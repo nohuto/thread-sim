@@ -18,10 +18,10 @@ namespace thread_sim::frame
 
 enum class PickerMode
 {
-    kGroupAffinity,   // logical processors of one group
-    kCpuSets,         // CPU Set IDs of any group
-    kSingleProcessor, // one logical processor
-    kBrowse,          // read only topology view
+    kGroupAffinity,
+    kCpuSets,
+    kSingleProcessor,
+    kBrowse,
 };
 
 struct PickerSelection

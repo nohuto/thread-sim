@@ -18,7 +18,7 @@ target_link_libraries(thread_sim_frame PUBLIC
     thread_sim_ui
     thread_sim_engine
     thread_sim_platform
+    win32ui::win32ui
     comctl32
     dwmapi
-    uxtheme
 )

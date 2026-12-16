@@ -6,6 +6,10 @@
 #include "engine/validation.h"
 #include "platform/text.h"
 
+#include <win32ui/system/strings.h>
+
+#include <algorithm>
+
 namespace thread_sim::frame
 {
 
@@ -74,6 +78,32 @@ std::wstring DescribeCpuSetIds(const std::vector<uint32_t>& ids)
         text += (index ? L", " : L"") + platform::FormatHex(ids[index]);
     }
     return text;
+}
+
+std::wstring DescribeSampleValue(const engine::ThreadSample& sample, int64_t value)
+{
+    return std::to_wstring(value) + (sample.previous ? L" (last)" : L"");
+}
+
+// GetThreadGroupAffinity reports only the primary group, on Windows 11 the thread can run in other groups too
+std::wstring DescribeAffinityReadback(const platform::GroupAffinity& affinity)
+{
+    return L"Primary group " + std::to_wstring(affinity.group) + L", mask " + platform::FormatHex(affinity.mask, 16);
+}
+
+// digit-only text past the maximum saturates, overflow included
+std::optional<uint32_t> ParseClamped(std::wstring_view text, uint32_t minimum, uint32_t maximum)
+{
+    if (const auto parsed = platform::ParseUnsigned(text))
+    {
+        return static_cast<uint32_t>(std::clamp<uint64_t>(*parsed, minimum, maximum));
+    }
+    const std::wstring_view digits = win32ui::TrimView(text);
+    if (!digits.empty() && std::ranges::all_of(digits, [](wchar_t digit) { return digit >= L'0' && digit <= L'9'; }))
+    {
+        return maximum;
+    }
+    return std::nullopt;
 }
 
 }

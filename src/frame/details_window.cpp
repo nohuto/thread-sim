@@ -4,7 +4,6 @@
 #include "frame/details_window.h"
 
 #include "engine/validation.h"
-#include "frame/control_ids.h"
 #include "frame/formatting.h"
 #include "platform/text.h"
 #include "resource.h"
@@ -54,7 +53,6 @@ std::wstring Latency(const engine::LatencySummary& summary)
     return L"p50 " + std::to_wstring(summary.p50_us) + L" us, p99 " + std::to_wstring(summary.p99_us) + L" us, max " + std::to_wstring(summary.max_us) + L" us";
 }
 
-// highest priority first with share of reads, below 100 % activity also shows mean work window offset
 std::wstring RunningPriorityText(const engine::RunningPriority& priority, bool windows)
 {
     uint64_t total = 0;
@@ -81,8 +79,6 @@ std::wstring RunningPriorityText(const engine::RunningPriority& priority, bool w
 
 }
 
-static_assert(IDC_DETAILS_LIST == ids::kDetailsList);
-
 bool DetailsWindow::Open(HWND owner, const DetailsContent& content)
 {
     opening_ = &content;
@@ -95,7 +91,7 @@ void DetailsWindow::OnCreate()
 {
     min_width_dip_ = 420;
     min_height_dip_ = 240;
-    list_ = GetDlgItem(hwnd(), ids::kDetailsList);
+    list_ = GetDlgItem(hwnd(), IDC_DETAILS_LIST);
     std::vector<win32ui::ListColumn> columns;
     for (const wchar_t* title : kColumnTitles)
     {
@@ -196,13 +192,17 @@ void DetailsWindow::Show(const DetailsContent& content)
     {
         priorities += (priorities.empty() ? L"" : L", ") + std::wstring(L"current ") + std::to_wstring(*sample->current_priority);
     }
+    if (sample && sample->previous && !priorities.empty())
+    {
+        priorities += L" (last)";
+    }
     rows.push_back({L"Priority", engine::DescribeRelativePriority(static_cast<int32_t>(requested.scheduling.relative_priority)), Outcome(applied.relative_priority, applied.relative_priority_readback ? engine::DescribeRelativePriority(*applied.relative_priority_readback) : L""), priorities});
     rows.push_back({L"Priority boost", requested.scheduling.priority_boost_enabled ? L"On" : L"Off", Outcome(applied.priority_boost, applied.priority_boost_disabled_readback ? (*applied.priority_boost_disabled_readback ? L"Off" : L"On") : L""), L""});
     rows.push_back({L"Running priority", L"", L"", observed && observed->running_priority ? RunningPriorityText(*observed->running_priority, requested.activity.work_percent < 100) : std::wstring()});
     rows.push_back({L"Shared mutex", requested.uses_shared_mutex ? L"Yes" : L"", L"", observed && observed->mutex_wait ? L"Wait " + Latency(*observed->mutex_wait) : std::wstring()});
     const engine::ThreadAffinityConfig& affinity_config = requested.affinity;
     const std::wstring affinity = affinity_config.mode == engine::AffinityMode::kGroupAffinity ? platform::DescribeGroupAffinity(affinity_config.group_affinity.group, affinity_config.group_affinity.mask) : L"";
-    const std::wstring group_affinity_readback = applied.group_affinity_readback ? platform::DescribeGroupAffinity(applied.group_affinity_readback->group, applied.group_affinity_readback->mask) : L"";
+    const std::wstring group_affinity_readback = applied.group_affinity_readback ? DescribeAffinityReadback(*applied.group_affinity_readback) : L"";
     rows.push_back({L"Affinity", affinity, Outcome(applied.group_affinity, group_affinity_readback), L""});
     rows.push_back({L"Selected CPU Sets", affinity_config.mode == engine::AffinityMode::kCpuSets ? DescribeCpuSetIds(affinity_config.selected_cpu_set_ids) : L"", Outcome(applied.selected_cpu_sets, applied.selected_cpu_set_ids_readback ? (applied.selected_cpu_set_ids_readback->empty() ? std::wstring(L"none") : DescribeCpuSetIds(*applied.selected_cpu_set_ids_readback)) : L""), L""});
     rows.push_back({L"Ideal processor", affinity_config.ideal_processor_enabled ? platform::DescribeProcessor(affinity_config.ideal_processor) : L"", Outcome(applied.ideal_processor, applied.ideal_processor_readback ? platform::DescribeProcessor(*applied.ideal_processor_readback) : L""), L""});
@@ -217,7 +217,7 @@ void DetailsWindow::Show(const DetailsContent& content)
         rows.push_back({L"User, kernel time", L"", L"", observed->user_time_100ns && observed->kernel_time_100ns ? Seconds(*observed->user_time_100ns) + L", " + Seconds(*observed->kernel_time_100ns) : std::wstring()});
         rows.push_back({L"CPU %", L"", L"", observed->cpu_percent_one_logical_processor ? platform::FormatFixed(*observed->cpu_percent_one_logical_processor, 1) + L" %" : std::wstring()});
         rows.push_back({L"Cycles", L"", L"", observed->cycles_total ? std::to_wstring(*observed->cycles_total) : std::wstring()});
-        rows.push_back({L"Context switches", L"", L"", sample && sample->context_switches ? std::to_wstring(*sample->context_switches) : std::wstring()});
+        rows.push_back({L"Context switches", L"", L"", sample && sample->context_switches ? DescribeSampleValue(*sample, *sample->context_switches) : std::wstring()});
         rows.push_back({L"Live changes", L"", L"", observed->live_change_count ? std::to_wstring(observed->live_change_count) : std::wstring()});
         // engine counts periods only for threads that rest between work windows
         if (requested.activity.work_percent < 100)
@@ -230,6 +230,14 @@ void DetailsWindow::Show(const DetailsContent& content)
         {
             rows.push_back({L"Error", L"", L"", observed->error->Describe()});
         }
+        if (observed->warning)
+        {
+            rows.push_back({L"Warning", L"", L"", *observed->warning});
+        }
+        if (applied.readback_error)
+        {
+            rows.push_back({L"Read back error", L"", L"", applied.readback_error->Describe()});
+        }
     }
     SetRows(std::move(rows));
 }
@@ -240,7 +248,6 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
     const bool refilled = ListView_GetItemCount(list_) != static_cast<int>(rows.size());
     if (refilled)
     {
-        // observed rows appear on first run, refill immediately
         const win32ui::RedrawScope redraw(list_, RDW_INVALIDATE);
         rows_ = std::move(rows);
         win32ui::SetListRows(list_, rows_);

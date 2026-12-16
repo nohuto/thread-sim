@@ -12,24 +12,6 @@ inline constexpr int kToolbar = 1001;
 inline constexpr int kStatusBar = 1002;
 inline constexpr int kThreadTable = 1006;
 
-inline constexpr int kPickerList = 2101;
-inline constexpr int kPickerGroupCombo = 2102;
-inline constexpr int kPickerSelectAll = 2104;
-inline constexpr int kPickerClear = 2105;
-inline constexpr int kPickerValidation = 2106;
-inline constexpr int kPickerWarnings = 2107;
-
-inline constexpr int kActivityWorkEdit = 2301;
-inline constexpr int kActivityPeriodEdit = 2302;
-inline constexpr int kActivityTimerCombo = 2303;
-
-inline constexpr int kActivityDelayEdit = 2306;
-inline constexpr int kActivityWakeCombo = 2307;
-
-inline constexpr int kRunValueEdit = 2401;
-
-inline constexpr int kDetailsList = 2503;
-
 }
 
 namespace thread_sim::frame::cmd
