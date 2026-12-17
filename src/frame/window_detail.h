@@ -7,9 +7,11 @@
 #include "resource.h"
 
 #include <windows.h>
+#include <shtypes.h>
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -50,6 +52,6 @@ inline constexpr ToolButton kToolButtons[] = {
 };
 
 double ElapsedMs(int64_t start);
-std::optional<std::wstring> FileDialog(HWND owner, bool save, const wchar_t* title, const wchar_t* filter, std::wstring_view initial_name, std::wstring_view folder);
+std::optional<std::wstring> FileDialog(HWND owner, bool save, const wchar_t* title, std::span<const COMDLG_FILTERSPEC> filters, std::wstring_view initial_name, std::wstring_view folder);
 
 }

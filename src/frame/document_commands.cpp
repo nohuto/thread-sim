@@ -19,10 +19,10 @@ namespace thread_sim::frame
 using namespace ui;
 using namespace window_detail;
 
-std::optional<std::wstring> window_detail::FileDialog(HWND owner, bool save, const wchar_t* title, const wchar_t* filter, std::wstring_view initial_name, std::wstring_view folder)
+std::optional<std::wstring> window_detail::FileDialog(HWND owner, bool save, const wchar_t* title, std::span<const COMDLG_FILTERSPEC> filters, std::wstring_view initial_name, std::wstring_view folder)
 {
     std::wstring path;
-    const win32ui::FileDialogSpec spec = {.filter = filter, .title = title, .initial_name = initial_name, .folder = folder};
+    const win32ui::FileDialogSpec spec = {.filters = filters, .title = title, .initial_name = initial_name, .folder = folder};
     const DWORD error = save ? win32ui::ChooseFileToSave(owner, spec, &path) : win32ui::ChooseFileToOpen(owner, spec, &path);
     if (error == ERROR_SUCCESS)
     {
@@ -144,7 +144,8 @@ bool MainWindow::SaveDocument(bool save_as)
     {
         const std::wstring name = win32ui::SafeFileName(config_.name);
         const std::wstring suggested = (name.empty() ? std::wstring(L"thread-sim-run") : name) + L".jsonc";
-        const auto chosen = FileDialog(hwnd_, true, L"Save config", L"ThreadSim config (*.jsonc)\0*.jsonc\0All files\0*.*\0", suggested, settings_.last_directory);
+        static constexpr COMDLG_FILTERSPEC kConfigFilter[] = {{L"ThreadSim config (*.jsonc)", L"*.jsonc"}, {L"All files", L"*.*"}};
+        const auto chosen = FileDialog(hwnd_, true, L"Save config", kConfigFilter, suggested, settings_.last_directory);
         if (!chosen)
         {
             return false;
@@ -172,7 +173,8 @@ void MainWindow::ExportResults()
         return;
     }
     const std::wstring suggested = L"thread-sim-" + snapshot_->run_id + L".csv";
-    const auto chosen = FileDialog(hwnd_, true, L"Export results", L"CSV results (*.csv)\0*.csv\0All files\0*.*\0", suggested, settings_.last_directory);
+    static constexpr COMDLG_FILTERSPEC kResultsFilter[] = {{L"CSV results (*.csv)", L"*.csv"}, {L"All files", L"*.*"}};
+    const auto chosen = FileDialog(hwnd_, true, L"Export results", kResultsFilter, suggested, settings_.last_directory);
     if (!chosen)
     {
         return;

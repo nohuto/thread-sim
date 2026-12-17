@@ -19,6 +19,7 @@ namespace
 {
 
 constexpr wchar_t kPresetFile[] = L"theme_presets.rktheme";
+constexpr COMDLG_FILTERSPEC kPresetFilter[] = {{L"Theme presets", L"*.rktheme"}, {L"All files", L"*.*"}};
 
 void ShowPresetProblem(HWND owner, std::wstring_view message, const std::wstring& path, const win32ui::ThemePresetResult& result)
 {
@@ -135,7 +136,7 @@ void MainWindow::ShowThemePresets()
         return ui::ShowMessage(owner, std::move(spec)) == IDYES;
     };
     hooks.import_presets = [](HWND owner, std::vector<win32ui::ThemePreset>* presets) {
-        const std::optional<std::wstring> path = FileDialog(owner, false, L"Import theme presets", L"Theme presets\0*.rktheme\0All files\0*.*\0", L"", L"");
+        const std::optional<std::wstring> path = FileDialog(owner, false, L"Import theme presets", kPresetFilter, L"", L"");
         if (!path)
         {
             return false;
@@ -149,7 +150,7 @@ void MainWindow::ShowThemePresets()
         return false;
     };
     hooks.export_presets = [](HWND owner, const std::vector<win32ui::ThemePreset>& presets) {
-        const std::optional<std::wstring> path = FileDialog(owner, true, L"Export theme presets", L"Theme presets\0*.rktheme\0All files\0*.*\0", kPresetFile, L"");
+        const std::optional<std::wstring> path = FileDialog(owner, true, L"Export theme presets", kPresetFilter, kPresetFile, L"");
         if (!path)
         {
             return;
@@ -168,7 +169,10 @@ void MainWindow::ShowThemePresets()
         window->UpdateCommandStates();
     };
     hooks.context = this;
-    win32ui::ShowThemePresetEditor(hwnd_, theme_presets_, settings_.theme_preset, &hooks);
+    if (const DWORD error = win32ui::ShowThemePresetEditor(hwnd_, theme_presets_, settings_.theme_preset, &hooks); error != 0)
+    {
+        ui::ShowError(hwnd_, L"Theme presets", L"The dialog could not be shown.", platform::Win32Error(error, L"Create dialog"));
+    }
 }
 
 }

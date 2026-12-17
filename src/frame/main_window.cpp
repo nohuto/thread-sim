@@ -1075,7 +1075,8 @@ void MainWindow::OnCommand(int id)
     case cmd::kFileOpen:
         if (ConfirmDiscard())
         {
-            if (const auto path = FileDialog(hwnd_, false, L"Open config", L"ThreadSim config (*.jsonc, *.json)\0*.jsonc;*.json\0All files\0*.*\0", L"", settings_.last_directory))
+            static constexpr COMDLG_FILTERSPEC kConfigFilter[] = {{L"ThreadSim config (*.jsonc, *.json)", L"*.jsonc;*.json"}, {L"All files", L"*.*"}};
+            if (const auto path = FileDialog(hwnd_, false, L"Open config", kConfigFilter, L"", settings_.last_directory))
             {
                 OpenDocument(*path);
             }
@@ -1844,7 +1845,10 @@ void MainWindow::ShowAbout()
         L"Email: <a href=\"mailto:contact@noverse.dev\">contact@noverse.dev</a>",
     };
     spec.ok_text = L"OK";
-    win32ui::ShowAbout(hwnd_, spec);
+    if (const DWORD error = win32ui::ShowAbout(hwnd_, spec); error != 0)
+    {
+        ShowError(hwnd_, L"About", L"The dialog could not be shown.", platform::Win32Error(error, L"Create dialog"));
+    }
 }
 
 void MainWindow::SetProcessPriorityClass(DWORD priority_class)
