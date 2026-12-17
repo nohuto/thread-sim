@@ -371,14 +371,8 @@ void ThreadTable::ReadColumnEdges()
 
 int ThreadTable::RowOf(int thread) const
 {
-    for (size_t row = 0; row < view_.size(); ++row)
-    {
-        if (view_[row] == thread)
-        {
-            return static_cast<int>(row);
-        }
-    }
-    return -1;
+    const auto row = std::ranges::find(view_, thread);
+    return row == view_.end() ? -1 : static_cast<int>(row - view_.begin());
 }
 
 int ThreadTable::ThreadAt(int row) const

@@ -48,7 +48,7 @@ bool MainWindow::ConfirmDiscard()
     spec.buttons = {{IDYES, L"&Save"}, {IDNO, L"Do&n't save"}, {IDCANCEL, L"Cancel"}};
     spec.default_id = IDYES;
     spec.cancel_id = IDCANCEL;
-    const INT_PTR choice = ui::ShowMessage(hwnd_, std::move(spec));
+    const INT_PTR choice = win32ui::ShowMessage(hwnd_, spec);
     if (choice == IDYES)
     {
         return SaveDocument(false);
@@ -131,8 +131,9 @@ void MainWindow::OpenDocument(const std::wstring& path)
         spec.title = L"Open config";
         spec.message = L"Opened with notes.";
         spec.details = notes;
+        spec.copy_text = L"&Copy details";
         spec.buttons = {{IDOK, L"OK"}};
-        ui::ShowMessage(hwnd_, std::move(spec));
+        win32ui::ShowMessage(hwnd_, spec);
     }
     SetStatusMessage(L"Opened " + win32ui::FileName(path));
 }
@@ -202,7 +203,7 @@ void MainWindow::ExportResults()
         spec.buttons = {{IDYES, L"&Replace"}, {IDCANCEL, L"Cancel"}};
         spec.default_id = IDCANCEL;
         spec.cancel_id = IDCANCEL;
-        if (ui::ShowMessage(hwnd_, std::move(spec)) != IDYES || !hwnd_)
+        if (win32ui::ShowMessage(hwnd_, spec) != IDYES || !hwnd_)
         {
             return;
         }

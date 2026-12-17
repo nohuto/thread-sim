@@ -8,6 +8,7 @@
 #include "platform/clock.h"
 #include "platform/system_threads.h"
 
+#include <win32ui/handle_owner.h>
 #include <win32ui/system/worker.h>
 
 #include <intrin.h>
@@ -814,13 +815,6 @@ class Execution
             }
         }
         Join();
-        for (auto& observed : base_.threads)
-        {
-            if (observed.state != ThreadRunState::kFailed)
-            {
-                observed.state = ThreadRunState::kStopped;
-            }
-        }
         Finish(failed ? RunState::kFailed : RunState::kCompleted);
     }
 
@@ -873,14 +867,11 @@ class Execution
         End();
     }
 
-    bool Release(Thread& thread, bool& owns)
+    using Ownership = win32ui::UniqueNullable<HANDLE, decltype([](HANDLE mutex) { ReleaseMutex(mutex); })>;
+
+    bool Release(Thread& thread, Ownership& ownership)
     {
-        if (!owns)
-        {
-            return true;
-        }
-        owns = false;
-        if (!ReleaseMutex(mutex_.get()))
+        if (ownership && !ReleaseMutex(ownership.release()))
         {
             Fail(thread, platform::LastWin32Error(L"ReleaseMutex"));
             return false;
@@ -888,52 +879,45 @@ class Execution
         return true;
     }
 
-    bool Checkpoint(Thread& thread, bool& owns, bool& resumed)
+    bool Checkpoint(Thread& thread, Ownership& ownership, bool& resumed)
     {
         auto request = context_.Desired(thread.index);
-        if (end_.load(std::memory_order_relaxed) || request == ThreadRequest::kStop)
+        bool stop = end_.load(std::memory_order_relaxed) || request == ThreadRequest::kStop;
+        if (!stop && request == ThreadRequest::kSuspend)
         {
-            if (Release(thread, owns))
+            thread.parked.store(true, std::memory_order_release);
+            State(thread, ThreadRunState::kSuspending);
+            SetEvent(changed_.get());
+            while (thread.parked.load(std::memory_order_acquire))
             {
-                State(thread, ThreadRunState::kStopped);
+                if (WaitForSingleObject(context_.ThreadEvent(thread.index), INFINITE) == WAIT_FAILED)
+                {
+                    thread.park_error.store(GetLastError(), std::memory_order_release);
+                    SetEvent(changed_.get());
+                }
             }
-            return false;
+            const DWORD park_error = thread.park_error.load(std::memory_order_acquire);
+            if (park_error != ERROR_SUCCESS)
+            {
+                Fail(thread, platform::Win32Error(park_error, L"WaitForSingleObject (suspend)"));
+                return false;
+            }
+            request = context_.Desired(thread.index);
+            stop = end_.load(std::memory_order_relaxed) || request == ThreadRequest::kStop;
+            resumed = !stop;
         }
-        if (request != ThreadRequest::kSuspend)
+        if (!stop)
         {
             return true;
         }
-        thread.parked.store(true, std::memory_order_release);
-        State(thread, ThreadRunState::kSuspending);
-        SetEvent(changed_.get());
-        while (thread.parked.load(std::memory_order_acquire))
+        if (Release(thread, ownership))
         {
-            if (WaitForSingleObject(context_.ThreadEvent(thread.index), INFINITE) == WAIT_FAILED)
-            {
-                thread.park_error.store(GetLastError(), std::memory_order_release);
-                SetEvent(changed_.get());
-            }
+            State(thread, ThreadRunState::kStopped);
         }
-        const DWORD park_error = thread.park_error.load(std::memory_order_acquire);
-        if (park_error != ERROR_SUCCESS)
-        {
-            Fail(thread, platform::Win32Error(park_error, L"WaitForSingleObject (suspend)"));
-            return false;
-        }
-        request = context_.Desired(thread.index);
-        if (end_.load(std::memory_order_relaxed) || request == ThreadRequest::kStop)
-        {
-            if (Release(thread, owns))
-            {
-                State(thread, ThreadRunState::kStopped);
-            }
-            return false;
-        }
-        resumed = true;
-        return true;
+        return false;
     }
 
-    bool Acquire(Thread& thread, bool& owns)
+    bool Acquire(Thread& thread, Ownership& ownership)
     {
         const int64_t requested = QpcClock::Now();
         const HANDLE handles[] = {mutex_.get(), context_.stop_event(), context_.ThreadEvent(thread.index), end_event_.get()};
@@ -946,7 +930,7 @@ class Execution
         const int64_t acquired = QpcClock::Now();
         if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED_0)
         {
-            owns = true;
+            ownership.reset(mutex_.get());
             thread.counters.mutex.Record(static_cast<uint64_t>(QpcClock::TicksToMicroseconds(acquired - requested)));
             if (wait == WAIT_ABANDONED_0)
             {
@@ -1075,28 +1059,7 @@ class Execution
         const auto& config = Config(thread);
         const bool continuous = config.activity.work_percent == 100;
         const PeriodSchedule schedule(context_.run_origin(), QpcClock::Frequency(), config.activity);
-        bool owns = false;
-        class Ownership
-        {
-          public:
-            Ownership(HANDLE mutex, bool& owned)
-                : mutex_(mutex), owns_(owned)
-            {
-            }
-            Ownership(const Ownership&) = delete;
-            Ownership& operator=(const Ownership&) = delete;
-            ~Ownership()
-            {
-                if (owns_)
-                {
-                    ReleaseMutex(mutex_);
-                }
-            }
-
-          private:
-            HANDLE mutex_;
-            bool& owns_;
-        } ownership(mutex_.get(), owns);
+        Ownership ownership;
         uint64_t expected = 0;
         if (config.activity.start_delay_ms > 0)
         {
@@ -1105,7 +1068,7 @@ class Execution
             for (;;)
             {
                 bool resumed = false;
-                if (!Checkpoint(thread, owns, resumed))
+                if (!Checkpoint(thread, ownership, resumed))
                 {
                     return;
                 }
@@ -1139,7 +1102,7 @@ class Execution
         for (;;)
         {
             bool resumed = false;
-            if (!Checkpoint(thread, owns, resumed))
+            if (!Checkpoint(thread, ownership, resumed))
             {
                 return;
             }
@@ -1171,11 +1134,11 @@ class Execution
             State(thread, ThreadRunState::kWorking);
             if (config.uses_shared_mutex)
             {
-                if (!Acquire(thread, owns))
+                if (!Acquire(thread, ownership))
                 {
                     return;
                 }
-                if (!owns)
+                if (!ownership)
                 {
                     continue;
                 }
@@ -1188,7 +1151,7 @@ class Execution
             for (;;)
             {
                 bool inner_resumed = false;
-                if (!Checkpoint(thread, owns, inner_resumed))
+                if (!Checkpoint(thread, ownership, inner_resumed))
                 {
                     return;
                 }
@@ -1217,7 +1180,7 @@ class Execution
                 thread.counters.batches.fetch_add(1, std::memory_order_relaxed);
                 worked = true;
             }
-            if (!Release(thread, owns))
+            if (!Release(thread, ownership))
             {
                 return;
             }
@@ -1547,14 +1510,9 @@ class Execution
             }
         }
         bool attempted = false;
-        std::vector<std::wstring_view> failed;
         auto set = [&](const wchar_t* setting, const std::wstring& value, SettingOutcome* outcome, auto setter) {
             attempted = true;
             const platform::Status status = unavailable ? platform::Status(*unavailable) : setter();
-            if (!status)
-            {
-                failed.push_back(setting);
-            }
             LiveChange change;
             change.thread_index = request.thread;
             change.setting = setting;
@@ -1640,24 +1598,27 @@ class Execution
         {
             placement_failed = !set_cpu_sets(affinity.selected_cpu_set_ids);
         }
+        bool ideal_failed = false;
         if (affinity.ideal_processor_enabled &&
             (!previous_affinity.ideal_processor_enabled || previous_affinity.ideal_processor != affinity.ideal_processor))
         {
             const std::wstring value = L"group " + std::to_wstring(affinity.ideal_processor.group) + L" processor " + std::to_wstring(affinity.ideal_processor.number);
-            set(L"ideal_processor", value, applied ? &applied->ideal_processor : nullptr, [&] {
+            ideal_failed = !set(L"ideal_processor", value, applied ? &applied->ideal_processor : nullptr, [&] {
                 PROCESSOR_NUMBER processor{affinity.ideal_processor.group, affinity.ideal_processor.number, 0};
                 return status(SetThreadIdealProcessorEx(thread->handle.get(), &processor, nullptr), L"SetThreadIdealProcessorEx");
             });
         }
+        bool priority_failed = false;
         if (request.scheduling.relative_priority != previous_scheduling.relative_priority)
         {
-            set(L"relative_priority", RelativeThreadPriorityKey(request.scheduling.relative_priority), applied ? &applied->relative_priority : nullptr, [&] {
+            priority_failed = !set(L"relative_priority", RelativeThreadPriorityKey(request.scheduling.relative_priority), applied ? &applied->relative_priority : nullptr, [&] {
                 return status(SetThreadPriority(thread->handle.get(), static_cast<int>(request.scheduling.relative_priority)), L"SetThreadPriority");
             });
         }
+        bool boost_failed = false;
         if (request.scheduling.priority_boost_enabled != previous_scheduling.priority_boost_enabled)
         {
-            set(L"priority_boost", request.scheduling.priority_boost_enabled ? L"on" : L"off", applied ? &applied->priority_boost : nullptr, [&] {
+            boost_failed = !set(L"priority_boost", request.scheduling.priority_boost_enabled ? L"on" : L"off", applied ? &applied->priority_boost : nullptr, [&] {
                 return status(SetThreadPriorityBoost(thread->handle.get(), !request.scheduling.priority_boost_enabled), L"SetThreadPriorityBoost");
             });
         }
@@ -1668,7 +1629,6 @@ class Execution
         if (thread)
         {
             // failed settings revert so the same request retries them
-            const auto failed_setting = [&](std::wstring_view setting) { return std::find(failed.begin(), failed.end(), setting) != failed.end(); };
             thread->requested_scheduling = request.scheduling;
             thread->requested_affinity = affinity;
             if (placement_failed)
@@ -1677,16 +1637,16 @@ class Execution
                 thread->requested_affinity.group_affinity = previous_affinity.group_affinity;
                 thread->requested_affinity.selected_cpu_set_ids = previous_affinity.selected_cpu_set_ids;
             }
-            if (failed_setting(L"ideal_processor"))
+            if (ideal_failed)
             {
                 thread->requested_affinity.ideal_processor_enabled = previous_affinity.ideal_processor_enabled;
                 thread->requested_affinity.ideal_processor = previous_affinity.ideal_processor;
             }
-            if (failed_setting(L"relative_priority"))
+            if (priority_failed)
             {
                 thread->requested_scheduling.relative_priority = previous_scheduling.relative_priority;
             }
-            if (failed_setting(L"priority_boost"))
+            if (boost_failed)
             {
                 thread->requested_scheduling.priority_boost_enabled = previous_scheduling.priority_boost_enabled;
             }
@@ -1818,11 +1778,9 @@ class Execution
             }
             std::array<HANDLE, MAXIMUM_WAIT_OBJECTS> handles{};
             DWORD count = 0;
-            bool pending = false;
             if (waker_ && WaitForSingleObject(waker_.get(), 0) != WAIT_OBJECT_0)
             {
                 handles[count++] = waker_.get();
-                pending = true;
             }
             for (auto& thread : threads_)
             {
@@ -1835,14 +1793,13 @@ class Execution
                     thread->joined = true;
                     continue;
                 }
-                pending = true;
                 handles[count++] = thread->handle.get();
                 if (count == MAXIMUM_WAIT_OBJECTS)
                 {
                     break;
                 }
             }
-            if (!pending)
+            if (count == 0)
             {
                 return;
             }

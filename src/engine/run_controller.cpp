@@ -11,6 +11,7 @@
 #include <bcrypt.h>
 #include <process.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <exception>
@@ -303,10 +304,15 @@ std::wstring MakeRunId()
 
 struct RunController::CoordinatorState
 {
-    std::unique_ptr<RunPlan> plan;
-    std::unique_ptr<RunContext> context;
-    std::unique_ptr<Backend> backend;
+    explicit CoordinatorState(const RunController& controller)
+        : mailbox(controller.mailbox_), context(plan, mailbox.get(), controller.sample_other_threads_)
+    {
+    }
+
     std::shared_ptr<SnapshotMailbox> mailbox;
+    RunPlan plan;
+    std::unique_ptr<Backend> backend;
+    RunContext context;
     // first side to let go sets it, the second deletes, the controller lets go only after the stop timeout
     std::atomic<bool> released{false};
 };
@@ -344,74 +350,62 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
         return process.error();
     }
     const ValidationResult validation = Validate(config, topology, process.value());
-    if (validation.HasErrors())
+    const size_t errors = validation.ErrorCount();
+    if (errors)
     {
-        const ValidationIssue* first = nullptr;
-        for (const auto& issue : validation.issues)
+        const auto first = std::ranges::find(validation.issues, IssueSeverity::kError, &ValidationIssue::severity);
+        std::wstring detail = first->message;
+        if (errors > 1)
         {
-            if (issue.severity == IssueSeverity::kError)
-            {
-                first = &issue;
-                break;
-            }
-        }
-        std::wstring detail = first ? first->message : L"The config is invalid.";
-        if (validation.ErrorCount() > 1)
-        {
-            detail += L" (" + std::to_wstring(validation.ErrorCount() - 1) + L" more)";
+            detail += L" (" + std::to_wstring(errors - 1) + L" more)";
         }
         return platform::ValidationError(L"Start run", detail);
     }
 
-    state_ = std::make_unique<CoordinatorState>();
-    state_->mailbox = mailbox_;
-    auto plan = std::make_unique<RunPlan>();
-    plan->generation = generation_ + 1;
-    plan->run_id = MakeRunId();
-    plan->started_utc = UtcNowIso8601();
-    plan->start_qpc = platform::QpcClock::Now();
-    plan->config = config;
-    plan->topology = std::make_shared<const platform::Topology>(topology);
-    plan->environment = std::make_shared<const platform::Environment>(std::move(environment));
-    std::unique_ptr<Backend> backend = factory_ ? factory_() : nullptr;
-    if (!backend)
+    auto state = std::make_unique<CoordinatorState>(*this);
+    RunPlan& plan = state->plan;
+    plan.generation = generation_ + 1;
+    plan.run_id = MakeRunId();
+    plan.started_utc = UtcNowIso8601();
+    plan.start_qpc = platform::QpcClock::Now();
+    plan.config = config;
+    plan.topology = std::make_shared<const platform::Topology>(topology);
+    plan.environment = std::make_shared<const platform::Environment>(std::move(environment));
+    state->backend = factory_ ? factory_() : nullptr;
+    if (!state->backend)
     {
         return platform::InternalError(L"Start run", L"No execution backend is available.");
     }
-    auto context = std::make_unique<RunContext>(*plan, mailbox_.get(), sample_other_threads_);
-    if (!context->Initialize())
+    if (!state->context.Initialize())
     {
-        return context->initialization_error();
+        return state->context.initialization_error();
     }
 
-    generation_ = plan->generation;
-    state_->plan = std::move(plan);
-    state_->context = std::move(context);
-    state_->backend = std::move(backend);
+    generation_ = plan.generation;
+    state_ = std::move(state);
 
     // publish before coordinator creation to fix sequence order without suspending it
     RunSnapshot starting;
     starting.state = RunState::kStarting;
-    starting.run_id = state_->plan->run_id;
-    starting.started_utc = state_->plan->started_utc;
+    starting.run_id = plan.run_id;
+    starting.started_utc = plan.started_utc;
     starting.requested_duration_s = config.duration_s;
     starting.sample_interval_ms = config.sample_interval_ms;
     starting.qpc_frequency = platform::QpcClock::Frequency();
-    state_->context->Publish(std::move(starting));
+    state_->context.Publish(std::move(starting));
 
     const uintptr_t thread = _beginthreadex(nullptr, 0, &RunController::CoordinatorEntry, state_.get(), 0, nullptr);
     if (thread == 0)
     {
         const platform::Error error = platform::CrtError(errno, L"_beginthreadex (run coordinator)");
-        const auto last = state_->context->last_published();
+        const auto last = state_->context.last_published();
         RunSnapshot failed = last ? *last : RunSnapshot{};
         failed.state = RunState::kFailed;
         failed.ended_utc = UtcNowIso8601();
         failed.failure = error;
-        state_->context->Publish(std::move(failed));
+        state_->context.Publish(std::move(failed));
         state_->backend.reset();
-        state_->context.reset();
-        state_->plan.reset();
+        state_.reset();
         return error;
     }
     coordinator_.reset(reinterpret_cast<HANDLE>(thread));
@@ -435,7 +429,7 @@ void RunController::Coordinate(CoordinatorState& state)
     std::optional<platform::Error> fault;
     try
     {
-        state.backend->Run(*state.context);
+        state.backend->Run(state.context);
     }
     catch (const std::bad_alloc&)
     {
@@ -451,64 +445,64 @@ void RunController::Coordinate(CoordinatorState& state)
     }
     // destroy on the coordinator so backend destructor joins cannot block the ui
     state.backend.reset();
-    if (!state.context->published_final())
+    if (!state.context.published_final())
     {
         // derive failure from the last published state to preserve final samples
-        const auto last = state.context->last_published();
+        const auto last = state.context.last_published();
         RunSnapshot failed = last ? *last : RunSnapshot{};
         failed.state = RunState::kFailed;
-        failed.run_id = state.plan->run_id;
-        failed.started_utc = state.plan->started_utc;
+        failed.run_id = state.plan.run_id;
+        failed.started_utc = state.plan.started_utc;
         failed.ended_utc = UtcNowIso8601();
         failed.failure = fault ? *fault : platform::InternalError(L"Run backend", L"The backend returned without a final state.");
-        state.context->TakeThreadPolicies(true);
-        state.context->Publish(std::move(failed));
+        state.context.TakeThreadPolicies(true);
+        state.context.Publish(std::move(failed));
     }
 }
 
 void RunController::RequestSuspend(std::span<const uint32_t> threads)
 {
-    if (state_ && state_->context)
+    if (state_)
     {
-        state_->context->RequestThreads(threads, ThreadRequest::kSuspend);
+        state_->context.RequestThreads(threads, ThreadRequest::kSuspend);
     }
 }
 
 void RunController::RequestResume(std::span<const uint32_t> threads)
 {
-    if (state_ && state_->context)
+    if (state_)
     {
-        state_->context->RequestThreads(threads, ThreadRequest::kRun);
+        state_->context.RequestThreads(threads, ThreadRequest::kRun);
     }
 }
 
 void RunController::RequestStop(std::span<const uint32_t> threads)
 {
-    if (state_ && state_->context)
+    if (state_)
     {
-        state_->context->RequestThreads(threads, ThreadRequest::kStop);
+        state_->context.RequestThreads(threads, ThreadRequest::kStop);
     }
 }
 
 void RunController::RequestStopAll()
 {
-    if (state_ && state_->context)
+    if (state_)
     {
-        state_->context->RequestStopAll();
+        state_->context.RequestStopAll();
     }
 }
 
 void RunController::ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity)
 {
-    if (state_ && state_->context)
+    if (state_)
     {
-        state_->context->QueueThreadPolicy({thread, scheduling, affinity});
+        state_->context.QueueThreadPolicy({thread, scheduling, affinity});
     }
 }
 
 platform::Status RunController::ApplyProcessChange(std::wstring setting, const std::function<std::wstring()>& value, const std::function<platform::Status()>& apply)
 {
-    return state_ && state_->context ? state_->context->ApplyProcessChange(std::move(setting), value, apply) : apply();
+    return state_ ? state_->context.ApplyProcessChange(std::move(setting), value, apply) : apply();
 }
 
 void RunController::SetSampleOtherThreads(bool enabled) noexcept
@@ -518,9 +512,9 @@ void RunController::SetSampleOtherThreads(bool enabled) noexcept
 
 void RunController::RequestSample()
 {
-    if (coordinator_ && state_ && state_->context)
+    if (coordinator_)
     {
-        SetEvent(state_->context->request_event());
+        SetEvent(state_->context.request_event());
     }
 }
 
@@ -540,8 +534,7 @@ bool RunController::TryReap()
         return false;
     }
     coordinator_.reset();
-    state_->context.reset();
-    state_->plan.reset();
+    state_.reset();
     return true;
 }
 

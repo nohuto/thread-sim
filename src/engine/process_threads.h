@@ -8,7 +8,7 @@
 
 #include <win32ui/handle_owner.h>
 
-#include <mutex>
+#include <optional>
 #include <span>
 
 namespace thread_sim::engine
@@ -32,10 +32,8 @@ class ProcessThreadSampler
         uint32_t thread_id = 0;
         int64_t create_time = 0;
         win32ui::UniqueHandle handle;
-        std::wstring name;
-        std::wstring start_name;
-        bool has_description = false;
-        bool queried_start = false;
+        std::wstring description;
+        std::optional<std::wstring> start_name;
         HRESULT description_hr = S_OK;
         std::optional<int64_t> description_qpc;
         std::optional<uint64_t> cycles;
@@ -47,7 +45,6 @@ class ProcessThreadSampler
     static void ReadName(CachedThread& cached, OtherThreadSnapshot& snapshot, int64_t now);
     void ReadThread(CachedThread& cached, OtherThreadSnapshot& snapshot, const platform::SystemThreadQuery& query, bool advance);
 
-    mutable std::mutex mutex_;
     platform::SystemThreadQuery system_query_;
     std::vector<CachedThread> cache_;
 };

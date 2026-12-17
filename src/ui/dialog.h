@@ -18,7 +18,6 @@
 namespace thread_sim::ui
 {
 
-INT_PTR ShowMessage(HWND owner, win32ui::MessageSpec spec);
 void ShowError(HWND owner, std::wstring_view title, std::wstring_view summary, const platform::Error& error);
 
 }

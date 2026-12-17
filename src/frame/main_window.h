@@ -84,7 +84,6 @@ class MainWindow final : public engine::NotificationSink
     void ReplaceFonts(UINT dpi);
     void OnDpiChanged(UINT dpi, const RECT* suggested);
     void OnCommand(int id);
-    bool CommandEnabled(int id) const;
     bool CommandEnabled(int id, const std::vector<uint32_t>& selected) const;
     bool CommandChecked(int id, const std::vector<uint32_t>& selected) const;
     std::wstring CommandText(int id) const;
@@ -184,7 +183,6 @@ class MainWindow final : public engine::NotificationSink
     engine::RunConfig run_config_;
     std::shared_ptr<const engine::RunSnapshot> snapshot_;
     uint64_t ui_generation_ = 0;
-    uint64_t last_sequence_ = 0;
     int64_t last_apply_qpc_ = 0;
     bool apply_timer_armed_ = false;
     std::atomic<HWND> post_target_{nullptr};

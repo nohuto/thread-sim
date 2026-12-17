@@ -23,11 +23,6 @@ Error Make(ErrorDomain domain, int64_t code, std::wstring_view operation, std::w
     return error;
 }
 
-std::wstring FormatNtStatus(LONG status)
-{
-    return win32ui::FormatModuleError(static_cast<DWORD>(status), L"ntdll.dll");
-}
-
 }
 
 std::wstring Error::CodeText() const
@@ -73,7 +68,7 @@ std::wstring Error::Describe() const
     }
     else if (domain == ErrorDomain::kNtStatus)
     {
-        system = FormatNtStatus(static_cast<LONG>(code));
+        system = win32ui::FormatModuleError(static_cast<DWORD>(code), L"ntdll.dll");
     }
     const std::wstring& explanation = detail.empty() ? system : detail;
     if (!explanation.empty())

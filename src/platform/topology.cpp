@@ -9,6 +9,7 @@
 #include <bit>
 #include <cstring>
 #include <functional>
+#include <ranges>
 
 namespace thread_sim::platform
 {
@@ -553,26 +554,14 @@ const LogicalProcessorInfo* Topology::FindProcessor(ProcessorNumber id) const no
 
 const CpuSetInfo* Topology::FindCpuSet(uint32_t id) const noexcept
 {
-    for (const auto& set : cpu_sets)
-    {
-        if (set.id == id)
-        {
-            return &set;
-        }
-    }
-    return nullptr;
+    const auto set = std::ranges::find(cpu_sets, id, &CpuSetInfo::id);
+    return set == cpu_sets.end() ? nullptr : &*set;
 }
 
 const ProcessorGroupInfo* Topology::FindGroup(uint16_t group) const noexcept
 {
-    for (const auto& info : groups)
-    {
-        if (info.index == group)
-        {
-            return &info;
-        }
-    }
-    return nullptr;
+    const auto info = std::ranges::find(groups, group, &ProcessorGroupInfo::index);
+    return info == groups.end() ? nullptr : &*info;
 }
 
 uint32_t Topology::ActiveProcessorCount() const noexcept
@@ -716,12 +705,9 @@ Result<uint64_t> ParseMaskList(std::wstring_view text, uint8_t maximum_processor
     }
     const unsigned limit = std::min<unsigned>(maximum_processor_count, kMaxGroupProcessors);
     uint64_t mask = 0;
-    size_t start = 0;
-    while (true)
+    for (const auto item : std::views::split(text, L','))
     {
-        const size_t comma = text.find(L',', start);
-        const std::wstring_view item = text.substr(start, comma == std::wstring_view::npos ? std::wstring_view::npos : comma - start);
-        const std::wstring trimmed = win32ui::TrimWhitespace(item);
+        const std::wstring trimmed = win32ui::TrimWhitespace(std::wstring_view(item.begin(), item.end()));
         if (trimmed.empty())
         {
             return ValidationError(kOperation, L"The processor list has an empty item.");
@@ -742,11 +728,6 @@ Result<uint64_t> ParseMaskList(std::wstring_view text, uint8_t maximum_processor
             return ValidationError(kOperation, L"Processor " + std::to_wstring(*last) + L" is out of range. The group has " + std::to_wstring(limit) + L" processor(s).");
         }
         mask |= RangeMask(static_cast<unsigned>(*first), static_cast<unsigned>(*last));
-        if (comma == std::wstring_view::npos)
-        {
-            break;
-        }
-        start = comma + 1;
     }
     return mask;
 }

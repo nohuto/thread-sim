@@ -43,7 +43,6 @@ std::wstring StartName(uintptr_t address)
 
 platform::Result<std::vector<OtherThreadSnapshot>> ProcessThreadSampler::Sample(std::span<const uint32_t> exclude)
 {
-    std::lock_guard lock(mutex_);
     const auto system = system_query_.Query(GetCurrentProcessId());
     const int64_t now = platform::QpcClock::Now();
     if (!system)
@@ -55,13 +54,11 @@ platform::Result<std::vector<OtherThreadSnapshot>> ProcessThreadSampler::Sample(
 
 std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance)
 {
-    std::lock_guard lock(mutex_);
     return SampleThreads(exclude, threads, sample_qpc, query, advance);
 }
 
 void ProcessThreadSampler::Reset()
 {
-    std::lock_guard lock(mutex_);
     cache_.clear();
     system_query_ = {};
 }
@@ -69,13 +66,11 @@ void ProcessThreadSampler::Reset()
 #if defined(THREAD_SIM_DEV)
 size_t ProcessThreadSampler::cached_handle_count() const
 {
-    std::lock_guard lock(mutex_);
     return static_cast<size_t>(std::count_if(cache_.begin(), cache_.end(), [](const auto& thread) { return static_cast<bool>(thread.handle); }));
 }
 
 int64_t ProcessThreadSampler::last_query_ticks() const
 {
-    std::lock_guard lock(mutex_);
     return system_query_.last_call_ticks();
 }
 #endif
@@ -177,8 +172,7 @@ void ProcessThreadSampler::ReadName(CachedThread& cached, OtherThreadSnapshot& s
         cached.description_hr = get_description(cached.handle.get(), description.put());
         if (SUCCEEDED(cached.description_hr))
         {
-            cached.has_description = description && *description.get();
-            cached.name = cached.has_description ? description.get() : L"";
+            cached.description = description ? description.get() : L"";
         }
         cached.description_qpc = now;
     }
@@ -186,24 +180,19 @@ void ProcessThreadSampler::ReadName(CachedThread& cached, OtherThreadSnapshot& s
     {
         snapshot.error = platform::HResultError(cached.description_hr, L"GetThreadDescription");
     }
-    if (!cached.has_description)
+    if (cached.description.empty() && !cached.start_name)
     {
-        if (!cached.queried_start)
+        const auto address = platform::QueryThreadStartAddress(cached.handle.get());
+        if (address)
         {
-            const auto address = platform::QueryThreadStartAddress(cached.handle.get());
-            if (address)
-            {
-                cached.start_name = StartName(address.value());
-                cached.queried_start = true;
-            }
-            else if (!snapshot.error)
-            {
-                snapshot.error = address.error();
-            }
+            cached.start_name = StartName(address.value());
         }
-        cached.name = cached.start_name;
+        else if (!snapshot.error)
+        {
+            snapshot.error = address.error();
+        }
     }
-    snapshot.name = cached.name;
+    snapshot.name = cached.description.empty() && cached.start_name ? *cached.start_name : cached.description;
 }
 
 void ProcessThreadSampler::ReadThread(CachedThread& cached, OtherThreadSnapshot& snapshot, const platform::SystemThreadQuery& query, bool advance)

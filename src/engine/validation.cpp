@@ -38,11 +38,6 @@ class Collector
     ValidationResult* result_;
 };
 
-bool ProcessorActive(const platform::Topology& topology, ProcessorNumber id)
-{
-    return topology.FindProcessor(id) != nullptr;
-}
-
 using CpuSetIndex = std::unordered_map<uint32_t, const platform::CpuSetInfo*>;
 
 // a process mask below its whole group pins every thread there, an explicit full group mask reads like the multigroup default
@@ -203,7 +198,7 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
         {
             out.Thread(thread, Field::kIdealProcessor, L"Ideal processor group " + std::to_wstring(ideal.group) + L" does not exist.");
         }
-        else if (!ProcessorActive(topology, ideal))
+        else if (!topology.FindProcessor(ideal))
         {
             out.Thread(thread, Field::kIdealProcessor, L"Ideal processor " + platform::FormatProcessorNumber(ideal) + L" is not an active logical processor.");
         }
@@ -259,12 +254,7 @@ bool ValidationResult::HasErrors() const noexcept
 
 size_t ValidationResult::ErrorCount() const noexcept
 {
-    size_t count = 0;
-    for (const auto& issue : issues)
-    {
-        count += issue.severity == IssueSeverity::kError ? 1 : 0;
-    }
-    return count;
+    return static_cast<size_t>(std::ranges::count(issues, IssueSeverity::kError, &ValidationIssue::severity));
 }
 
 size_t ValidationResult::WarningCount() const noexcept

@@ -104,8 +104,7 @@ class ConfigParser
         bool format_seen = false;
         RunConfig& run = loaded->config;
         run = RunConfig{};
-        const bool ok = Object(L"document", {L"format", L"name", L"duration_s", L"sample_interval_ms", L"threads"}, [&](const std::wstring& key, bool* handled) {
-            *handled = true;
+        const bool ok = Object(L"document", {L"format", L"name", L"duration_s", L"sample_interval_ms", L"threads"}, [&](const std::wstring& key) -> std::optional<bool> {
             if (key == L"format")
             {
                 std::wstring format;
@@ -164,8 +163,7 @@ class ConfigParser
                 loaded->saved_topology = std::move(fingerprint);
                 return true;
             }
-            *handled = false;
-            return true;
+            return std::nullopt;
         });
         if (!ok || !reader_.End())
         {
@@ -195,18 +193,18 @@ class ConfigParser
             {
                 return reader_.Fail(L"Duplicate key \"" + key + L"\" in " + where + L".");
             }
-            bool handled = false;
-            if (!handler(key, &handled))
-            {
-                return false;
-            }
-            if (!handled)
+            const auto parsed = handler(key);
+            if (!parsed.has_value())
             {
                 if (unknown++ == 0)
                 {
                     first_unknown = key;
                 }
                 return reader_.Skip();
+            }
+            if (!*parsed)
+            {
+                return false;
             }
             seen.insert(key);
             return true;
@@ -267,8 +265,7 @@ class ConfigParser
 
     bool Processor(ProcessorNumber* out)
     {
-        return Object(L"processor", {L"group", L"number"}, [&](const std::wstring& key, bool* handled) {
-            *handled = true;
+        return Object(L"processor", {L"group", L"number"}, [&](const std::wstring& key) -> std::optional<bool> {
             if (key == L"group")
             {
                 return Unsigned(&out->group);
@@ -277,15 +274,13 @@ class ConfigParser
             {
                 return Unsigned(&out->number);
             }
-            *handled = false;
-            return true;
+            return std::nullopt;
         });
     }
 
     bool Activity(ActivityConfig* out)
     {
-        return Object(L"activity", {L"work_percent", L"period_ms", L"waitable_timer_kind"}, [&](const std::wstring& key, bool* handled) {
-            *handled = true;
+        return Object(L"activity", {L"work_percent", L"period_ms", L"waitable_timer_kind"}, [&](const std::wstring& key) -> std::optional<bool> {
             if (key == L"work_percent")
             {
                 return Unsigned(&out->work_percent);
@@ -306,15 +301,13 @@ class ConfigParser
             {
                 return Key(&out->wake_source, &ParseWakeSourceKey, L"wake source");
             }
-            *handled = false;
-            return true;
+            return std::nullopt;
         });
     }
 
     bool ThreadAffinity(ThreadAffinityConfig* out)
     {
-        return Object(L"affinity", {L"mode", L"group_affinity_group", L"group_affinity_processors", L"selected_cpu_set_ids", L"ideal_processor"}, [&](const std::wstring& key, bool* handled) {
-            *handled = true;
+        return Object(L"affinity", {L"mode", L"group_affinity_group", L"group_affinity_processors", L"selected_cpu_set_ids", L"ideal_processor"}, [&](const std::wstring& key) -> std::optional<bool> {
             if (key == L"mode")
             {
                 return Key(&out->mode, &ParseAffinityModeKey, L"affinity mode");
@@ -367,15 +360,13 @@ class ConfigParser
                 out->ideal_processor_enabled = true;
                 return Processor(&out->ideal_processor);
             }
-            *handled = false;
-            return true;
+            return std::nullopt;
         });
     }
 
     bool Thread(ThreadConfig* out)
     {
-        const bool ok = Object(L"thread", {L"name", L"active", L"shared_mutex", L"scheduling", L"affinity", L"activity"}, [&](const std::wstring& key, bool* handled) {
-            *handled = true;
+        return Object(L"thread", {L"name", L"active", L"shared_mutex", L"scheduling", L"affinity", L"activity"}, [&](const std::wstring& key) -> std::optional<bool> {
             if (key == L"name")
             {
                 return reader_.String(&out->name, 256);
@@ -390,8 +381,7 @@ class ConfigParser
             }
             if (key == L"scheduling")
             {
-                return Object(L"scheduling", {L"relative_priority", L"priority_boost_enabled"}, [&](const std::wstring& inner, bool* inner_handled) {
-                    *inner_handled = true;
+                return Object(L"scheduling", {L"relative_priority", L"priority_boost_enabled"}, [&](const std::wstring& inner) -> std::optional<bool> {
                     if (inner == L"relative_priority")
                     {
                         return Key(&out->scheduling.relative_priority, &ParseRelativeThreadPriorityKey, L"relative priority");
@@ -400,8 +390,7 @@ class ConfigParser
                     {
                         return reader_.Bool(&out->scheduling.priority_boost_enabled);
                     }
-                    *inner_handled = false;
-                    return true;
+                    return std::nullopt;
                 });
             }
             if (key == L"affinity")
@@ -412,16 +401,13 @@ class ConfigParser
             {
                 return Activity(&out->activity);
             }
-            *handled = false;
-            return true;
+            return std::nullopt;
         });
-        return ok;
     }
 
     bool Fingerprint(TopologyFingerprint* out)
     {
-        return Object(L"saved_topology", {}, [&](const std::wstring& key, bool* handled) {
-            *handled = true;
+        return Object(L"saved_topology", {}, [&](const std::wstring& key) -> std::optional<bool> {
             if (key == L"group_masks")
             {
                 return reader_.Array([&] {
@@ -467,8 +453,7 @@ class ConfigParser
                 out->cpu_set_hash = *hash;
                 return true;
             }
-            *handled = false;
-            return true;
+            return std::nullopt;
         });
     }
 

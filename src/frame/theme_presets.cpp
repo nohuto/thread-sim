@@ -28,10 +28,11 @@ void ShowPresetProblem(HWND owner, std::wstring_view message, const std::wstring
     spec.title = L"ThreadSim";
     spec.message = message;
     spec.details = (problem.empty() ? std::wstring() : problem + L"\n\n") + L"File: " + path;
+    spec.copy_text = L"&Copy details";
     spec.buttons = {{IDOK, L"OK"}};
     spec.cancel_id = IDOK;
     spec.icon = IDI_WARNING;
-    ui::ShowMessage(owner, std::move(spec));
+    win32ui::ShowMessage(owner, spec);
 }
 
 }
@@ -134,7 +135,7 @@ void MainWindow::ShowThemePresets()
         spec.buttons = {{IDYES, L"&Delete"}, {IDCANCEL, L"Cancel"}};
         spec.default_id = IDCANCEL;
         spec.cancel_id = IDCANCEL;
-        return ui::ShowMessage(owner, std::move(spec)) == IDYES;
+        return win32ui::ShowMessage(owner, spec) == IDYES;
     };
     hooks.import_presets = [](HWND owner, std::vector<win32ui::ThemePreset>* presets) {
         const std::optional<std::wstring> path = FileDialog(owner, false, L"Import theme presets", kPresetFilter, L"", L"");

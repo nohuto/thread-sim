@@ -559,11 +559,6 @@ bool MainWindow::RunBusy() const
     return controller_->busy();
 }
 
-bool MainWindow::CommandEnabled(int id) const
-{
-    return CommandEnabled(id, table_.SelectedThreads());
-}
-
 bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) const
 {
     const bool busy = RunBusy();
@@ -1063,7 +1058,7 @@ bool MainWindow::PreTranslate(MSG* message)
 
 void MainWindow::OnCommand(int id)
 {
-    if (!CommandEnabled(id))
+    if (!CommandEnabled(id, table_.SelectedThreads()))
     {
         return;
     }
@@ -1298,7 +1293,6 @@ void MainWindow::StartRun()
     run_config_ = std::move(config);
     run_keys_ = thread_keys_;
     ui_generation_ = controller_->current_generation();
-    last_sequence_ = 0;
     results_stale_ = false;
     snapshot_.reset();
     // mailbox keeps the newest snapshot if notification is lost
@@ -1342,11 +1336,10 @@ void MainWindow::OnSnapshot()
 #endif
         return;
     }
-    if (snapshot->sequence <= last_sequence_)
+    if (snapshot->sequence <= (snapshot_ ? snapshot_->sequence : 0))
     {
         return;
     }
-    last_sequence_ = snapshot->sequence;
     const bool was_final = snapshot_ && snapshot_->final;
     snapshot_ = std::move(snapshot);
     table_.SetData(&config_, snapshot_);
