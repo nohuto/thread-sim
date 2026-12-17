@@ -137,7 +137,7 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
                 continue;
             }
             // a recycled id can name a thread of another process
-            if (platform::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
+            if (win32ui::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
             {
                 cache_.erase(found);
                 continue;

@@ -31,7 +31,7 @@ class NotificationSink
     ~NotificationSink() = default;
 };
 
-// single replaceable slot, a publish notifies again only after a take
+// single replaceable slot, a publish notifies again after a take or a failed notification
 class SnapshotMailbox
 {
   public:

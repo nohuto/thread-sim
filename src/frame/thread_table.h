@@ -102,7 +102,7 @@ class ThreadTable
     bool sort_ascending_ = true;
     win32ui::SortKeys sort_earlier_;
     mutable wchar_t text_[512] = {};
-    std::vector<CellTexts> shown_; // last drawn text, compared on refresh to skip unchanged cells
+    std::vector<CellTexts> shown_;
     std::array<std::pair<int, int>, static_cast<size_t>(TableColumn::kCount)> column_edges_ = {};
     RECT row_bounds_ = {};
 };

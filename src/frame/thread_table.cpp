@@ -77,10 +77,10 @@ std::wstring ProcessorText(const std::optional<platform::ProcessorNumber>& id, b
     return sort_key ? std::to_wstring(id->group * 256u + id->number) : platform::DescribeProcessor(*id);
 }
 
-// group as a number first, the padded mask orders ties as text
+// the padded mask keeps numeric order as text
 std::wstring AffinitySortKey(const platform::GroupAffinity& affinity)
 {
-    return std::to_wstring(affinity.group) + L", " + platform::FormatHex(affinity.mask, 16);
+    return std::to_wstring(affinity.group) + L", " + win32ui::FormatHex(affinity.mask, 16);
 }
 
 std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn column, bool sort_key)
@@ -252,7 +252,6 @@ void ThreadTable::RefreshAll(bool others_only)
         KeepOtherSelection();
     }
     const size_t threads = config_ ? config_->threads.size() : 0;
-    // other-thread refreshes keep the configured row order while the row count is unchanged
     others_only = others_only && view_.size() == threads;
     if (!others_only)
     {

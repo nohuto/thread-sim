@@ -140,7 +140,7 @@ class MainWindow final : public engine::NotificationSink
     std::wstring ThemePresetsPath() const;
     void LoadThemePresets();
     void ShowThemePresetsProblem();
-    void SaveThemePresets();
+    bool SaveThemePresets(const std::vector<win32ui::ThemePreset>& presets);
     void ApplyThemePreset(const std::wstring& name);
     void ShowThemePresets();
     void RestorePlacement(int show_command);

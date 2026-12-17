@@ -23,6 +23,7 @@
 #include <win32ui/menu/popup_menu.h>
 #include <win32ui/system/paths.h>
 #include <win32ui/system/process_token.h>
+#include <win32ui/system/strings.h>
 #include <win32ui/theme/theme.h>
 #include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
@@ -444,13 +445,13 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         if (wparam == kPollTimer)
         {
             OnSnapshotReady();
-            if (!RunBusy())
+            // a final snapshot reaps here too and a pending close ends here, the reap timer can be missing
+            if (!RunBusy() && !close_pending_)
             {
                 KillTimer(hwnd_, kPollTimer);
                 return 0;
             }
-            // a final snapshot reaps here too, the reap timer can be missing
-            if (!snapshot_ || !snapshot_->final)
+            if (RunBusy() && (!snapshot_ || !snapshot_->final))
             {
                 return 0;
             }
@@ -1404,24 +1405,27 @@ void MainWindow::AddThread(bool duplicate)
 {
     const std::vector<uint32_t> selected = table_.SelectedThreads();
     engine::ThreadConfig thread = duplicate && !selected.empty() ? config_.threads[selected.front()] : engine::MakeDefaultThread(config_.threads.size());
-    constexpr std::wstring_view kCopySuffix = L" copy";
     if (!duplicate)
     {
         thread.name = engine::NextThreadName(config_);
     }
     else
     {
-        size_t keep = std::min(thread.name.size(), engine::kMaxNameLength - kCopySuffix.size());
-        // a full name ending in the suffix would come back unchanged
-        if (keep + kCopySuffix.size() == thread.name.size() && thread.name.ends_with(kCopySuffix))
+        const std::wstring stem = thread.name;
+        bool taken = true;
+        for (int number = 1; taken; ++number)
         {
-            --keep;
+            const std::wstring suffix = number == 1 ? L" copy" : L" copy " + std::to_wstring(number);
+            size_t keep = std::min(stem.size(), engine::kMaxNameLength - suffix.size());
+            if (keep < stem.size() && IS_HIGH_SURROGATE(stem[keep - 1]))
+            {
+                --keep;
+            }
+            thread.name = stem.substr(0, keep) + suffix;
+            // validation compares trimmed names
+            const std::wstring trimmed = win32ui::TrimWhitespace(thread.name);
+            taken = std::ranges::any_of(config_.threads, [&](const engine::ThreadConfig& other) { return win32ui::TrimWhitespace(other.name) == trimmed; });
         }
-        if (keep < thread.name.size() && IS_HIGH_SURROGATE(thread.name[keep - 1]))
-        {
-            --keep;
-        }
-        thread.name.replace(keep, std::wstring::npos, kCopySuffix);
     }
     const size_t insert_at = duplicate && !selected.empty() ? selected.front() + 1 : config_.threads.size();
     config_.threads.insert(config_.threads.begin() + static_cast<ptrdiff_t>(insert_at), std::move(thread));
@@ -1703,6 +1707,8 @@ void MainWindow::EditThreadAffinity(int command)
     initial.group = current.group_affinity.group;
     initial.mask = current.mode == engine::AffinityMode::kGroupAffinity ? current.group_affinity.mask : 0;
     initial.selected_cpu_set_ids = current.mode == engine::AffinityMode::kCpuSets ? current.selected_cpu_set_ids : std::vector<uint32_t>{};
+    // the picker keeps IDs it does not list, a thread config drops them
+    std::erase_if(initial.selected_cpu_set_ids, [this](uint32_t id) { return environment_.topology.FindCpuSet(id) == nullptr; });
     initial.processor = current.ideal_processor;
     initial.has_processor = current.ideal_processor_enabled;
     auto apply = [command, selected](engine::RunConfig& config, const PickerSelection& picked) {
@@ -1906,11 +1912,12 @@ void MainWindow::EditProcessPlacement(int command)
             SetStatusMessage(L"The process affinity applies to its primary group " + std::to_wstring(current->group));
             return;
         }
-        if (picked->mask == current->affinity)
+        const uint64_t mask = picked->mask ? picked->mask : current->system_affinity;
+        // with the full mask already read the default multigroup state stays untouched
+        if (mask == current->affinity)
         {
             return;
         }
-        const uint64_t mask = picked->mask ? picked->mask : current->system_affinity;
         const auto apply = [&] { return platform::SetProcessAffinity(mask); };
         status = RunLive() ? controller_->ApplyProcessChange(L"process_affinity", [&] { return platform::DescribeGroupAffinity(current->group, mask); }, apply) : apply();
     }

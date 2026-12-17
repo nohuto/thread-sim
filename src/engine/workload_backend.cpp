@@ -106,7 +106,7 @@ class CoordinatorPriority
     bool raised_ = false;
 };
 
-// new threads take the process boost flag, the toggle also reaches existing threads, so they get their own flag back
+// new threads take the process boost flag, the toggle also reaches existing threads, so the ones read before get their own flag back
 class ProcessBoost
 {
   public:
@@ -173,7 +173,7 @@ class ProcessBoost
                         continue;
                     }
                     // a recycled id can name a thread of another process
-                    if (platform::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
+                    if (win32ui::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
                     {
                         continue;
                     }

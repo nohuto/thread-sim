@@ -61,7 +61,7 @@ void MainWindow::RequestClose()
     if (win32ui::ModalDepth() > 0)
     {
         win32ui::CancelOpenDialogs();
-        // without the retry timer the posted close retries while the modal loop runs
+        // without the retry timer a posted close retries, a lost post leaves the window open
         if (!SetTimer(hwnd_, kCloseRetryTimer, 50, nullptr))
         {
             PostMessageW(hwnd_, WM_CLOSE, 0, 0);

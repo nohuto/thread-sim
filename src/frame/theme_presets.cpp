@@ -61,7 +61,7 @@ void MainWindow::LoadThemePresets()
     }
     if (load.save_needed)
     {
-        SaveThemePresets();
+        SaveThemePresets(theme_presets_);
     }
 }
 
@@ -81,17 +81,17 @@ void MainWindow::ShowThemePresetsProblem()
     }
 }
 
-void MainWindow::SaveThemePresets()
+bool MainWindow::SaveThemePresets(const std::vector<win32ui::ThemePreset>& presets)
 {
     const std::wstring path = ThemePresetsPath();
     if (path.empty())
     {
-        return;
+        return true;
     }
-    const win32ui::ThemePresetResult result = win32ui::WriteThemePresets(path, theme_presets_);
+    const win32ui::ThemePresetResult result = win32ui::WriteThemePresets(path, presets);
     if (result.error == win32ui::ThemePresetError::kNone)
     {
-        return;
+        return true;
     }
     if (hwnd_)
     {
@@ -101,6 +101,7 @@ void MainWindow::SaveThemePresets()
     {
         presets_save_problem_ = result;
     }
+    return false;
 }
 
 void MainWindow::ApplyThemePreset(const std::wstring& name)
@@ -162,11 +163,15 @@ void MainWindow::ShowThemePresets()
     };
     hooks.apply = [](void* context, const std::vector<win32ui::ThemePreset>& presets, const std::wstring& active_name) {
         auto* window = static_cast<MainWindow*>(context);
+        if (!window->SaveThemePresets(presets))
+        {
+            return false;
+        }
         window->theme_presets_ = presets;
-        window->SaveThemePresets();
         window->ApplyThemePreset(active_name);
         window->SaveSettings();
         window->UpdateCommandStates();
+        return true;
     };
     hooks.context = this;
     if (const DWORD error = win32ui::ShowThemePresetEditor(hwnd_, theme_presets_, settings_.theme_preset, &hooks); error != 0)

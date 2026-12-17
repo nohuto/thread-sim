@@ -229,6 +229,11 @@ DWORD MainMenu::Build(HWND window)
 #endif
 
     bar_.Attach(window, bar);
+    // a failed attach destroys the bar
+    if (GetMenu(window) != bar)
+    {
+        return ERROR_INVALID_MENU_HANDLE;
+    }
     return shortcuts_.Create(kShortcuts);
 }
 

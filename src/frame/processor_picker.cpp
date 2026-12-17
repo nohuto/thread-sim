@@ -215,12 +215,12 @@ class PickerDialog final : public win32ui::DialogWindow
         }
         else if (header->code == LVN_COLUMNCLICK)
         {
-            win32ui::SortListViewItems(list_, reinterpret_cast<NMLISTVIEW*>(header)->iSubItem, true, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &sort_keys_);
+            win32ui::SortListViewItems(list_, reinterpret_cast<NMLISTVIEW*>(header)->iSubItem, true, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &cells_);
             *handled = true;
         }
         else if (header->code == NM_DBLCLK && options_.mode == PickerMode::kSingleProcessor)
         {
-            if (selection_.has_processor)
+            if (reinterpret_cast<const NMITEMACTIVATE*>(header)->iItem >= 0 && selection_.has_processor)
             {
                 Accept();
             }
@@ -273,7 +273,6 @@ class PickerDialog final : public win32ui::DialogWindow
     {
         updating_ = true;
         cells_.clear();
-        sort_keys_.clear();
         source_.clear();
         sort_column_ = -1;
         sort_earlier_.clear();
@@ -284,8 +283,6 @@ class PickerDialog final : public win32ui::DialogWindow
             {
                 const auto& set = topology_.cpu_sets[index];
                 cells_.push_back({platform::FormatHex(set.id), platform::DescribeProcessor({set.group, set.logical_processor_index}), std::to_wstring(set.core_index), std::to_wstring(set.last_level_cache_index), std::to_wstring(set.numa_node_index), std::to_wstring(set.efficiency_class), std::to_wstring(set.scheduling_class), CpuSetFlags(set)});
-                sort_keys_.push_back(cells_.back());
-                sort_keys_.back()[1] = std::to_wstring(set.group * 256u + set.logical_processor_index);
                 source_.push_back(index);
             }
         }
@@ -300,22 +297,24 @@ class PickerDialog final : public win32ui::DialogWindow
                 }
                 const platform::CoreInfo* core = processor.core_record_index != platform::kUnknownIndex && processor.core_record_index < topology_.cores.size() ? &topology_.cores[processor.core_record_index] : nullptr;
                 cells_.push_back({platform::DescribeProcessor(processor.id), IndexText(processor.core_record_index), core ? (core->smt ? L"Yes" : L"No") : L"", IndexText(processor.l2_cache_record_index), IndexText(processor.l3_cache_record_index), IndexText(processor.numa_node_number), core ? std::to_wstring(core->efficiency_class) : L"", processor.has_cpu_set ? platform::FormatHex(processor.cpu_set_id) : L""});
-                sort_keys_.push_back(cells_.back());
-                sort_keys_.back()[0] = std::to_wstring(processor.id.group * 256u + processor.id.number);
                 source_.push_back(index);
             }
         }
         win32ui::SetListRows(list_, cells_);
+        // the processor sorts as one number, its text puts 10 before 2
         for (size_t row = 0; row < source_.size(); ++row)
         {
             const int item = static_cast<int>(row);
             if (options_.mode == PickerMode::kCpuSets)
             {
+                const auto& set = topology_.cpu_sets[source_[row]];
+                cells_[row][1] = std::to_wstring(set.group * 256u + set.logical_processor_index);
                 const auto& ids = selection_.selected_cpu_set_ids;
-                ListView_SetCheckState(list_, item, std::find(ids.begin(), ids.end(), topology_.cpu_sets[source_[row]].id) != ids.end());
+                ListView_SetCheckState(list_, item, std::find(ids.begin(), ids.end(), set.id) != ids.end());
                 continue;
             }
             const auto& processor = topology_.processors[source_[row]];
+            cells_[row][0] = std::to_wstring(processor.id.group * 256u + processor.id.number);
             if (options_.mode == PickerMode::kGroupAffinity)
             {
                 ListView_SetCheckState(list_, item, (selection_.mask & (1ull << processor.id.number)) != 0);
@@ -380,7 +379,6 @@ class PickerDialog final : public win32ui::DialogWindow
             }
         }
         live_ = options_.run_live && options_.run_live();
-        // the ideal processor of a running thread cant be cleared
         const bool complete = options_.mode != PickerMode::kSingleProcessor || selection_.has_processor || !live_;
         EnableWindow(ok_, complete);
         if (options_.mode == PickerMode::kSingleProcessor)
@@ -421,8 +419,6 @@ class PickerDialog final : public win32ui::DialogWindow
     bool live_ = false;
     bool fitted_ = false;
     win32ui::TextRows cells_;
-    // processor as one number, its text sorts processor 10 before 2
-    win32ui::TextRows sort_keys_;
     std::vector<size_t> source_;
     int sort_column_ = -1;
     bool sort_ascending_ = true;
