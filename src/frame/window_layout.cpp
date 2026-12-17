@@ -23,11 +23,14 @@ namespace thread_sim::frame
 using namespace ui;
 using namespace window_detail;
 
-void MainWindow::CreateChildren()
+bool MainWindow::CreateChildren()
 {
     dpi_ = win32ui::WindowDpi(hwnd_);
     fonts_.Create(dpi_);
-    menu_.Build(hwnd_);
+    if (menu_.Build(hwnd_) != ERROR_SUCCESS)
+    {
+        return false;
+    }
     CreateToolbar();
     win32ui::SetAllListGridLines(settings_.show_grid_lines);
     win32ui::SetListGridIcons(IDI_LIST_GRID_DARK, IDI_LIST_GRID_LIGHT);
@@ -69,6 +72,7 @@ void MainWindow::CreateChildren()
     UpdateTitle();
     UpdateCommandStates();
     UpdateStatus();
+    return true;
 }
 
 void MainWindow::CreateToolbar()
@@ -132,7 +136,7 @@ void MainWindow::Layout()
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
     laid_out_ = true;
-    // children move without redraw, so no pixels are copied from moved siblings
+    // toolbar and table move without redraw, so no pixels are copied from moved siblings
     const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
     const int toolbar_height = settings_.show_toolbar ? win32ui::ToolbarHeight(toolbar_) : 0;
     SetWindowPos(toolbar_, nullptr, 0, 0, width, toolbar_height, flags);

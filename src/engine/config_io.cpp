@@ -13,6 +13,7 @@
 
 #include <windows.h>
 
+#include <initializer_list>
 #include <optional>
 #include <set>
 #include <string>

@@ -61,7 +61,7 @@ void MainWindow::RequestClose()
     if (win32ui::ModalDepth() > 0)
     {
         win32ui::CancelOpenDialogs();
-        // without the retry timer the close comes back as a message until the modal loop ends
+        // without the retry timer the posted close retries while the modal loop runs
         if (!SetTimer(hwnd_, kCloseRetryTimer, 50, nullptr))
         {
             PostMessageW(hwnd_, WM_CLOSE, 0, 0);
@@ -217,18 +217,17 @@ void MainWindow::ExportResults()
         input.environment = platform::QueryEnvironment();
     }
     input.app_version = THREAD_SIM_VERSION_TEXT;
-    std::optional<platform::Error> leftover_backup;
-    const platform::Status status = engine::ExportResults(base, input, &leftover_backup);
-    if (!status)
+    const auto exported = engine::ExportResults(base, input);
+    if (!exported)
     {
-        ShowError(hwnd_, L"Export results", L"The results could not be exported.", status.error());
+        ShowError(hwnd_, L"Export results", L"The results could not be exported.", exported.error());
         return;
     }
     settings_.last_directory = win32ui::ParentDirectory(base);
     SetStatusMessage(L"Exported " + win32ui::FileName(base) + L".csv and .json");
-    if (leftover_backup)
+    if (exported.value())
     {
-        ShowError(hwnd_, L"Export results", L"The results were exported, the previous CSV could not be deleted.", *leftover_backup);
+        ShowError(hwnd_, L"Export results", L"The results were exported, the previous CSV could not be deleted.", *exported.value());
     }
 }
 

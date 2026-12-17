@@ -233,8 +233,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     switch (message)
     {
     case WM_CREATE:
-        CreateChildren();
-        return 0;
+        return CreateChildren() ? 0 : -1;
     case WM_SIZE:
         Layout();
         if ((wparam == SIZE_MINIMIZED) != other_sampling_paused_)
@@ -442,7 +441,21 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         return 0;
     case WM_TIMER:
-        if (wparam == kReapTimer)
+        if (wparam == kPollTimer)
+        {
+            OnSnapshotReady();
+            if (!RunBusy())
+            {
+                KillTimer(hwnd_, kPollTimer);
+                return 0;
+            }
+            // a final snapshot reaps here too, the reap timer can be missing
+            if (!snapshot_ || !snapshot_->final)
+            {
+                return 0;
+            }
+        }
+        if (wparam == kReapTimer || wparam == kPollTimer)
         {
             if (controller_->TryReap())
             {
@@ -470,20 +483,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             KillTimer(hwnd_, kApplyTimer);
             apply_timer_armed_ = false;
             OnSnapshot();
-            return 0;
-        }
-        if (wparam == kPollTimer)
-        {
-            OnSnapshotReady();
-            if (!RunBusy())
-            {
-                KillTimer(hwnd_, kPollTimer);
-            }
-            else if (snapshot_ && snapshot_->final)
-            {
-                // the reap timer set after the final snapshot can be missing
-                SetTimer(hwnd_, kReapTimer, 20, nullptr);
-            }
             return 0;
         }
         if (wparam == kOtherThreadsTimer)
@@ -1413,6 +1412,11 @@ void MainWindow::AddThread(bool duplicate)
     else
     {
         size_t keep = std::min(thread.name.size(), engine::kMaxNameLength - kCopySuffix.size());
+        // a full name ending in the suffix would come back unchanged
+        if (keep + kCopySuffix.size() == thread.name.size() && thread.name.ends_with(kCopySuffix))
+        {
+            --keep;
+        }
         if (keep < thread.name.size() && IS_HIGH_SURROGATE(thread.name[keep - 1]))
         {
             --keep;
@@ -1902,26 +1906,17 @@ void MainWindow::EditProcessPlacement(int command)
             SetStatusMessage(L"The process affinity applies to its primary group " + std::to_wstring(current->group));
             return;
         }
-        const uint64_t mask = picked->mask ? picked->mask : current->system_affinity;
-        if (mask == current->affinity)
+        if (picked->mask == current->affinity)
         {
             return;
         }
+        const uint64_t mask = picked->mask ? picked->mask : current->system_affinity;
         const auto apply = [&] { return platform::SetProcessAffinity(mask); };
         status = RunLive() ? controller_->ApplyProcessChange(L"process_affinity", [&] { return platform::DescribeGroupAffinity(current->group, mask); }, apply) : apply();
     }
     else
     {
-        std::vector<uint32_t> ids = picked->selected_cpu_set_ids;
-        // the picker lists only the CPU Sets of this topology, other assigned IDs stay
-        for (uint32_t id : current->default_cpu_set_ids)
-        {
-            if (std::ranges::none_of(environment_.topology.cpu_sets, [id](const platform::CpuSetInfo& set) { return set.id == id; }))
-            {
-                ids.push_back(id);
-            }
-        }
-        std::ranges::sort(ids);
+        const std::vector<uint32_t>& ids = picked->selected_cpu_set_ids;
         std::vector<uint32_t> assigned = current->default_cpu_set_ids;
         std::ranges::sort(assigned);
         if (ids == assigned)

@@ -68,6 +68,21 @@ std::wstring PriorityText(std::optional<int32_t> priority, bool sort_key)
     return sort_key ? std::to_wstring(*priority) : engine::DescribeRelativePriority(*priority);
 }
 
+std::wstring ProcessorText(const std::optional<platform::ProcessorNumber>& id, bool sort_key)
+{
+    if (!id)
+    {
+        return {};
+    }
+    return sort_key ? std::to_wstring(id->group * 256u + id->number) : platform::DescribeProcessor(*id);
+}
+
+// group as a number first, the padded mask orders ties as text
+std::wstring AffinitySortKey(const platform::GroupAffinity& affinity)
+{
+    return std::to_wstring(affinity.group) + L", " + platform::FormatHex(affinity.mask, 16);
+}
+
 std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn column, bool sort_key)
 {
     const engine::ThreadSample* sample = thread.sample && !thread.sample->previous && !thread.sample->error ? &*thread.sample : nullptr;
@@ -88,11 +103,15 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
     case TableColumn::kPriorityBoost:
         return thread.priority_boost_disabled ? (*thread.priority_boost_disabled ? L"Off" : L"On") : std::wstring();
     case TableColumn::kGroupAffinity:
-        return thread.group_affinity ? DescribeAffinityReadback(*thread.group_affinity) : std::wstring();
+        if (!thread.group_affinity)
+        {
+            return {};
+        }
+        return sort_key ? AffinitySortKey(*thread.group_affinity) : DescribeAffinityReadback(*thread.group_affinity);
     case TableColumn::kSelectedCpuSets:
         return DescribeCpuSetIds(thread.selected_cpu_set_ids);
     case TableColumn::kIdealProcessor:
-        return thread.ideal_processor ? platform::DescribeProcessor(*thread.ideal_processor) : std::wstring();
+        return ProcessorText(thread.ideal_processor, sort_key);
     case TableColumn::kCpuPercent:
         return thread.cpu_percent_one_logical_processor ? platform::FormatFixed(*thread.cpu_percent_one_logical_processor, 1) : std::wstring();
     case TableColumn::kCpuTime:
@@ -233,7 +252,7 @@ void ThreadTable::RefreshAll(bool others_only)
         KeepOtherSelection();
     }
     const size_t threads = config_ ? config_->threads.size() : 0;
-    // other-thread refreshes keep the configured row order, including after rename
+    // other-thread refreshes keep the configured row order while the row count is unchanged
     others_only = others_only && view_.size() == threads;
     if (!others_only)
     {
@@ -441,11 +460,15 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
                 {
                     return {};
                 }
-                // sorts with the configured rows by group and mask
-                return sort_key ? platform::DescribeGroupAffinity(readback->group, readback->mask) : DescribeAffinityReadback(*readback);
+                return sort_key ? AffinitySortKey(*readback) : DescribeAffinityReadback(*readback);
             }
             const engine::ThreadAffinityConfig& affinity_config = config.affinity;
-            return affinity_config.mode == engine::AffinityMode::kGroupAffinity ? platform::DescribeGroupAffinity(affinity_config.group_affinity.group, affinity_config.group_affinity.mask) : std::wstring();
+            if (affinity_config.mode != engine::AffinityMode::kGroupAffinity)
+            {
+                return {};
+            }
+            const platform::GroupAffinity& affinity = affinity_config.group_affinity;
+            return sort_key ? AffinitySortKey(affinity) : platform::DescribeGroupAffinity(affinity.group, affinity.mask);
         }
     case TableColumn::kSelectedCpuSets:
         {
@@ -460,10 +483,10 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
         {
             if (applied)
             {
-                return applied->ideal_processor_readback ? platform::DescribeProcessor(*applied->ideal_processor_readback) : std::wstring();
+                return ProcessorText(applied->ideal_processor_readback, sort_key);
             }
             const engine::ThreadAffinityConfig& affinity_config = config.affinity;
-            return affinity_config.ideal_processor_enabled ? platform::DescribeProcessor(affinity_config.ideal_processor) : std::wstring();
+            return affinity_config.ideal_processor_enabled ? ProcessorText(affinity_config.ideal_processor, sort_key) : std::wstring();
         }
     case TableColumn::kActivity:
         return ActivityText(config.activity, config.uses_shared_mutex);

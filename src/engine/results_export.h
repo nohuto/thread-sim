@@ -27,6 +27,7 @@ struct ExportInput
 std::wstring BuildThreadResultsCsv(const ExportInput& input);
 std::wstring BuildRunMetadataJson(const ExportInput& input);
 
-platform::Status ExportResults(const std::wstring& base_path, const ExportInput& input, std::optional<platform::Error>* leftover_backup);
+// on success, the error of a previous CSV that could not be deleted
+platform::Result<std::optional<platform::Error>> ExportResults(const std::wstring& base_path, const ExportInput& input);
 
 }

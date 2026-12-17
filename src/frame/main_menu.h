@@ -27,7 +27,7 @@ std::wstring CustomValueMenuText(std::wstring_view value);
 class MainMenu
 {
   public:
-    void Build(HWND window);
+    DWORD Build(HWND window);
     win32ui::MenuBar& bar() noexcept
     {
         return bar_;

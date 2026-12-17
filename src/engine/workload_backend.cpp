@@ -157,24 +157,35 @@ class ProcessBoost
                 for (const auto& thread : threads.value())
                 {
                     win32ui::UniqueHandle handle(OpenThread(THREAD_QUERY_LIMITED_INFORMATION | THREAD_SET_LIMITED_INFORMATION, FALSE, thread.thread_id));
+                    if (!handle)
+                    {
+                        // a thread that exited after the query has no flag to restore
+                        if (GetLastError() != ERROR_INVALID_PARAMETER)
+                        {
+                            Unread(platform::LastWin32Error(L"OpenThread (other thread)"));
+                        }
+                        continue;
+                    }
                     FILETIME created{}, exited{}, kernel{}, user{};
+                    if (!GetThreadTimes(handle.get(), &created, &exited, &kernel, &user))
+                    {
+                        Unread(platform::LastWin32Error(L"GetThreadTimes (other thread)"));
+                        continue;
+                    }
                     // a recycled id can name a thread of another process
-                    if (handle && GetThreadTimes(handle.get(), &created, &exited, &kernel, &user) && platform::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
+                    if (platform::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
                     {
                         continue;
                     }
                     BOOL own = FALSE;
-                    if (handle && GetThreadPriorityBoost(handle.get(), &own))
+                    if (!GetThreadPriorityBoost(handle.get(), &own))
                     {
-                        if ((own != FALSE) != *original_)
-                        {
-                            kept_.push_back({std::move(handle), own != FALSE});
-                        }
+                        Unread(platform::LastWin32Error(L"GetThreadPriorityBoost (other thread)"));
+                        continue;
                     }
-                    // a thread that exited after the query has no flag to restore
-                    else if (handle || GetLastError() != ERROR_INVALID_PARAMETER)
+                    if ((own != FALSE) != *original_)
                     {
-                        Unread(platform::LastWin32Error(handle ? L"GetThreadPriorityBoost (other thread)" : L"OpenThread (other thread)"));
+                        kept_.push_back({std::move(handle), own != FALSE});
                     }
                 }
             }

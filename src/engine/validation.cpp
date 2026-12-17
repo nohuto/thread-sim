@@ -66,8 +66,14 @@ void AddCpuSetIssue(Collector& out, int thread, const std::set<uint32_t>& ids, c
     out.Thread(thread, Field::kSelectedCpuSets, std::move(text), severity);
 }
 
+struct AffinityConflict
+{
+    std::wstring text;
+    bool none_inside = false;
+};
+
 // hard affinity wins over CPU Sets, sets outside it are ignored and an empty intersection runs on the hard affinity
-std::wstring HardAffinityConflict(const std::vector<uint32_t>& ids, const CpuSetIndex& cpu_sets, const platform::GroupAffinity& hard, const wchar_t* what, const wchar_t* scope, const wchar_t* fallback, bool* none_inside = nullptr)
+AffinityConflict HardAffinityConflict(const std::vector<uint32_t>& ids, const CpuSetIndex& cpu_sets, const platform::GroupAffinity& hard, const wchar_t* what, const wchar_t* scope, const wchar_t* fallback)
 {
     uint64_t inside = 0;
     bool outside = false;
@@ -94,13 +100,9 @@ std::wstring HardAffinityConflict(const std::vector<uint32_t>& ids, const CpuSet
     }
     if (!inside)
     {
-        if (none_inside)
-        {
-            *none_inside = true;
-        }
-        return L"None of the " + std::wstring(what) + L" is inside the " + scope + L". " + fallback;
+        return {L"None of the " + std::wstring(what) + L" is inside the " + scope + L". " + fallback, true};
     }
-    return L"Of the " + std::wstring(what) + L", only processors {" + platform::FormatMaskList(inside) + L"} in group " + std::to_wstring(hard.group) + L" are inside the " + scope + L".";
+    return {L"Of the " + std::wstring(what) + L", only processors {" + platform::FormatMaskList(inside) + L"} in group " + std::to_wstring(hard.group) + L" are inside the " + scope + L"."};
 }
 
 void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_config, const platform::Topology& topology, const CpuSetIndex& cpu_sets, const platform::ProcessSettings& process, Collector& out)
@@ -134,10 +136,10 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
             {
                 out.Thread(thread, Field::kGroupAffinityMask, L"Processors {" + platform::FormatMaskList(outside) + L"} are not active in group " + std::to_wstring(group->index) + L".");
             }
-            std::wstring conflict = HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, affinity_config.group_affinity, L"process default CPU Sets", L"group affinity", L"The thread runs on its group affinity.");
-            if (!conflict.empty())
+            AffinityConflict conflict = HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, affinity_config.group_affinity, L"process default CPU Sets", L"group affinity", L"The thread runs on its group affinity.");
+            if (!conflict.text.empty())
             {
-                out.Thread(thread, Field::kGroupAffinityMask, std::move(conflict), IssueSeverity::kWarning);
+                out.Thread(thread, Field::kGroupAffinityMask, std::move(conflict.text), IssueSeverity::kWarning);
             }
             break;
         }
@@ -181,10 +183,14 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
             AddCpuSetIssue(out, thread, repeated, L" is selected more than once.", L" are selected more than once.", IssueSeverity::kError);
             AddCpuSetIssue(out, thread, reserved, L" is reserved for another process. Actual placement may differ.", L" are reserved for another process. Actual placement may differ.", IssueSeverity::kWarning);
             AddCpuSetIssue(out, thread, parked, L" is currently parked.", L" are currently parked.", IssueSeverity::kWarning);
-            std::wstring conflict = restricted ? HardAffinityConflict(affinity_config.selected_cpu_set_ids, cpu_sets, {process.group, process.affinity}, L"selected CPU Sets", L"process affinity", L"The thread runs on the process affinity.", &selected_ignored) : std::wstring();
-            if (!conflict.empty())
+            if (restricted)
             {
-                out.Thread(thread, Field::kSelectedCpuSets, std::move(conflict), IssueSeverity::kWarning);
+                AffinityConflict conflict = HardAffinityConflict(affinity_config.selected_cpu_set_ids, cpu_sets, {process.group, process.affinity}, L"selected CPU Sets", L"process affinity", L"The thread runs on the process affinity.");
+                selected_ignored = conflict.none_inside;
+                if (!conflict.text.empty())
+                {
+                    out.Thread(thread, Field::kSelectedCpuSets, std::move(conflict.text), IssueSeverity::kWarning);
+                }
             }
             break;
         }
@@ -308,10 +314,13 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
     {
         cpu_sets.emplace(set.id, &set);
     }
-    std::wstring conflict = RestrictedAffinity(process) ? HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, {process.group, process.affinity}, L"process default CPU Sets", L"process affinity", L"Threads on OS default run on the process affinity.") : std::wstring();
-    if (!conflict.empty())
+    if (RestrictedAffinity(process))
     {
-        out.Run(Field::kProcessDefaultCpuSets, std::move(conflict), IssueSeverity::kWarning);
+        AffinityConflict conflict = HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, {process.group, process.affinity}, L"process default CPU Sets", L"process affinity", L"Threads on OS default run on the process affinity.");
+        if (!conflict.text.empty())
+        {
+            out.Run(Field::kProcessDefaultCpuSets, std::move(conflict.text), IssueSeverity::kWarning);
+        }
     }
     std::set<std::wstring> names;
     for (size_t index = 0; index < run.threads.size() && index < kMaxThreads; ++index)

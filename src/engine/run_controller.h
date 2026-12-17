@@ -31,7 +31,7 @@ class NotificationSink
     ~NotificationSink() = default;
 };
 
-// single replaceable slot, at most one notification pending until the consumer takes the snapshot
+// single replaceable slot, a publish notifies again only after a take
 class SnapshotMailbox
 {
   public:
@@ -173,7 +173,7 @@ class RunContext
 class Backend
 {
   public:
-    // destroyed on the coordinator after Run, must not throw
+    // must not throw, destroyed on the coordinator after Run or in Start when no coordinator starts
     virtual ~Backend() = default;
     // runs on the coordinator, honors stop promptly, joins every thread, ends completed or failed
     virtual void Run(RunContext& context) = 0;

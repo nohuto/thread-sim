@@ -109,7 +109,7 @@ HMENU BuildPriorityMenu()
     return menu;
 }
 
-void MainMenu::Build(HWND window)
+DWORD MainMenu::Build(HWND window)
 {
     HMENU bar = CreateMenu();
     HMENU file = CreatePopupMenu();
@@ -229,7 +229,7 @@ void MainMenu::Build(HWND window)
 #endif
 
     bar_.Attach(window, bar);
-    shortcuts_.Create(kShortcuts);
+    return shortcuts_.Create(kShortcuts);
 }
 
 }

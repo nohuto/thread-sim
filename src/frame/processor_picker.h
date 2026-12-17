@@ -37,7 +37,7 @@ struct PickerOptions
 {
     PickerMode mode = PickerMode::kBrowse;
     std::wstring title;
-    // while true, errors block OK and the single processor cannot be cleared
+    // while true, OK validates the selection and the single processor cannot be cleared
     std::function<bool()> run_live;
     std::function<std::vector<std::wstring>(const PickerSelection&)> validate;
 };

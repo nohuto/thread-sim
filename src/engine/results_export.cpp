@@ -597,13 +597,12 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     return writer.Take();
 }
 
-platform::Status ExportResults(const std::wstring& base_path, const ExportInput& input, std::optional<platform::Error>* leftover_backup)
+platform::Result<std::optional<platform::Error>> ExportResults(const std::wstring& base_path, const ExportInput& input)
 {
     const std::wstring csv_path = base_path + L".csv";
     // the previous CSV stays aside until the JSON is written
     const std::wstring aside = csv_path + win32ui::RandomFileSuffix(L".bak");
     const DWORD attributes = GetFileAttributesW(csv_path.c_str());
-    // a directory isnt a previous export, the write below fails on it
     const bool directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
     const bool moved = !directory && MoveFileExW(csv_path.c_str(), aside.c_str(), 0) != FALSE;
     if (const DWORD error = GetLastError(); !directory && !moved && error != ERROR_FILE_NOT_FOUND)
@@ -620,15 +619,15 @@ platform::Status ExportResults(const std::wstring& base_path, const ExportInput&
     {
         if (moved && !DeleteFileW(aside.c_str()))
         {
-            *leftover_backup = platform::LastWin32Error(L"Delete the previous CSV").WithContext(aside);
+            return std::optional(platform::LastWin32Error(L"Delete the previous CSV").WithContext(aside));
         }
-        return status;
+        return std::optional<platform::Error>();
     }
     const auto cleanup_failed = [&](std::wstring_view operation, const std::wstring& path) {
         const platform::Error cleanup = platform::LastWin32Error(operation).WithContext(path);
-        platform::Error error;
-        error.detail = status.error().Describe() + L"\n" + cleanup.Describe();
-        return platform::Status(std::move(error));
+        platform::Error error = status.error();
+        error.detail += (error.detail.empty() ? L"" : L"\n") + cleanup.Describe();
+        return error;
     };
     if (moved && !MoveFileExW(aside.c_str(), csv_path.c_str(), MOVEFILE_REPLACE_EXISTING))
     {
@@ -638,7 +637,7 @@ platform::Status ExportResults(const std::wstring& base_path, const ExportInput&
     {
         return cleanup_failed(L"Delete the new CSV", csv_path);
     }
-    return status;
+    return status.error();
 }
 
 }

@@ -74,7 +74,7 @@ class MainWindow final : public engine::NotificationSink
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
 
-    void CreateChildren();
+    bool CreateChildren();
     void CreateToolbar();
     std::wstring ToolTipText(int command) const;
     void Layout();
