@@ -8,6 +8,7 @@
 #include "platform/text.h"
 #include "ui/controls.h"
 
+#include <win32ui/dialog/dialog_window.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
 #include <win32ui/system_api.h>
@@ -24,6 +25,19 @@ using namespace ui;
 
 namespace
 {
+
+LRESULT CALLBACK HeaderProc(HWND header, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
+{
+    if (message == WM_CONTEXTMENU && win32ui::ModalDepth() > 0)
+    {
+        return 0;
+    }
+    if (message == WM_NCDESTROY)
+    {
+        RemoveWindowSubclass(header, HeaderProc, id);
+    }
+    return DefSubclassProc(header, message, wparam, lparam);
+}
 
 struct ColumnSpec
 {
@@ -141,6 +155,10 @@ HWND ThreadTable::Create(HWND parent, int id)
         return true;
     };
     win32ui::AttachListView(list_, &hooks_, LVS_EX_CHECKBOXES);
+    if (!SetWindowSubclass(ListView_GetHeader(list_), HeaderProc, 1, 0))
+    {
+        return nullptr;
+    }
     win32ui::ShowListGridButton(list_);
     ListView_SetCallbackMask(list_, LVIS_STATEIMAGEMASK);
     const UINT dpi = win32ui::WindowDpi(parent);
@@ -211,18 +229,15 @@ void ThreadTable::SetData(const engine::RunConfig* config, std::shared_ptr<const
 
 void ThreadTable::SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>> threads)
 {
-    const size_t count = threads ? threads->size() : 0;
-    bool same = count == other_view_.size() && (!others_) == (!threads);
-    for (size_t index = 0; same && index < count; ++index)
+    if (!others_moved_)
     {
-        same = (*threads)[index].thread_id == (*others_)[index].thread_id;
+        constexpr auto id = &engine::OtherThreadSnapshot::thread_id;
+        if ((!others_) != (!threads) || (threads && !std::ranges::equal(*threads, *others_, {}, id, id)))
+        {
+            KeepOtherSelection();
+            others_moved_ = true;
+        }
     }
-    if (!same && !others_moved_)
-    {
-        // rows still point into the old list
-        KeepOtherSelection();
-    }
-    others_moved_ = others_moved_ || !same;
     others_ = std::move(threads);
 }
 
@@ -261,10 +276,7 @@ void ThreadTable::RefreshAll(bool others_only)
     other_view_.resize(others_ ? others_->size() : 0);
     std::iota(other_view_.begin(), other_view_.end(), 0);
     others_moved_ = false;
-    if (sort_column_ >= 0)
-    {
-        Resort(others_only);
-    }
+    Resort(others_only);
     const int count = static_cast<int>(view_.size() + other_view_.size());
     ListView_SetItemCountEx(list_, count, LVSICF_NOSCROLL | (others_only ? LVSICF_NOINVALIDATEALL : 0));
     win32ui::ListSelection selection;

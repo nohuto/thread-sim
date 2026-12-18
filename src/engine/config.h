@@ -123,7 +123,6 @@ struct RunConfig
     bool operator==(const RunConfig&) const = default;
 };
 
-const wchar_t* RelativeThreadPriorityLabel(RelativeThreadPriority value);
 const wchar_t* RelativeThreadPriorityKey(RelativeThreadPriority value);
 const wchar_t* AffinityModeKey(AffinityMode value);
 const wchar_t* WaitableTimerKindLabel(WaitableTimerKind value);
@@ -140,14 +139,22 @@ bool ParseAffinityModeKey(std::wstring_view key, AffinityMode* out);
 bool ParseWaitableTimerKindKey(std::wstring_view key, WaitableTimerKind* out);
 bool ParseWakeSourceKey(std::wstring_view key, WakeSource* out);
 
-inline constexpr RelativeThreadPriority kAllRelativeThreadPriorities[] = {
-    RelativeThreadPriority::kIdle,
-    RelativeThreadPriority::kLowest,
-    RelativeThreadPriority::kBelowNormal,
-    RelativeThreadPriority::kNormal,
-    RelativeThreadPriority::kAboveNormal,
-    RelativeThreadPriority::kHighest,
-    RelativeThreadPriority::kTimeCritical,
+template <typename Enum>
+struct Names
+{
+    Enum value;
+    const wchar_t* key;
+    const wchar_t* label;
+};
+
+inline constexpr Names<RelativeThreadPriority> kRelativeThreadPriorityNames[] = {
+    {RelativeThreadPriority::kIdle, L"idle", L"Idle"},
+    {RelativeThreadPriority::kLowest, L"lowest", L"Lowest"},
+    {RelativeThreadPriority::kBelowNormal, L"below_normal", L"Below normal"},
+    {RelativeThreadPriority::kNormal, L"normal", L"Normal"},
+    {RelativeThreadPriority::kAboveNormal, L"above_normal", L"Above normal"},
+    {RelativeThreadPriority::kHighest, L"highest", L"Highest"},
+    {RelativeThreadPriority::kTimeCritical, L"time_critical", L"Time critical"},
 };
 
 ThreadConfig MakeDefaultThread(size_t index);

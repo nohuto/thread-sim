@@ -4,14 +4,12 @@
 #pragma once
 
 #include "engine/config.h"
-#include "engine/validation.h"
-#include "platform/topology.h"
 
 #include <windows.h>
 
 namespace thread_sim::frame
 {
 
-bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, engine::Field field);
+bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, bool duration);
 
 }

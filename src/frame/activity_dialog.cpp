@@ -50,7 +50,17 @@ class ActivityDialog final : public win32ui::DialogWindow
   protected:
     HWND initial_focus() const override
     {
-        return FieldControl(focus_);
+        switch (focus_)
+        {
+        case engine::Field::kWorkPercent:
+            return work_;
+        case engine::Field::kPeriod:
+            return period_;
+        case engine::Field::kWaitableTimerKind:
+            return timer_;
+        default:
+            return nullptr;
+        }
     }
 
     void OnCreate() override
@@ -167,25 +177,6 @@ class ActivityDialog final : public win32ui::DialogWindow
         {
             SetEnabled(field, relevant);
             win32ui::SetTextRole(label, relevant ? win32ui::TextRole::kNormal : win32ui::TextRole::kDisabled);
-        }
-    }
-
-    HWND FieldControl(engine::Field field) const
-    {
-        switch (field)
-        {
-        case engine::Field::kWorkPercent:
-            return work_;
-        case engine::Field::kPeriod:
-            return period_;
-        case engine::Field::kWaitableTimerKind:
-            return timer_;
-        case engine::Field::kStartDelay:
-            return delay_;
-        case engine::Field::kWakeSource:
-            return wake_;
-        default:
-            return nullptr;
         }
     }
 

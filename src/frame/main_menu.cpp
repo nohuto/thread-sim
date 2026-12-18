@@ -32,17 +32,6 @@ void AppendRadio(HMENU menu, int command, const std::wstring& text)
     win32ui::AppendRadioItem(menu, static_cast<UINT_PTR>(command), text.c_str());
 }
 
-std::wstring ActivityMenuText(int command)
-{
-    if (command == cmd::kThreadActivityCustom)
-    {
-        return L"&Custom...";
-    }
-    static const wchar_t* const kTexts[] = {L"&Low", L"&Medium", L"&Busy", L"Ma&ximum"};
-    const int index = command - cmd::kThreadActivityFirst;
-    return std::wstring(kTexts[index]) + L" (" + std::to_wstring(engine::ActivityLevelWork(static_cast<engine::ActivityLevel>(index))) + L" %)";
-}
-
 constexpr win32ui::Shortcut kShortcuts[] = {
     {cmd::kFileNew, FCONTROL, 'N', L"Ctrl+N"},
     {cmd::kFileOpen, FCONTROL, 'O', L"Ctrl+O"},
@@ -89,22 +78,26 @@ std::wstring CustomValueMenuText(std::wstring_view value)
 
 HMENU BuildActivityMenu()
 {
+    constexpr const wchar_t* kTexts[] = {L"&Low", L"&Medium", L"&Busy", L"Ma&ximum"};
     HMENU menu = CreatePopupMenu();
     for (int command = cmd::kThreadActivityFirst; command <= cmd::kThreadActivityLast; ++command)
     {
-        AppendRadio(menu, command, ActivityMenuText(command));
+        const int index = command - cmd::kThreadActivityFirst;
+        const auto work = engine::ActivityLevelWork(static_cast<engine::ActivityLevel>(index));
+        AppendRadio(menu, command, std::wstring(kTexts[index]) + L" (" + std::to_wstring(work) + L" %)");
     }
     Separator(menu);
-    AppendRadio(menu, cmd::kThreadActivityCustom, ActivityMenuText(cmd::kThreadActivityCustom));
+    AppendRadio(menu, cmd::kThreadActivityCustom, L"&Custom...");
     return menu;
 }
 
 HMENU BuildPriorityMenu()
 {
     HMENU menu = CreatePopupMenu();
-    for (size_t index = 0; index < std::size(engine::kAllRelativeThreadPriorities); ++index)
+    int command = cmd::kThreadPriorityFirst;
+    for (const auto& priority : engine::kRelativeThreadPriorityNames)
     {
-        AppendRadio(menu, cmd::kThreadPriorityFirst + static_cast<int>(index), engine::DescribeRelativePriority(static_cast<int32_t>(engine::kAllRelativeThreadPriorities[index])));
+        AppendRadio(menu, command++, engine::DescribeRelativePriority(static_cast<int32_t>(priority.value)));
     }
     return menu;
 }

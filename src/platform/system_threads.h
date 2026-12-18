@@ -45,13 +45,6 @@ struct ProcessCycles
 
 Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* summary = nullptr, std::vector<ProcessCycles>* cycles = nullptr);
 
-#if defined(THREAD_SIM_DEV)
-struct SystemThreadQueryOptions
-{
-    std::function<LONG(ULONG, PVOID, ULONG, PULONG)> query_system_information;
-};
-#endif
-
 class SystemThreadQuery
 {
   public:
@@ -83,13 +76,13 @@ class SystemThreadQuery
     std::optional<uint64_t> system_cycles_;
     uint32_t processor_count_ = 0;
 #if defined(THREAD_SIM_DEV)
-    SystemThreadQueryOptions options_;
+    std::function<LONG(ULONG, PVOID, ULONG, PULONG)> query_system_information_;
     size_t returned_size_ = 0;
     int64_t last_call_ticks_ = 0;
 
   public:
-    explicit SystemThreadQuery(SystemThreadQueryOptions options)
-        : options_(std::move(options))
+    explicit SystemThreadQuery(std::function<LONG(ULONG, PVOID, ULONG, PULONG)> query)
+        : query_system_information_(std::move(query))
     {
     }
     size_t buffer_size() const noexcept

@@ -42,10 +42,6 @@ Status WriteUtf8FileAtomic(const std::wstring& path, std::wstring_view text, boo
 
 Status EnsureDirectory(const std::wstring& path)
 {
-    if (path.empty())
-    {
-        return ValidationError(L"Create directory", L"The directory path is empty.");
-    }
     switch (const DWORD code = win32ui::EnsureDirectory(path.c_str()))
     {
     case ERROR_SUCCESS:

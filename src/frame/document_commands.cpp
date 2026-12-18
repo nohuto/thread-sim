@@ -6,7 +6,6 @@
 #include "engine/config_io.h"
 #include "engine/results_export.h"
 #include "frame/window_detail.h"
-#include "platform/environment.h"
 #include "ui/dialog.h"
 
 #include <win32ui/dialog/dialog_window.h>
@@ -74,7 +73,7 @@ void MainWindow::RequestClose()
     {
         return;
     }
-    if (RunBusy())
+    if (controller_->busy())
     {
         if (!close_pending_)
         {
@@ -171,7 +170,7 @@ bool MainWindow::SaveDocument(bool save_as)
 
 void MainWindow::ExportResults()
 {
-    if (!snapshot_ || !snapshot_->final)
+    if (!snapshot_ || !engine::IsTerminal(snapshot_->state))
     {
         return;
     }
@@ -213,11 +212,6 @@ void MainWindow::ExportResults()
     engine::ExportInput input;
     input.config = &run_config_;
     input.snapshot = snapshot_.get();
-    input.topology = &environment_.topology;
-    if (!snapshot_ || !snapshot_->environment)
-    {
-        input.environment = platform::QueryEnvironment();
-    }
     input.app_version = THREAD_SIM_VERSION_TEXT;
     const auto exported = engine::ExportResults(base, input);
     if (!exported)

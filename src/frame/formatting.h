@@ -19,11 +19,6 @@ namespace thread_sim::frame
 std::wstring ThreadStateText(const engine::ThreadSnapshot& thread, uint32_t windows_build);
 std::wstring DescribeActivity(const engine::ActivityConfig& activity, bool uses_shared_mutex);
 std::wstring DescribeDuration(uint32_t seconds);
-inline std::wstring DescribeDuration(std::optional<uint32_t> seconds)
-{
-    return seconds ? DescribeDuration(*seconds) : L"Unlimited";
-}
-
 std::wstring DescribeInterval(uint32_t milliseconds);
 std::wstring DescribeCpuSetIds(const std::vector<uint32_t>& ids);
 std::wstring DescribeSampleValue(const engine::ThreadSample& sample, int64_t value);

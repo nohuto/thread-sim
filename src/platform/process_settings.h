@@ -13,7 +13,6 @@ namespace thread_sim::platform
 
 struct ProcessSettings
 {
-    DWORD priority_class = 0;
     uint16_t group = 0;
     uint64_t affinity = 0;
     uint64_t system_affinity = 0;

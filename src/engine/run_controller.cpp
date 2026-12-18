@@ -66,19 +66,17 @@ RunContext::RunContext(const RunPlan& plan, SnapshotMailbox* mailbox, std::share
 {
 }
 
-bool RunContext::Initialize()
+platform::Status RunContext::Initialize()
 {
     stop_event_.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!stop_event_)
     {
-        init_error_ = platform::LastWin32Error(L"CreateEventW (stop)");
-        return false;
+        return platform::LastWin32Error(L"CreateEventW (stop)");
     }
     request_event_.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     if (!request_event_)
     {
-        init_error_ = platform::LastWin32Error(L"CreateEventW (requests)");
-        return false;
+        return platform::LastWin32Error(L"CreateEventW (requests)");
     }
     const size_t count = plan_.config.threads.size();
     thread_events_.resize(count);
@@ -87,17 +85,13 @@ bool RunContext::Initialize()
         event.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
         if (!event)
         {
-            init_error_ = platform::LastWin32Error(L"CreateEventW (thread request)");
-            return false;
+            return platform::LastWin32Error(L"CreateEventW (thread request)");
         }
     }
+    static_assert(static_cast<uint8_t>(ThreadRequest::kRun) == 0);
     desired_ = std::make_unique<std::atomic<uint8_t>[]>(count);
-    for (size_t index = 0; index < count; ++index)
-    {
-        desired_[index].store(static_cast<uint8_t>(ThreadRequest::kRun), std::memory_order_relaxed);
-    }
     live_change_counts_.resize(count);
-    return true;
+    return platform::Status::Ok();
 }
 
 HANDLE RunContext::ThreadEvent(size_t thread) const noexcept
@@ -137,7 +131,6 @@ void RunContext::Publish(RunSnapshot snapshot)
     }
     snapshot.generation = plan_.generation;
     snapshot.sequence = ++sequence_;
-    snapshot.final = IsTerminal(snapshot.state);
     snapshot.threads.resize(plan_.config.threads.size());
     {
         std::lock_guard lock(policy_mutex_);
@@ -164,11 +157,11 @@ void RunContext::Publish(RunSnapshot snapshot)
     {
         snapshot.origin_qpc = origin_qpc_.load(std::memory_order_acquire);
     }
-    if (snapshot.final && snapshot.end_qpc == 0)
+    const bool final = IsTerminal(snapshot.state);
+    if (final && snapshot.end_qpc == 0)
     {
         snapshot.end_qpc = platform::QpcClock::Now();
     }
-    const bool final = snapshot.final;
     auto shared = std::make_shared<const RunSnapshot>(std::move(snapshot));
     last_ = shared;
     mailbox_->Publish(std::move(shared));
@@ -375,9 +368,9 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
     {
         return platform::InternalError(L"Start run", L"No execution backend is available.");
     }
-    if (!state->context.Initialize())
+    if (auto status = state->context.Initialize(); !status)
     {
-        return state->context.initialization_error();
+        return status;
     }
 
     generation_ = plan.generation;
@@ -397,8 +390,7 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
     if (thread == 0)
     {
         const platform::Error error = platform::CrtError(errno, L"_beginthreadex (run coordinator)");
-        const auto last = state_->context.last_published();
-        RunSnapshot failed = last ? *last : RunSnapshot{};
+        RunSnapshot failed = *state_->context.last_published();
         failed.state = RunState::kFailed;
         failed.ended_utc = UtcNowIso8601();
         failed.failure = error;
@@ -447,8 +439,7 @@ void RunController::Coordinate(CoordinatorState& state)
     if (!state.context.published_final())
     {
         // derive failure from the last published state to preserve final samples
-        const auto last = state.context.last_published();
-        RunSnapshot failed = last ? *last : RunSnapshot{};
+        RunSnapshot failed = *state.context.last_published();
         failed.state = RunState::kFailed;
         failed.run_id = state.plan.run_id;
         failed.started_utc = state.plan.started_utc;
@@ -459,27 +450,11 @@ void RunController::Coordinate(CoordinatorState& state)
     }
 }
 
-void RunController::RequestSuspend(std::span<const uint32_t> threads)
+void RunController::RequestThreads(std::span<const uint32_t> threads, ThreadRequest request)
 {
     if (state_)
     {
-        state_->context.RequestThreads(threads, ThreadRequest::kSuspend);
-    }
-}
-
-void RunController::RequestResume(std::span<const uint32_t> threads)
-{
-    if (state_)
-    {
-        state_->context.RequestThreads(threads, ThreadRequest::kRun);
-    }
-}
-
-void RunController::RequestStop(std::span<const uint32_t> threads)
-{
-    if (state_)
-    {
-        state_->context.RequestThreads(threads, ThreadRequest::kStop);
+        state_->context.RequestThreads(threads, request);
     }
 }
 

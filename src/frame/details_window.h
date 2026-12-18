@@ -53,13 +53,11 @@ class DetailsWindow final : public win32ui::DialogWindow
     void FitColumns();
 
     uint64_t thread_key_ = 0;
-    // borrowed only while opening the window
     const DetailsContent* opening_ = nullptr;
     std::wstring title_;
     HWND list_ = nullptr;
     win32ui::TextRows rows_;
     std::array<int, 4> wanted_ = {};
-    // dpi of the column widths, zero until measured
     UINT wanted_dpi_ = 0;
     int sort_column_ = -1;
     bool sort_ascending_ = true;

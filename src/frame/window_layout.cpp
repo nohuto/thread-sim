@@ -39,7 +39,10 @@ bool MainWindow::CreateChildren()
         window->SaveSettings();
     },
                                 this);
-    table_.Create(hwnd_, ids::kThreadTable);
+    if (!table_.Create(hwnd_, ids::kThreadTable))
+    {
+        return false;
+    }
     status_hooks_.frame = win32ui::ThemeDialogHooks();
     status_hooks_.context = this;
     // other parts show their full text when truncated
@@ -51,14 +54,7 @@ bool MainWindow::CreateChildren()
     children_ready_ = true;
     ShowBars();
     ApplyFontsAndMetrics();
-    if (settings_.column_widths_dip.empty())
-    {
-        table_.ResetColumns(dpi_);
-    }
-    else
-    {
-        table_.SetColumnWidths(settings_.column_widths_dip, dpi_);
-    }
+    table_.SetColumnWidths(settings_.column_widths_dip, dpi_);
     ApplyTheme();
     post_target_.store(hwnd_, std::memory_order_release);
 
@@ -144,7 +140,6 @@ void MainWindow::Layout()
     GetWindowRect(status_, &status_rect);
     const int status_height = settings_.show_status_bar ? status_rect.bottom - status_rect.top : 0;
     SetWindowPos(table_.hwnd(), nullptr, 0, toolbar_height, width, std::max(0, height - status_height - toolbar_height), flags);
-    // status text needs the parts laid out on resize
     UpdateStatus();
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE | RDW_UPDATENOW);
 }

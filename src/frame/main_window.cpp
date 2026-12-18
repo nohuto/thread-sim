@@ -49,6 +49,7 @@ namespace
 constexpr wchar_t kMainWindowClass[] = L"thread-sim.MainWindow";
 constexpr UINT kSnapshotMessage = WM_APP + 1;
 constexpr wchar_t kCopyFailed[] = L"Could not copy to the clipboard";
+constexpr wchar_t kSettingsFile[] = L"settings.json";
 
 }
 
@@ -114,9 +115,9 @@ MainWindow::MainWindow(const AppOptions& options, ApplicationEnvironment environ
         return engine::MakeWorkloadBackend(workload);
     };
     controller_ = std::make_unique<engine::RunController>(std::move(factory), this);
-    if (!environment_.settings_path.empty())
+    if (!environment_.data_dir.empty())
     {
-        if (auto loaded = LoadUiSettings(environment_.settings_path))
+        if (auto loaded = LoadUiSettings(win32ui::JoinPath(environment_.data_dir, kSettingsFile)))
         {
             settings_ = loaded.value();
         }
@@ -285,6 +286,24 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             return TRUE;
         }
         break;
+    case WM_ENTERMENULOOP:
+        if (!wparam)
+        {
+            menu_scope_.emplace();
+        }
+        break;
+    case WM_EXITMENULOOP:
+        if (!wparam)
+        {
+            menu_scope_.reset();
+        }
+        break;
+    case WM_CANCELMODE:
+        if (win32ui::ModalDepth() > 0 && ListView_GetEditControl(table_.hwnd()))
+        {
+            ListView_CancelEditLabel(table_.hwnd());
+        }
+        break;
     case WM_INITMENUPOPUP:
         {
             if (HIWORD(lparam))
@@ -378,7 +397,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             if (header->hwndFrom == table_.hwnd() && header->code == LVN_BEGINLABELEDITW)
             {
                 const int thread = table_.ThreadAt(reinterpret_cast<NMLVDISPINFOW*>(lparam)->item.iItem);
-                const bool allowed = thread >= 0 && !RunBusy();
+                const bool allowed = thread >= 0 && !controller_->busy() && win32ui::ModalDepth() == 0;
                 if (allowed)
                 {
                     if (HWND edit = ListView_GetEditControl(table_.hwnd()))
@@ -394,7 +413,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             if (header->hwndFrom == table_.hwnd() && header->code == LVN_ENDLABELEDITW)
             {
                 const auto* edit = reinterpret_cast<NMLVDISPINFOW*>(lparam);
-                if (edit->item.pszText)
+                if (edit->item.pszText && win32ui::ModalDepth() == 0)
                 {
                     RenameThread(table_.ThreadAt(edit->item.iItem), edit->item.pszText);
                 }
@@ -455,12 +474,12 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         {
             OnSnapshotReady();
             // if polling starts it can also reap on shutdown when the reap timer fails
-            if (!RunBusy() && !close_pending_)
+            if (!controller_->busy() && !close_pending_)
             {
                 KillTimer(hwnd_, kPollTimer);
                 return 0;
             }
-            if (RunBusy() && (!snapshot_ || !snapshot_->final))
+            if (controller_->busy() && (!snapshot_ || !engine::IsTerminal(snapshot_->state)))
             {
                 return 0;
             }
@@ -517,20 +536,15 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         break;
     case WM_SETTINGCHANGE:
-        if (wparam == SPI_SETNONCLIENTMETRICS)
+    case WM_SYSCOLORCHANGE:
+    case WM_THEMECHANGED:
+        if (message == WM_SETTINGCHANGE && wparam == SPI_SETNONCLIENTMETRICS)
         {
             ReplaceFonts(dpi_);
             ApplyTheme();
             Layout();
         }
         else if (win32ui::ThemeMessage(message, lparam))
-        {
-            ApplyTheme();
-        }
-        break;
-    case WM_SYSCOLORCHANGE:
-    case WM_THEMECHANGED:
-        if (win32ui::ThemeMessage(message, lparam))
         {
             ApplyTheme();
         }
@@ -563,28 +577,18 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     return DefWindowProcW(hwnd_, message, wparam, lparam);
 }
 
-bool MainWindow::RunBusy() const
-{
-    return controller_->busy();
-}
-
 bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) const
 {
-    const bool busy = RunBusy();
+    const bool busy = controller_->busy();
     const bool active = RunLive();
     auto any_state = [&](std::initializer_list<engine::ThreadRunState> states) {
         if (!snapshot_)
         {
             return false;
         }
-        for (uint32_t thread : selected)
-        {
-            if (thread < snapshot_->threads.size() && std::find(states.begin(), states.end(), snapshot_->threads[thread].state) != states.end())
-            {
-                return true;
-            }
-        }
-        return false;
+        return std::ranges::any_of(selected, [&](uint32_t thread) {
+            return thread < snapshot_->threads.size() && std::ranges::find(states, snapshot_->threads[thread].state) != states.end();
+        });
     };
     switch (id)
     {
@@ -595,7 +599,7 @@ bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) c
     case cmd::kFileSaveAs:
         return true;
     case cmd::kFileExport:
-        return snapshot_ != nullptr && snapshot_->final;
+        return snapshot_ && engine::IsTerminal(snapshot_->state);
     case cmd::kEditCopy:
         return table_.SelectedCount() > 0;
     case cmd::kEditCopyIds:
@@ -679,7 +683,7 @@ bool MainWindow::CommandChecked(int id, const std::vector<uint32_t>& selected) c
     const engine::ThreadConfig* thread = representative >= 0 ? &config_.threads[static_cast<size_t>(representative)] : nullptr;
     if (id >= cmd::kThreadPriorityFirst && id <= cmd::kThreadPriorityLast)
     {
-        return thread && thread->scheduling.relative_priority == engine::kAllRelativeThreadPriorities[id - cmd::kThreadPriorityFirst];
+        return thread && thread->scheduling.relative_priority == engine::kRelativeThreadPriorityNames[id - cmd::kThreadPriorityFirst].value;
     }
     if (id >= cmd::kThreadActivityFirst && id <= cmd::kThreadActivityLast)
     {
@@ -745,7 +749,7 @@ std::wstring MainWindow::CommandText(int id) const
     switch (id)
     {
     case cmd::kRunDurationCustom:
-        return CustomValueMenuText(CommandChecked(id, {}) ? DescribeDuration(config_.duration_s) : std::wstring());
+        return CustomValueMenuText(CommandChecked(id, {}) ? DescribeDuration(*config_.duration_s) : std::wstring());
     case cmd::kViewUpdateSpeedCustom:
         return CustomValueMenuText(CommandChecked(id, {}) ? DescribeInterval(config_.sample_interval_ms) : std::wstring());
     default:
@@ -775,7 +779,7 @@ void MainWindow::UpdateStatus()
 {
     std::wstring state = L"Idle";
     std::wstring process_cpu;
-    if (snapshot_ && snapshot_->generation == ui_generation_)
+    if (snapshot_)
     {
         state = engine::RunStateLabel(snapshot_->state);
         const std::wstring elapsed = platform::FormatFixed(static_cast<double>(snapshot_->elapsed_us) / 1e6, 1);
@@ -876,7 +880,7 @@ void MainWindow::Revalidate()
 void MainWindow::OnConfigChanged(bool structural)
 {
     Revalidate();
-    if (snapshot_ && !RunBusy())
+    if (snapshot_ && !controller_->busy())
     {
         results_stale_ = true;
     }
@@ -1058,10 +1062,7 @@ bool MainWindow::PreTranslate(MSG* message)
     }
     if (message->message == WM_KEYDOWN && message->wParam == VK_TAB)
     {
-        if (IsDialogMessageW(hwnd_, message))
-        {
-            return true;
-        }
+        return IsDialogMessageW(hwnd_, message) != FALSE;
     }
     return false;
 }
@@ -1088,10 +1089,8 @@ void MainWindow::OnCommand(int id)
         }
         break;
     case cmd::kFileSave:
-        SaveDocument(false);
-        break;
     case cmd::kFileSaveAs:
-        SaveDocument(true);
+        SaveDocument(id == cmd::kFileSaveAs);
         break;
     case cmd::kFileExport:
         ExportResults();
@@ -1113,19 +1112,15 @@ void MainWindow::OnCommand(int id)
         win32ui::SelectAllListItems(table_.hwnd());
         break;
     case cmd::kThreadAdd:
-        AddThread(false);
-        break;
     case cmd::kThreadDuplicate:
-        AddThread(true);
+        AddThread(id == cmd::kThreadDuplicate);
         break;
     case cmd::kThreadRemove:
         RemoveThreads();
         break;
     case cmd::kThreadMoveUp:
-        MoveThread(-1);
-        break;
     case cmd::kThreadMoveDown:
-        MoveThread(1);
+        MoveThread(id == cmd::kThreadMoveUp ? -1 : 1);
         break;
     case cmd::kThreadRename:
         table_.BeginRename(static_cast<int>(table_.SelectedThreads().front()));
@@ -1154,13 +1149,13 @@ void MainWindow::OnCommand(int id)
         StartRun();
         break;
     case cmd::kRunSuspend:
-        controller_->RequestSuspend(table_.SelectedThreads());
+        controller_->RequestThreads(table_.SelectedThreads(), engine::ThreadRequest::kSuspend);
         break;
     case cmd::kRunResume:
-        controller_->RequestResume(table_.SelectedThreads());
+        controller_->RequestThreads(table_.SelectedThreads(), engine::ThreadRequest::kRun);
         break;
     case cmd::kRunStopSelected:
-        controller_->RequestStop(table_.SelectedThreads());
+        controller_->RequestThreads(table_.SelectedThreads(), engine::ThreadRequest::kStop);
         break;
     case cmd::kRunStopAll:
         controller_->RequestStopAll();
@@ -1168,7 +1163,7 @@ void MainWindow::OnCommand(int id)
         break;
     case cmd::kRunDurationCustom:
     case cmd::kViewUpdateSpeedCustom:
-        if (ShowRunValueDialog(hwnd_, &config_, id == cmd::kRunDurationCustom ? engine::Field::kRunDuration : engine::Field::kSampleInterval) && hwnd_)
+        if (ShowRunValueDialog(hwnd_, &config_, id == cmd::kRunDurationCustom) && hwnd_)
         {
             OnConfigChanged(false);
         }
@@ -1203,7 +1198,7 @@ void MainWindow::OnCommand(int id)
         break;
     case cmd::kViewRefresh:
         RefreshEnvironment();
-        if (RunBusy())
+        if (controller_->busy())
         {
             controller_->RequestSample();
         }
@@ -1223,15 +1218,14 @@ void MainWindow::OnCommand(int id)
         SaveSettings();
         break;
     case cmd::kViewToolbar:
-        settings_.show_toolbar = !settings_.show_toolbar;
-        ShowBars();
-        SaveSettings();
-        break;
     case cmd::kViewStatusBar:
-        settings_.show_status_bar = !settings_.show_status_bar;
-        ShowBars();
-        SaveSettings();
-        break;
+        {
+            bool& shown = id == cmd::kViewToolbar ? settings_.show_toolbar : settings_.show_status_bar;
+            shown = !shown;
+            ShowBars();
+            SaveSettings();
+            break;
+        }
     case cmd::kHelpAbout:
         ShowAbout();
         break;
@@ -1246,7 +1240,7 @@ void MainWindow::OnCommand(int id)
     default:
         if (id >= cmd::kThreadPriorityFirst && id <= cmd::kThreadPriorityLast)
         {
-            SetThreadRelativePriority(engine::kAllRelativeThreadPriorities[id - cmd::kThreadPriorityFirst]);
+            SetThreadRelativePriority(engine::kRelativeThreadPriorityNames[id - cmd::kThreadPriorityFirst].value);
         }
         else if (id >= cmd::kThreadActivityFirst && id <= cmd::kThreadActivityLast)
         {
@@ -1350,7 +1344,7 @@ void MainWindow::OnSnapshot()
     {
         return;
     }
-    const bool was_final = snapshot_ && snapshot_->final;
+    const bool was_final = snapshot_ && engine::IsTerminal(snapshot_->state);
     snapshot_ = std::move(snapshot);
     table_.SetData(&config_, snapshot_);
     if (settings_.show_all_threads && snapshot_->other_threads)
@@ -1363,7 +1357,7 @@ void MainWindow::OnSnapshot()
     }
     table_.RefreshVisible();
     UpdateDetails();
-    if (snapshot_->final && !was_final)
+    if (engine::IsTerminal(snapshot_->state) && !was_final)
     {
         OnRunFinished();
     }
@@ -1538,45 +1532,32 @@ void MainWindow::ShowDurationMenu(const RECT& button)
 
 bool MainWindow::ThreadSettingEditable(const std::vector<uint32_t>& selected) const
 {
-    if (selected.empty() || RunBusy())
+    if (selected.empty() || controller_->busy())
     {
         return false;
     }
-    for (uint32_t thread : selected)
-    {
-        if (thread >= config_.threads.size())
-        {
-            return false;
-        }
-    }
-    return true;
+    return std::ranges::all_of(selected, [&](uint32_t thread) { return thread < config_.threads.size(); });
 }
 
 bool MainWindow::RunLive() const
 {
-    return snapshot_ && snapshot_->generation == ui_generation_ && !snapshot_->final &&
-           (snapshot_->state == engine::RunState::kStarting || snapshot_->state == engine::RunState::kActive);
+    return snapshot_ && (snapshot_->state == engine::RunState::kStarting || snapshot_->state == engine::RunState::kActive);
 }
 
 bool MainWindow::ThreadPolicyEditable(const std::vector<uint32_t>& selected) const
 {
-    if (!RunBusy())
+    if (!controller_->busy())
     {
         return ThreadSettingEditable(selected);
     }
-    // live changes use the thread order captured at start, moving or removing rows would shift indices
+    // live changes use config order at start, independent of table sorting
     if (selected.empty() || !RunLive() || config_.threads.size() != run_config_.threads.size())
     {
         return false;
     }
-    for (uint32_t thread : selected)
-    {
-        if (thread >= run_config_.threads.size() || !run_config_.threads[thread].active)
-        {
-            return false;
-        }
-    }
-    return true;
+    return std::ranges::all_of(selected, [&](uint32_t thread) {
+        return thread < run_config_.threads.size() && run_config_.threads[thread].active;
+    });
 }
 
 void MainWindow::ApplyLivePolicy(const std::vector<uint32_t>& threads)
@@ -1676,7 +1657,7 @@ void MainWindow::EditThreadActivity(engine::Field focus)
 
 void MainWindow::RenameThread(int thread, std::wstring name)
 {
-    if (thread < 0 || static_cast<size_t>(thread) >= config_.threads.size() || RunBusy())
+    if (thread < 0 || static_cast<size_t>(thread) >= config_.threads.size() || controller_->busy())
     {
         return;
     }
@@ -1960,15 +1941,13 @@ void MainWindow::ShowAllThreads(bool show)
     controller_->SetSampleOtherThreads(show);
     if (!show)
     {
-        KillTimer(hwnd_, kOtherThreadsTimer);
-        other_threads_interval_ms_ = 0;
-        other_sampler_.Reset();
+        SampleOtherThreads();
         table_.SetOtherThreads(nullptr);
         table_.RefreshVisible();
         UpdateStatus();
         return;
     }
-    if (RunBusy())
+    if (controller_->busy())
     {
         controller_->RequestSample();
         return;
@@ -1978,7 +1957,7 @@ void MainWindow::ShowAllThreads(bool show)
 
 void MainWindow::SampleOtherThreads()
 {
-    if (!settings_.show_all_threads || RunBusy() || other_sampling_paused_)
+    if (!settings_.show_all_threads || controller_->busy() || other_sampling_paused_)
     {
         KillTimer(hwnd_, kOtherThreadsTimer);
         other_threads_interval_ms_ = 0;
@@ -2019,7 +1998,7 @@ void MainWindow::FollowSampleInterval()
 
 void MainWindow::SaveSettings(bool report_failure)
 {
-    if (environment_.settings_path.empty() || !hwnd_)
+    if (environment_.data_dir.empty() || !hwnd_)
     {
         return;
     }
@@ -2035,7 +2014,7 @@ void MainWindow::SaveSettings(bool report_failure)
     {
         settings_.column_widths_dip = table_.ColumnWidthsDip(dpi_);
     }
-    const platform::Status status = SaveUiSettings(environment_.settings_path, settings_);
+    const platform::Status status = SaveUiSettings(win32ui::JoinPath(environment_.data_dir, kSettingsFile), settings_);
     if (!status && report_failure)
     {
         ShowError(hwnd_, L"Save settings", L"The settings could not be saved.", status.error());

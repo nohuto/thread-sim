@@ -56,7 +56,6 @@ struct Thread
     win32ui::UniqueHandle handle;
     win32ui::UniqueHandle timer;
     win32ui::UniqueHandle wake_event;
-    uint32_t id = 0;
     SchedulingConfig requested_scheduling;
     ThreadAffinityConfig requested_affinity;
     GROUP_AFFINITY initial_affinity{};
@@ -554,7 +553,6 @@ class Execution
         }
         thread.suspended = true;
         observed.thread_id = id;
-        thread.id = id;
         const std::wstring name = L"WorkerThread " + std::to_wstring(thread.index + 1) + L": " + config.name;
         const DWORD named = win32ui::NameThread(thread.handle.get(), name.c_str());
         if (named != ERROR_SUCCESS)
@@ -568,20 +566,11 @@ class Execution
             force_failure = options_.forced_setting;
         }
 #endif
-        auto policy = ApplyThreadPolicy(thread.handle.get(), config, thread.index, observed.applied, force_failure);
+        auto policy = ApplyThreadPolicy(thread.handle.get(), config, thread.index, observed.applied, force_failure, &observed.error);
         if (!policy)
         {
             base_.failure = policy.error();
             observed.state = ThreadRunState::kFailed;
-            const auto& applied = observed.applied;
-            for (const auto* outcome : {&applied.group_affinity, &applied.selected_cpu_sets, &applied.ideal_processor, &applied.relative_priority, &applied.priority_boost})
-            {
-                if (outcome->attempted && !outcome->succeeded)
-                {
-                    observed.error = outcome->error;
-                    break;
-                }
-            }
             return false;
         }
         return true;
@@ -716,7 +705,7 @@ class Execution
                 {
                     continue;
                 }
-                // posted wakes would pile up in the queue of a suspended or pending worker
+                // queued wakes can be stale by the time a worker resumes
                 const ThreadRunState state = thread.counters.state.load(std::memory_order_relaxed);
                 const bool takes_wake = context_.Desired(thread.index) != ThreadRequest::kSuspend && state != ThreadRunState::kPending && state != ThreadRunState::kSuspending;
                 if (now >= entry.schedule.Boundary(entry.next))
@@ -729,7 +718,7 @@ class Execution
                         Warn(thread, platform::LastWin32Error(L"SetEvent (activity wake)"));
                     }
                     else if (takes_wake && !event && !thread.wake_posted.exchange(true, std::memory_order_acq_rel) &&
-                             !PostThreadMessageW(thread.id, WM_APP, static_cast<WPARAM>(due), 0))
+                             !PostThreadMessageW(base_.threads[thread.index].thread_id, WM_APP, static_cast<WPARAM>(due), 0))
                     {
                         thread.wake_posted.store(false, std::memory_order_release);
                         Warn(thread, platform::LastWin32Error(L"PostThreadMessageW (activity wake)"));
@@ -1230,7 +1219,7 @@ class Execution
         const auto system = system_query_.Query(GetCurrentProcessId());
         const int64_t queried = QpcClock::Now();
         MeasureCycleRate();
-        // join keeps the last live cpu values only when both cycle reads succeed
+        // join can keep the last live cpu values while both cycle totals are available
         const auto system_cycles = system ? system_query_.system_cycles() : std::nullopt;
         const bool advance = system_cycles && !joining_ && (!cpu_system_cycles_ || started - cpu_qpc_ >= QpcClock::Frequency() / 20);
         const uint64_t system_delta = advance && cpu_system_cycles_ ? *system_cycles - *cpu_system_cycles_ : 0;

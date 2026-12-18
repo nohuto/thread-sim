@@ -188,8 +188,8 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
         ULONG returned = 0;
 #if defined(THREAD_SIM_DEV)
         const int64_t started = QpcClock::Now();
-        const LONG status = options_.query_system_information
-                                ? options_.query_system_information(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned)
+        const LONG status = query_system_information_
+                                ? query_system_information_(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned)
                                 : query(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
         last_call_ticks_ = QpcClock::Now() - started;
         returned_size_ = returned;

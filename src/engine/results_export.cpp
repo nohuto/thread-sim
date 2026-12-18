@@ -162,17 +162,16 @@ std::wstring Number(const std::optional<T>& value)
     return value ? std::to_wstring(*value) : L"";
 }
 
-std::wstring Mask(uint64_t mask)
-{
-    return platform::FormatHex(mask, 16);
-}
-
 template <typename T>
 void WriteOptional(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<T>& value)
 {
     if (!value)
     {
         writer.Null(key);
+    }
+    else if constexpr (std::is_same_v<T, bool>)
+    {
+        writer.Bool(key, *value);
     }
     else if constexpr (std::is_signed_v<T>)
     {
@@ -200,26 +199,6 @@ void WriteLatency(win32ui::JsonWriter& writer, const std::wstring& prefix, const
     measured ? writer.Signed(prefix + L"_p50_us", latency->p50_us) : writer.Null(prefix + L"_p50_us");
     measured ? writer.Signed(prefix + L"_p99_us", latency->p99_us) : writer.Null(prefix + L"_p99_us");
     measured ? writer.Signed(prefix + L"_max_us", latency->max_us) : writer.Null(prefix + L"_max_us");
-}
-
-const wchar_t* StateKey(RunState state)
-{
-    switch (state)
-    {
-    case RunState::kIdle:
-        return L"idle";
-    case RunState::kStarting:
-        return L"starting";
-    case RunState::kActive:
-        return L"active";
-    case RunState::kStopping:
-        return L"stopping";
-    case RunState::kCompleted:
-        return L"completed";
-    case RunState::kFailed:
-        return L"failed";
-    }
-    return L"unknown";
 }
 
 void WriteError(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<platform::Error>& error);
@@ -302,14 +281,14 @@ std::wstring BuildThreadResultsCsv(const ExportInput& input)
         row.push_back(AffinityModeKey(affinity_config.mode));
         const bool affinity = affinity_config.mode == AffinityMode::kGroupAffinity;
         row.push_back(affinity ? std::to_wstring(affinity_config.group_affinity.group) : L"");
-        row.push_back(affinity ? Mask(affinity_config.group_affinity.mask) : L"");
+        row.push_back(affinity ? win32ui::FormatHex(affinity_config.group_affinity.mask, 16) : L"");
         row.push_back(affinity ? platform::FormatMaskList(affinity_config.group_affinity.mask) : L"");
         row.push_back(affinity_config.mode == AffinityMode::kCpuSets ? Ids(affinity_config.selected_cpu_set_ids) : L"");
         row.push_back(applied ? OkText(applied->group_affinity) : L"");
         row.push_back(applied ? OkText(applied->selected_cpu_sets) : L"");
         const bool group_affinity_readback = applied && applied->group_affinity_readback;
         row.push_back(group_affinity_readback ? std::to_wstring(applied->group_affinity_readback->group) : L"");
-        row.push_back(group_affinity_readback ? Mask(applied->group_affinity_readback->mask) : L"");
+        row.push_back(group_affinity_readback ? win32ui::FormatHex(applied->group_affinity_readback->mask, 16) : L"");
         row.push_back(group_affinity_readback ? platform::FormatMaskList(applied->group_affinity_readback->mask) : L"");
         row.push_back(applied && applied->selected_cpu_set_ids_readback ? Ids(*applied->selected_cpu_set_ids_readback) : L"");
         row.push_back(affinity_config.ideal_processor_enabled ? std::to_wstring(affinity_config.ideal_processor.group) : L"");
@@ -385,7 +364,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
         const uint32_t build = snapshot.environment ? snapshot.environment->windows_build : input.environment.windows_build;
         snapshot.coordinator_time_critical ? writer.String(L"coordinator_thread_priority", L"time_critical") : writer.Null(L"coordinator_thread_priority");
         writer.String(L"run_id", snapshot.run_id);
-        writer.String(L"state", StateKey(snapshot.state));
+        writer.String(L"state", RunStateKey(snapshot.state));
         writer.String(L"started_utc", snapshot.started_utc);
         writer.String(L"ended_utc", snapshot.ended_utc);
         writer.Number(L"elapsed_s", static_cast<double>(snapshot.elapsed_us) / 1e6, 6);
@@ -435,11 +414,11 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
             }
             writer.BeginObject(L"readback");
             WriteOptional(writer, L"relative_priority_value", thread.applied.relative_priority_readback);
-            thread.applied.priority_boost_disabled_readback ? writer.Bool(L"priority_boost_disabled", *thread.applied.priority_boost_disabled_readback) : writer.Null(L"priority_boost_disabled");
+            WriteOptional(writer, L"priority_boost_disabled", thread.applied.priority_boost_disabled_readback);
             if (thread.applied.group_affinity_readback)
             {
                 writer.Unsigned(L"group_affinity_group", thread.applied.group_affinity_readback->group);
-                writer.String(L"group_affinity_mask", Mask(thread.applied.group_affinity_readback->mask));
+                writer.String(L"group_affinity_mask", win32ui::FormatHex(thread.applied.group_affinity_readback->mask, 16));
             }
             if (thread.applied.selected_cpu_set_ids_readback)
             {
@@ -465,14 +444,9 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
             WriteOptional(writer, L"missed_periods", thread.missed_periods);
             WriteOptional(writer, L"overruns", thread.overruns);
             WriteLatency(writer, L"wake_lateness", thread.wake_lateness);
-            if (input.config && thread.index < input.config->threads.size())
-            {
-                writer.Bool(L"requested_shared_mutex", input.config->threads[thread.index].uses_shared_mutex);
-            }
-            else
-            {
-                writer.Null(L"requested_shared_mutex");
-            }
+            const bool configured = input.config && thread.index < input.config->threads.size();
+            const auto shared_mutex = configured ? std::optional(input.config->threads[thread.index].uses_shared_mutex) : std::nullopt;
+            WriteOptional(writer, L"requested_shared_mutex", shared_mutex);
             WriteLatency(writer, L"mutex_wait", thread.mutex_wait);
             const auto priority = SummarizePriority(thread.running_priority);
             WriteOptional(writer, L"running_priority_reads", priority.reads);
@@ -525,22 +499,8 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     writer.String(L"processor_name", environment.processor_name);
     writer.Unsigned(L"process_id", environment.process_id);
     writer.String(L"process_priority_class", environment.priority_class ? platform::PriorityClassKey(*environment.priority_class) : L"unknown");
-    if (environment.on_ac_power)
-    {
-        writer.Bool(L"on_ac_power", *environment.on_ac_power);
-    }
-    else
-    {
-        writer.Null(L"on_ac_power");
-    }
-    if (environment.hypervisor_present_cpuid)
-    {
-        writer.Bool(L"hypervisor_present_cpuid", *environment.hypervisor_present_cpuid);
-    }
-    else
-    {
-        writer.Null(L"hypervisor_present_cpuid");
-    }
+    WriteOptional(writer, L"on_ac_power", environment.on_ac_power);
+    WriteOptional(writer, L"hypervisor_present_cpuid", environment.hypervisor_present_cpuid);
     writer.String(L"hypervisor_note", L"CPUID hypervisor-present bit, also set on bare metal when virtualization-based security is enabled.");
     if (environment.process_affinity_mask && environment.system_affinity_mask)
     {

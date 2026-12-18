@@ -507,19 +507,6 @@ Result<std::vector<std::byte>> QueryRecords(std::wstring_view operation, Query q
     return InternalError(operation, L"Required size kept growing across retries.");
 }
 
-Result<std::vector<std::byte>> QueryLogicalProcessorRecords()
-{
-    return QueryRecords(L"GetLogicalProcessorInformationEx", [](std::byte* data, DWORD* length) { return GetLogicalProcessorInformationEx(RelationAll, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(data), length); });
-}
-
-Result<std::vector<std::byte>> QuerySystemCpuSetRecords()
-{
-    return QueryRecords(L"GetSystemCpuSetInformation", [](std::byte* data, DWORD* length) {
-        // passing the current process lets the query identify its cpu set reservations
-        return GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(data), *length, length, GetCurrentProcess(), 0);
-    });
-}
-
 }
 
 Result<std::vector<uint32_t>> QueryProcessDefaultCpuSets()
@@ -588,13 +575,18 @@ std::vector<uint8_t> Topology::EfficiencyClasses() const
 
 Result<Topology> QueryTopology()
 {
-    auto information = QueryLogicalProcessorRecords();
+    auto information = QueryRecords(L"GetLogicalProcessorInformationEx", [](std::byte* data, DWORD* length) {
+        return GetLogicalProcessorInformationEx(RelationAll, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(data), length);
+    });
     if (!information)
     {
         return std::move(information).error();
     }
     std::vector<std::wstring> warnings;
-    auto cpu_sets = QuerySystemCpuSetRecords();
+    auto cpu_sets = QueryRecords(L"GetSystemCpuSetInformation", [](std::byte* data, DWORD* length) {
+        // passing the current process lets the query identify its cpu set reservations
+        return GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(data), *length, length, GetCurrentProcess(), 0);
+    });
     if (!cpu_sets)
     {
         warnings.push_back(L"CPU Sets unavailable: " + cpu_sets.error().Describe());

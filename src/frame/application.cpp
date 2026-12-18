@@ -7,7 +7,6 @@
 #include "frame/processor_picker.h"
 #include "platform/file_io.h"
 #include "resource.h"
-#include "ui/controls.h"
 
 #include <win32ui/dialog/dialog_window.h>
 #include <win32ui/gdi/fonts.h>
@@ -19,8 +18,6 @@
 
 namespace thread_sim::frame
 {
-
-using namespace ui;
 
 namespace
 {
@@ -50,15 +47,10 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
         {
             if (!options.data_dir.empty())
             {
-                // explicit data directories must be usable, no silent fallback
                 return Fail(L"The data directory cannot be used:\n" + status.error().Describe());
             }
             environment.data_dir.clear();
         }
-    }
-    if (!environment.data_dir.empty())
-    {
-        environment.settings_path = win32ui::JoinPath(environment.data_dir, L"settings.json");
     }
 
 #if defined(THREAD_SIM_DEV)

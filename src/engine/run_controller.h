@@ -142,11 +142,7 @@ class RunContext
     void RecordLiveChange(LiveChange change);
     // setter runs under the log lock, so a change is either logged or made after the log closed, value is read after it to name what Windows applied
     platform::Status ApplyProcessChange(std::wstring setting, const std::function<std::wstring()>& value, const std::function<platform::Status()>& apply);
-    bool Initialize();
-    platform::Error initialization_error() const
-    {
-        return init_error_;
-    }
+    platform::Status Initialize();
 
   private:
     const RunPlan& plan_;
@@ -161,7 +157,6 @@ class RunContext
     uint64_t sequence_ = 0;
     bool published_final_ = false;
     std::shared_ptr<const RunSnapshot> last_;
-    platform::Error init_error_;
     std::mutex policy_mutex_;
     std::vector<ThreadPolicyRequest> policy_requests_;
     std::vector<LiveChange> live_changes_;
@@ -190,9 +185,7 @@ class RunController
     RunController& operator=(const RunController&) = delete;
 
     platform::Status Start(const RunConfig& config, const platform::Topology& topology, platform::Environment environment = {});
-    void RequestSuspend(std::span<const uint32_t> threads);
-    void RequestResume(std::span<const uint32_t> threads);
-    void RequestStop(std::span<const uint32_t> threads);
+    void RequestThreads(std::span<const uint32_t> threads, ThreadRequest request);
     void RequestStopAll();
 
     void ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity);

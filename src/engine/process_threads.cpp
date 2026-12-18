@@ -49,12 +49,7 @@ platform::Result<std::vector<OtherThreadSnapshot>> ProcessThreadSampler::Sample(
     {
         return system.error();
     }
-    return SampleThreads(exclude, system.value(), now, system_query_, true);
-}
-
-std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance)
-{
-    return SampleThreads(exclude, threads, sample_qpc, query, advance);
+    return SampleFromSystemThreads(exclude, system.value(), now, system_query_, true);
 }
 
 void ProcessThreadSampler::Reset()
@@ -75,7 +70,7 @@ int64_t ProcessThreadSampler::last_query_ticks() const
 }
 #endif
 
-std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance)
+std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance)
 {
     const auto excluded = [&](uint32_t id) { return std::find(exclude.begin(), exclude.end(), id) != exclude.end(); };
     std::erase_if(cache_, [&](const auto& cached) {

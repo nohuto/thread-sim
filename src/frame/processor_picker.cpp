@@ -98,7 +98,7 @@ class PickerDialog final : public win32ui::DialogWindow
             selection_.mask = 0;
         }
         win32ui::SetComboIndex(group_, shown == all.end() ? 0 : static_cast<int>(shown - all.begin()));
-        Populate();
+        Populate(true);
         if (live_)
         {
             SetTimer(hwnd(), kRunStateTimer, 250, nullptr);
@@ -160,7 +160,7 @@ class PickerDialog final : public win32ui::DialogWindow
                 {
                     selection_.group = topology_.groups[static_cast<size_t>(index)].index;
                     selection_.mask = 0;
-                    Populate();
+                    Populate(false);
                 }
             }
             return true;
@@ -270,7 +270,7 @@ class PickerDialog final : public win32ui::DialogWindow
         return flags;
     }
 
-    void Populate()
+    void Populate(bool fit_columns)
     {
         updating_ = true;
         cells_.clear();
@@ -325,10 +325,8 @@ class PickerDialog final : public win32ui::DialogWindow
                 win32ui::SelectOnlyListRow(list_, item);
             }
         }
-        // sized once, a group switch keeps the widths the user set
-        if (!fitted_)
+        if (fit_columns)
         {
-            fitted_ = true;
             const std::vector<win32ui::ListColumn> columns = win32ui::ListColumns(list_);
             for (size_t column = 0; column < columns.size(); ++column)
             {
@@ -389,7 +387,6 @@ class PickerDialog final : public win32ui::DialogWindow
         return complete;
     }
 
-    // without a run the main window reports the issues of the closed picker
     void Accept()
     {
         if (!Collect())
@@ -418,7 +415,6 @@ class PickerDialog final : public win32ui::DialogWindow
     HWND cancel_ = nullptr;
     bool updating_ = false;
     bool live_ = false;
-    bool fitted_ = false;
     win32ui::TextRows cells_;
     std::vector<size_t> source_;
     int sort_column_ = -1;

@@ -15,6 +15,7 @@
 #include "frame/window_settings.h"
 #include "platform/topology.h"
 
+#include <win32ui/dialog/dialog_window.h>
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/status_bar/status_bar.h>
 #include <win32ui/theme/theme_presets.h>
@@ -52,7 +53,6 @@ struct ApplicationEnvironment
 {
     platform::Topology topology;
     std::wstring data_dir;
-    std::wstring settings_path;
     std::wstring topology_warning;
 };
 
@@ -143,7 +143,6 @@ class MainWindow final : public engine::NotificationSink
     void ApplyThemePreset(const std::wstring& name);
     void ShowThemePresets();
     void RestorePlacement(int show_command);
-    bool RunBusy() const;
     std::wstring DocumentName() const;
     void SetStatusMessage(std::wstring_view text);
 
@@ -153,6 +152,7 @@ class MainWindow final : public engine::NotificationSink
     win32ui::FontSet fonts_;
     UINT dpi_ = 96;
     MainMenu menu_;
+    std::optional<win32ui::ModalScope> menu_scope_;
     UiSettings settings_;
     std::optional<platform::Error> settings_problem_;
     std::vector<win32ui::ThemePreset> theme_presets_;

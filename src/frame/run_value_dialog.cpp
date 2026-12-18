@@ -97,13 +97,8 @@ class RunValueDialog final : public win32ui::DialogWindow
 
 }
 
-bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, engine::Field field)
+bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, bool duration)
 {
-    if (field != engine::Field::kRunDuration && field != engine::Field::kSampleInterval)
-    {
-        return false;
-    }
-    const bool duration = field == engine::Field::kRunDuration;
     uint32_t value = duration ? config->duration_s.value_or(30) : config->sample_interval_ms;
     RunValueDialog dialog(value, duration);
     const INT_PTR result = dialog.RunModal(owner, MAKEINTRESOURCEW(duration ? IDD_RUN_DURATION : IDD_UPDATE_SPEED));

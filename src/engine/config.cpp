@@ -11,24 +11,6 @@ namespace thread_sim::engine
 namespace
 {
 
-template <typename Enum>
-struct Names
-{
-    Enum value;
-    const wchar_t* key;
-    const wchar_t* label;
-};
-
-constexpr Names<RelativeThreadPriority> kRelativeThreadPriorityNames[] = {
-    {RelativeThreadPriority::kIdle, L"idle", L"Idle"},
-    {RelativeThreadPriority::kLowest, L"lowest", L"Lowest"},
-    {RelativeThreadPriority::kBelowNormal, L"below_normal", L"Below normal"},
-    {RelativeThreadPriority::kNormal, L"normal", L"Normal"},
-    {RelativeThreadPriority::kAboveNormal, L"above_normal", L"Above normal"},
-    {RelativeThreadPriority::kHighest, L"highest", L"Highest"},
-    {RelativeThreadPriority::kTimeCritical, L"time_critical", L"Time critical"},
-};
-
 constexpr Names<AffinityMode> kAffinityModeNames[] = {
     {AffinityMode::kDefault, L"os_default"},
     {AffinityMode::kGroupAffinity, L"group_affinity"},
@@ -89,11 +71,6 @@ const wchar_t* LabelOf(const Names<Enum> (&table)[N], Enum value)
     return entry ? entry->label : L"Unknown";
 }
 
-}
-
-const wchar_t* RelativeThreadPriorityLabel(RelativeThreadPriority value)
-{
-    return LabelOf(kRelativeThreadPriorityNames, value);
 }
 
 const wchar_t* RelativeThreadPriorityKey(RelativeThreadPriority value)

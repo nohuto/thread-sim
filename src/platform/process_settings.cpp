@@ -13,11 +13,6 @@ namespace thread_sim::platform
 Result<ProcessSettings> QueryProcessSettings()
 {
     ProcessSettings settings;
-    settings.priority_class = GetPriorityClass(GetCurrentProcess());
-    if (!settings.priority_class)
-    {
-        return LastWin32Error(L"GetPriorityClass");
-    }
     // current process pseudo handle reports affinity in the calling primary group
     GROUP_AFFINITY group{};
     if (!GetThreadGroupAffinity(GetCurrentThread(), &group))

@@ -41,7 +41,6 @@ class ProcessThreadSampler
         std::optional<double> cpu_percent;
     };
 
-    std::vector<OtherThreadSnapshot> SampleThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance);
     static void ReadName(CachedThread& cached, OtherThreadSnapshot& snapshot, int64_t now);
     void ReadThread(CachedThread& cached, OtherThreadSnapshot& snapshot, const platform::SystemThreadQuery& query, bool advance);
 

@@ -159,7 +159,6 @@ struct RunSnapshot
     uint64_t generation = 0;
     uint64_t sequence = 0;
     RunState state = RunState::kIdle;
-    bool final = false;
     std::wstring run_id;
     std::wstring started_utc; // iso 8601
     std::wstring ended_utc;
@@ -186,6 +185,7 @@ struct RunSnapshot
 };
 
 const wchar_t* RunStateLabel(RunState state);
+const wchar_t* RunStateKey(RunState state);
 const wchar_t* ThreadRunStateLabel(ThreadRunState state);
 const wchar_t* ThreadRunStateKey(ThreadRunState state);
 bool IsTerminal(RunState state);

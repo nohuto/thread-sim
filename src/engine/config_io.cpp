@@ -30,14 +30,6 @@ constexpr size_t kMaxCpuSetIds = 4096;
 
 using win32ui::JsonWriter;
 
-void WriteProcessor(JsonWriter& writer, std::wstring_view key, ProcessorNumber id)
-{
-    writer.BeginObject(key);
-    writer.Unsigned(L"group", id.group);
-    writer.Unsigned(L"number", id.number);
-    writer.EndObject();
-}
-
 void WriteActivity(JsonWriter& writer, const ActivityConfig& activity)
 {
     writer.BeginObject(L"activity");
@@ -79,7 +71,10 @@ void WriteThread(JsonWriter& writer, const ThreadConfig& thread)
     writer.EndArray();
     if (thread.affinity.ideal_processor_enabled)
     {
-        WriteProcessor(writer, L"ideal_processor", thread.affinity.ideal_processor);
+        writer.BeginObject(L"ideal_processor");
+        writer.Unsigned(L"group", thread.affinity.ideal_processor.group);
+        writer.Unsigned(L"number", thread.affinity.ideal_processor.number);
+        writer.EndObject();
     }
     else
     {
@@ -103,7 +98,6 @@ class ConfigParser
         loaded_ = loaded;
         bool format_seen = false;
         RunConfig& run = loaded->config;
-        run = RunConfig{};
         const bool ok = Object(L"document", {L"format", L"name", L"duration_s", L"sample_interval_ms", L"threads"}, [&](const std::wstring& key) -> std::optional<bool> {
             if (key == L"format")
             {
@@ -127,7 +121,6 @@ class ConfigParser
             {
                 if (reader_.Next() == L'n')
                 {
-                    run.duration_s.reset();
                     return reader_.Skip();
                 }
                 uint32_t duration = 0;
@@ -318,7 +311,6 @@ class ConfigParser
             }
             if (key == L"group_affinity_processors")
             {
-                out->group_affinity.mask = 0;
                 return reader_.Array([&] {
                     uint8_t number = 0;
                     if (!Unsigned(&number))
@@ -335,7 +327,6 @@ class ConfigParser
             }
             if (key == L"selected_cpu_set_ids")
             {
-                out->selected_cpu_set_ids.clear();
                 return reader_.Array([&] {
                     if (out->selected_cpu_set_ids.size() >= kMaxCpuSetIds)
                     {
@@ -354,7 +345,6 @@ class ConfigParser
             {
                 if (reader_.Next() == L'n')
                 {
-                    out->ideal_processor_enabled = false;
                     return reader_.Skip();
                 }
                 out->ideal_processor_enabled = true;

@@ -81,10 +81,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
             {
                 return false;
             }
-            if (!win32ui::ParseThemeMode(mode, &settings.theme))
-            {
-                settings.theme = win32ui::ThemeMode::kSystem;
-            }
+            win32ui::ParseThemeMode(mode, &settings.theme);
             return true;
         }
         if (key == L"theme_preset")
@@ -151,7 +148,6 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         }
         if (key == L"column_widths_dip")
         {
-            settings.column_widths_dip.clear();
             return reader.Array([&] {
                 int width = 0;
                 if (settings.column_widths_dip.size() >= 64 || !ReadInt(reader, &width, 0, 4000))

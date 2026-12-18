@@ -11,7 +11,7 @@ std::wstring ThreadContext(size_t index, const ThreadConfig& thread)
     return L"thread " + std::to_wstring(index + 1) + L" (" + thread.name + L")";
 }
 
-platform::Status ApplyThreadPolicy(HANDLE handle, const ThreadConfig& thread, size_t index, AppliedSettings& applied, std::optional<PolicySetting> force_failure)
+platform::Status ApplyThreadPolicy(HANDLE handle, const ThreadConfig& thread, size_t index, AppliedSettings& applied, std::optional<PolicySetting> force_failure, std::optional<platform::Error>* first_error)
 {
     const std::wstring context = ThreadContext(index, thread);
     std::optional<platform::Error> failure;
@@ -23,6 +23,7 @@ platform::Status ApplyThreadPolicy(HANDLE handle, const ThreadConfig& thread, si
             outcome.error = (forced ? platform::Win32Error(ERROR_INVALID_PARAMETER, operation) : platform::LastWin32Error(operation)).WithContext(context);
             if (!failure)
             {
+                *first_error = outcome.error;
                 failure = *outcome.error;
                 failure->operation = std::wstring(L"Apply thread ") + label;
                 failure->detail = L"Required setup failed. The launch aborted and all created threads joined.";
@@ -111,21 +112,18 @@ void ReadThreadPolicy(HANDLE handle, AppliedSettings& applied)
         read_error(L"GetThreadGroupAffinity");
     }
     ULONG count = 0;
+    std::vector<ULONG> ids;
     const BOOL sized = GetThreadSelectedCpuSets(handle, nullptr, 0, &count);
     if (sized || GetLastError() == ERROR_INSUFFICIENT_BUFFER)
     {
-        std::vector<ULONG> ids(count);
+        ids.resize(count);
         if (count == 0 || GetThreadSelectedCpuSets(handle, ids.data(), count, &count))
         {
             ids.resize(count);
-            applied.selected_cpu_set_ids_readback = std::vector<uint32_t>(ids.begin(), ids.end());
-        }
-        else
-        {
-            read_error(L"GetThreadSelectedCpuSets");
+            applied.selected_cpu_set_ids_readback.emplace(ids.begin(), ids.end());
         }
     }
-    else
+    if (!applied.selected_cpu_set_ids_readback)
     {
         read_error(L"GetThreadSelectedCpuSets");
     }
