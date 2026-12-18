@@ -38,13 +38,17 @@ LRESULT CALLBACK MainWindow::TableProc(HWND hwnd, UINT message, WPARAM wparam, L
     auto* window = reinterpret_cast<MainWindow*>(data);
     if (message == WM_NCDESTROY)
     {
-        std::erase(window->disabled_details_, hwnd);
-        std::erase(window->pending_resizes_, hwnd);
+        std::erase(window->disabled_windows_, hwnd);
+        std::erase_if(window->deferred_, [hwnd](const MSG& pending) { return pending.hwnd == hwnd; });
         RemoveWindowSubclass(hwnd, TableProc, id);
+    }
+    else if (message == WM_ENABLE && hwnd == GetAncestor(hwnd, GA_ROOT))
+    {
+        window->OnEnable(hwnd, wparam != 0);
     }
     else if (message == WM_ENTERMENULOOP || message == WM_EXITMENULOOP)
     {
-        SendMessageW(window->hwnd_, message, wparam, lparam);
+        SendMessageW(window->hwnd_, message, wparam, reinterpret_cast<LPARAM>(GetAncestor(hwnd, GA_ROOT)));
     }
     else if (LRESULT result = 0; window->FilterInput(hwnd, message, lparam, &result))
     {
@@ -66,6 +70,11 @@ bool MainWindow::CreateChildren()
     win32ui::SetListGridIcons(IDI_LIST_GRID_DARK, IDI_LIST_GRID_LIGHT);
     win32ui::SetListGridChanged([](void* context, bool shown) {
         auto* window = static_cast<MainWindow*>(context);
+        if (window->InputBlocked())
+        {
+            win32ui::SetAllListGridLines(window->settings_.show_grid_lines);
+            return;
+        }
         window->settings_.show_grid_lines = shown;
         window->SaveSettings();
     },

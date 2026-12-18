@@ -96,7 +96,7 @@ void DetailsWindow::OnCreate()
         columns.push_back({title, 150, 150});
     }
     win32ui::SetupDialogList(list_, nullptr, 0, std::move(columns));
-    // title and rows are there when the window shows, it is centered at its final width
+    // measure the rows before centering the dialog
     if (opening_)
     {
         Show(*opening_);
@@ -270,7 +270,7 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
     {
         win32ui::SortListViewItems(list_, sort_column_, false, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &rows_);
     }
-    // keep columns steady during incremental updates with shorter values
+    // keep the measured maxima on incremental updates so shorter values do not force a refit
     if (MeasureColumns(!refilled))
     {
         FitColumns();

@@ -37,6 +37,12 @@ add_executable(thread-sim WIN32
     resources/app.rc
 )
 thread_sim_configure_executable(thread-sim)
+target_compile_definitions(thread-sim PRIVATE
+    THREAD_SIM_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    THREAD_SIM_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    THREAD_SIM_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+    THREAD_SIM_VERSION_STRING="${PROJECT_VERSION}"
+)
 target_include_directories(thread-sim PRIVATE "${PROJECT_SOURCE_DIR}/resources")
 target_link_libraries(thread-sim PRIVATE thread_sim_frame)
 target_link_options(thread-sim PRIVATE /MANIFEST:NO /DEPENDENTLOADFLAG:0x800)

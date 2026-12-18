@@ -1,8 +1,6 @@
 // Copyright (C) 2026 nohuto
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// unavailable measurements stay empty, never zero
-
 #pragma once
 
 #include "engine/config.h"

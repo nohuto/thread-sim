@@ -47,7 +47,7 @@ constexpr win32ui::Shortcut kShortcuts[] = {
     {cmd::kThreadMoveUp, FALT, VK_UP, L"Alt+Up"},
     {cmd::kThreadMoveDown, FALT, VK_DOWN, L"Alt+Down"},
     {cmd::kThreadRename, 0, VK_F2, L"F2"},
-    // the frame handles space outside the accelerator table
+    // leave space available for incremental list search
     {cmd::kThreadActive, 0, 0, L"Space"},
     {cmd::kThreadDetails, FALT, VK_RETURN, L"Alt+Enter"},
     {cmd::kViewRefresh, 0, VK_F5, L"F5"},

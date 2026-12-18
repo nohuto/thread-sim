@@ -282,7 +282,15 @@ class PickerDialog final : public win32ui::DialogWindow
             for (size_t index = 0; index < topology_.cpu_sets.size(); ++index)
             {
                 const auto& set = topology_.cpu_sets[index];
-                cells_.push_back({win32ui::FormatHex(set.id), platform::DescribeProcessor({set.group, set.logical_processor_index}), std::to_wstring(set.core_index), std::to_wstring(set.last_level_cache_index), std::to_wstring(set.numa_node_index), std::to_wstring(set.efficiency_class), std::to_wstring(set.scheduling_class), CpuSetFlags(set)});
+                auto& row = cells_.emplace_back(8);
+                row[0] = win32ui::FormatHex(set.id);
+                row[1] = platform::DescribeProcessor({set.group, set.logical_processor_index});
+                row[2] = std::to_wstring(set.core_index);
+                row[3] = std::to_wstring(set.last_level_cache_index);
+                row[4] = std::to_wstring(set.numa_node_index);
+                row[5] = std::to_wstring(set.efficiency_class);
+                row[6] = std::to_wstring(set.scheduling_class);
+                row[7] = CpuSetFlags(set);
                 source_.push_back(index);
             }
         }
@@ -295,9 +303,22 @@ class PickerDialog final : public win32ui::DialogWindow
                 {
                     continue;
                 }
-                const platform::CoreInfo* core = processor.core_record_index != platform::kUnknownIndex && processor.core_record_index < topology_.cores.size() ? &topology_.cores[processor.core_record_index] : nullptr;
-                const std::wstring cpu_set = processor.cpu_set_id ? win32ui::FormatHex(*processor.cpu_set_id) : L"";
-                cells_.push_back({platform::DescribeProcessor(processor.id), IndexText(processor.core_record_index), core ? (core->smt ? L"Yes" : L"No") : L"", IndexText(processor.l2_cache_record_index), IndexText(processor.l3_cache_record_index), IndexText(processor.numa_node_number), core ? std::to_wstring(core->efficiency_class) : L"", cpu_set});
+                auto& row = cells_.emplace_back(8);
+                row[0] = platform::DescribeProcessor(processor.id);
+                row[1] = IndexText(processor.core_record_index);
+                row[3] = IndexText(processor.l2_cache_record_index);
+                row[4] = IndexText(processor.l3_cache_record_index);
+                row[5] = IndexText(processor.numa_node_number);
+                if (processor.core_record_index != platform::kUnknownIndex && processor.core_record_index < topology_.cores.size())
+                {
+                    const auto& core = topology_.cores[processor.core_record_index];
+                    row[2] = core.smt ? L"Yes" : L"No";
+                    row[6] = std::to_wstring(core.efficiency_class);
+                }
+                if (processor.cpu_set_id)
+                {
+                    row[7] = win32ui::FormatHex(*processor.cpu_set_id);
+                }
                 source_.push_back(index);
             }
         }

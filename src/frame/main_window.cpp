@@ -228,7 +228,7 @@ bool MainWindow::NotifySnapshotReady() noexcept
 
 bool MainWindow::InModalLoop() const
 {
-    return menu_loop_ != MenuLoop::kNone || win32ui::ModalDepth() > 0;
+    return menu_owner_ || win32ui::ModalDepth() > 0;
 }
 
 bool MainWindow::InputBlocked() const
@@ -236,17 +236,67 @@ bool MainWindow::InputBlocked() const
     return InModalLoop() || !IsWindowEnabled(hwnd_);
 }
 
+void MainWindow::OnEnable(HWND owner, bool enabled)
+{
+    if (enabled)
+    {
+        if (owner == modal_owner_)
+        {
+            modal_owner_ = nullptr;
+            for (HWND window : std::exchange(disabled_windows_, {}))
+            {
+                EnableWindow(window, TRUE);
+            }
+        }
+        return;
+    }
+    if (modal_owner_ || (owner != hwnd_ && !win32ui::ModalDepth()))
+    {
+        return;
+    }
+    modal_owner_ = owner;
+    const auto disable = [this](HWND window) {
+        if (win32ui::SetEnabled(window, false))
+        {
+            disabled_windows_.push_back(window);
+        }
+    };
+    disable(hwnd_);
+    for (const auto& detail : details_)
+    {
+        disable(detail->window());
+    }
+}
+
+bool MainWindow::TakeDeferred(MSG* message)
+{
+    if (deferred_.empty() || InputBlocked())
+    {
+        return false;
+    }
+    *message = deferred_.front();
+    deferred_.pop_front();
+    return true;
+}
+
 bool MainWindow::FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* result)
 {
-    // the owner can be enabled before the modal scope unwinds
-    if (!pending_resizes_.empty() && (message == WM_EXITMENULOOP || (message == WM_ENABLE && IsWindowEnabled(hwnd_)) || !InputBlocked()))
+    if (!InputBlocked())
     {
-        std::erase_if(pending_resizes_, [](HWND list) { return PostMessageW(list, kColumnsResized, 0, 0) != FALSE; });
+        return false;
     }
-    if (kColumnsResized && message == kColumnsResized && InputBlocked())
+    if ((kColumnsResized && message == kColumnsResized) || (target == hwnd_ && message == kRunFailedMessage))
     {
-        // the list cannot post another resize until it handles this one
-        pending_resizes_.push_back(target);
+        deferred_.push_back({target, message, 0, lparam});
+        return true;
+    }
+    if (message == WM_CLOSE && target != hwnd_ && target == GetAncestor(target, GA_ROOT))
+    {
+        deferred_.push_back({target, WM_CLOSE});
+        if (target == menu_owner_)
+        {
+            EndMenu();
+        }
         return true;
     }
     if (message == WM_NOTIFY)
@@ -258,17 +308,17 @@ bool MainWindow::FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* 
         case HDN_ENDTRACKW:
         case HDN_DIVIDERDBLCLICKW:
             *result = TRUE;
-            return InputBlocked();
+            return true;
         case LVN_ENDLABELEDITW:
         case LVN_COLUMNCLICK:
         case NM_DBLCLK:
         case TBN_DROPDOWN:
-            return InputBlocked();
+            return true;
         default:
             return false;
         }
     }
-    if (message == WM_COMMAND && InputBlocked())
+    if (message == WM_COMMAND)
     {
         if (lparam && (target == table_.hwnd() || GetDlgCtrlID(target) == IDC_DETAILS_LIST))
         {
@@ -278,27 +328,44 @@ bool MainWindow::FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* 
         }
         return true;
     }
-    const bool input = (message >= WM_KEYFIRST && message <= WM_KEYLAST) || (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST);
-    return (input || message == WM_CONTEXTMENU || (target == hwnd_ && message == kRunFailedMessage)) && InputBlocked();
+    const bool key = message >= WM_KEYFIRST && message <= WM_KEYLAST;
+    const bool mouse = (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) || (message >= WM_NCMOUSEMOVE && message <= WM_NCXBUTTONDBLCLK);
+    return key || mouse || message == WM_CONTEXTMENU || message == WM_SYSCOMMAND || message == WM_VSCROLL || message == WM_HSCROLL;
 }
 
 void MainWindow::CancelModal()
 {
+    // a dialog control can own the tracking menu on this thread
+    EndMenu();
     // only the popup trackers contribute a menu scope
-    const int menu_depth = menu_loop_ == MenuLoop::kPopup ? 1 : 0;
-    if (menu_loop_ != MenuLoop::kNone)
-    {
-        EndMenu();
-    }
-    if (win32ui::ModalDepth() <= menu_depth)
+    if (win32ui::ModalDepth() <= (popup_menu_ ? 1 : 0))
     {
         return;
     }
-    win32ui::CancelOpenDialogs();
-    // cancellation posts close to modeless dialogs before discard is decided
+    if (HWND popup = GetLastActivePopup(hwnd_); popup != hwnd_ && IsWindowEnabled(popup) && !IsWindowEnabled(GetWindow(popup, GW_OWNER)))
+    {
+        PostMessageW(popup, WM_CLOSE, 0, 0);
+        return;
+    }
+
+    // cancellation posts close to every dialog, preserve independent requests before the broadcast
+    MSG message = {};
     for (const auto& detail : details_)
     {
-        MSG message = {};
+        const HWND window = detail->window();
+        while (window && PeekMessageW(&message, window, WM_CLOSE, WM_CLOSE, PM_REMOVE | PM_QS_POSTMESSAGE))
+        {
+            if (message.message == WM_QUIT)
+            {
+                PostQuitMessage(static_cast<int>(message.wParam));
+                return;
+            }
+            deferred_.push_back(message);
+        }
+    }
+    win32ui::CancelOpenDialogs();
+    for (const auto& detail : details_)
+    {
         if (detail->window() && PeekMessageW(&message, detail->window(), WM_CLOSE, WM_CLOSE, PM_REMOVE | PM_QS_POSTMESSAGE) && message.message == WM_QUIT)
         {
             PostQuitMessage(static_cast<int>(message.wParam));
@@ -366,35 +433,27 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         break;
     case WM_EXITMENULOOP:
-        menu_loop_ = MenuLoop::kNone;
+        menu_owner_ = nullptr;
+        popup_menu_ = false;
         break;
     case WM_ENABLE:
+        OnEnable(hwnd_, wparam != 0);
         if (wparam)
         {
-            for (HWND detail : std::exchange(disabled_details_, {}))
-            {
-                EnableWindow(detail, TRUE);
-            }
             break;
-        }
-        for (const auto& detail : details_)
-        {
-            if (win32ui::SetEnabled(detail->window(), false))
-            {
-                disabled_details_.push_back(detail->window());
-            }
         }
         [[fallthrough]];
     case WM_ENTERMENULOOP:
     case WM_CANCELMODE:
         if (message == WM_ENTERMENULOOP)
         {
-            menu_loop_ = wparam ? MenuLoop::kPopup : MenuLoop::kBar;
+            menu_owner_ = lparam ? reinterpret_cast<HWND>(lparam) : hwnd_;
+            popup_menu_ = wparam != 0;
         }
         if (HWND capture = GetCapture(); capture && InputBlocked())
         {
-            DWORD_PTR data = 0;
-            if (GetWindowSubclass(capture, TableProc, 1, &data) && data == reinterpret_cast<DWORD_PTR>(this))
+            const HWND root = GetAncestor(capture, GA_ROOT);
+            if (capture != root && (root == hwnd_ || std::ranges::find(details_, root, &DetailsWindow::window) != details_.end()))
             {
                 SendMessageW(capture, WM_CANCELMODE, 0, 0);
             }
@@ -606,11 +665,11 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             SampleOtherThreads();
             return 0;
         case kCloseRetryTimer:
-            if (menu_loop_ != MenuLoop::kNone)
+            if (InModalLoop())
             {
                 CancelModal();
             }
-            else if (win32ui::ModalDepth() == 0 && PostMessageW(hwnd_, WM_CLOSE, 0, 0))
+            else if (PostMessageW(hwnd_, WM_CLOSE, 0, 0))
             {
                 KillTimer(hwnd_, kCloseRetryTimer);
             }
@@ -1019,16 +1078,16 @@ void MainWindow::ShowDetails(int row)
         return;
     }
     auto window = std::make_unique<DetailsWindow>(key);
-    if (!window->Open(hwnd_, DetailsContentOf(static_cast<size_t>(row))) ||
-        !AttachTable(GetDlgItem(window->window(), IDC_DETAILS_LIST)) ||
+    if (!window->Open(hwnd_, DetailsContentOf(static_cast<size_t>(row))))
+    {
+        ShowError(hwnd_, L"Details", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
+        return;
+    }
+    if (!AttachTable(GetDlgItem(window->window(), IDC_DETAILS_LIST)) ||
         !SetWindowSubclass(window->window(), TableProc, 1, reinterpret_cast<DWORD_PTR>(this)))
     {
-        const auto error = platform::LastWin32Error(L"Create dialog");
-        if (window->window())
-        {
-            DestroyWindow(window->window());
-        }
-        ShowError(hwnd_, L"Details", L"The dialog could not be shown.", error);
+        DestroyWindow(window->window());
+        ShowError(hwnd_, L"Details", L"The dialog could not be shown.", platform::InternalError(L"SetWindowSubclass", {}));
         return;
     }
     details_.push_back(std::move(window));
@@ -1470,7 +1529,11 @@ void MainWindow::OnRunFinished()
     {
         SetStatusMessage(L"Run failed: " + snapshot_->failure->Describe());
         // avoid running a modal loop while applying the snapshot
-        PostMessageW(hwnd_, kRunFailedMessage, 0, static_cast<LPARAM>(ui_generation_));
+        const auto generation = static_cast<LPARAM>(ui_generation_);
+        if (!PostMessageW(hwnd_, kRunFailedMessage, 0, generation))
+        {
+            deferred_.push_back({hwnd_, kRunFailedMessage, 0, generation});
+        }
     }
     else if (!close_pending_)
     {

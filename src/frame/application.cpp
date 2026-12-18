@@ -94,7 +94,8 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     MSG message = {};
     for (;;)
     {
-        if (!PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+        // peek can dispatch a sent message that runs a modal loop and leaves the queue empty
+        if (!window.TakeDeferred(&message) && !PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) && !window.TakeDeferred(&message))
         {
 #if defined(THREAD_SIM_DEV)
             if (!idle_logged)
