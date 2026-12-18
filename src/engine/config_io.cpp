@@ -530,7 +530,6 @@ platform::Status SaveRunConfig(const std::wstring& path, const RunConfig& config
     {
         return platform::FormatError(L"Save config", L"The config is larger than the supported file size.").WithContext(path);
     }
-    // avoid replacing a config with one the parser rejects
     auto parsed = ParseRunConfig(text);
     if (!parsed)
     {

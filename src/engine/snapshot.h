@@ -98,7 +98,7 @@ struct ThreadSnapshot
 {
     uint32_t index = 0;
     bool active = true;
-    uint32_t thread_id = 0; // 0 until created
+    uint32_t thread_id = 0;
     ThreadRunState state = ThreadRunState::kPending;
     std::optional<ThreadSample> sample;
     AppliedSettings applied;

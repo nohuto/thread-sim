@@ -69,11 +69,20 @@ class MainWindow final : public engine::NotificationSink
     bool NotifySnapshotReady() noexcept override;
 
   private:
+    enum class MenuLoop
+    {
+        kNone,
+        kBar,
+        kPopup,
+    };
+
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
     static LRESULT CALLBACK TableProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data);
     LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
+    bool AttachTable(HWND list);
     bool InModalLoop() const;
     bool InputBlocked() const;
+    bool FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* result);
     void CancelModal();
 
     bool CreateChildren();
@@ -152,7 +161,7 @@ class MainWindow final : public engine::NotificationSink
     win32ui::FontSet fonts_;
     UINT dpi_ = 96;
     MainMenu menu_;
-    bool menu_active_ = false;
+    MenuLoop menu_loop_ = MenuLoop::kNone;
     UiSettings settings_;
     std::vector<win32ui::ThemePreset> theme_presets_;
     bool presets_loaded_ = false;
@@ -167,6 +176,8 @@ class MainWindow final : public engine::NotificationSink
     HWND last_focus_ = nullptr;
     ThreadTable table_;
     std::vector<std::unique_ptr<DetailsWindow>> details_;
+    std::vector<HWND> disabled_details_;
+    std::vector<HWND> pending_resizes_;
 
     engine::RunConfig config_;
     // keys follow config_ threads through reorders so earlier results stay with their thread

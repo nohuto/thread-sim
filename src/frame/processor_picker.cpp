@@ -296,7 +296,8 @@ class PickerDialog final : public win32ui::DialogWindow
                     continue;
                 }
                 const platform::CoreInfo* core = processor.core_record_index != platform::kUnknownIndex && processor.core_record_index < topology_.cores.size() ? &topology_.cores[processor.core_record_index] : nullptr;
-                cells_.push_back({platform::DescribeProcessor(processor.id), IndexText(processor.core_record_index), core ? (core->smt ? L"Yes" : L"No") : L"", IndexText(processor.l2_cache_record_index), IndexText(processor.l3_cache_record_index), IndexText(processor.numa_node_number), core ? std::to_wstring(core->efficiency_class) : L"", processor.cpu_set_id ? win32ui::FormatHex(*processor.cpu_set_id) : L""});
+                const std::wstring cpu_set = processor.cpu_set_id ? win32ui::FormatHex(*processor.cpu_set_id) : L"";
+                cells_.push_back({platform::DescribeProcessor(processor.id), IndexText(processor.core_record_index), core ? (core->smt ? L"Yes" : L"No") : L"", IndexText(processor.l2_cache_record_index), IndexText(processor.l3_cache_record_index), IndexText(processor.numa_node_number), core ? std::to_wstring(core->efficiency_class) : L"", cpu_set});
                 source_.push_back(index);
             }
         }

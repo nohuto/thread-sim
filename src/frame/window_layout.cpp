@@ -4,12 +4,12 @@
 #include "frame/main_window.h"
 
 #include "frame/window_detail.h"
-#include "platform/clock.h"
 #include "resource.h"
 
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/gdi/icon_loader.h>
 #include <win32ui/list_view/list_view.h>
+#include <win32ui/system/clock.h>
 #include <win32ui/theme/theme.h>
 #include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
@@ -21,44 +21,34 @@ namespace thread_sim::frame
 
 using namespace window_detail;
 
+bool MainWindow::AttachTable(HWND list)
+{
+    for (HWND control : {list, ListView_GetHeader(list)})
+    {
+        if (!SetWindowSubclass(control, TableProc, 1, reinterpret_cast<DWORD_PTR>(this)))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 LRESULT CALLBACK MainWindow::TableProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data)
 {
-    const auto* window = reinterpret_cast<const MainWindow*>(data);
+    auto* window = reinterpret_cast<MainWindow*>(data);
     if (message == WM_NCDESTROY)
     {
+        std::erase(window->disabled_details_, hwnd);
+        std::erase(window->pending_resizes_, hwnd);
         RemoveWindowSubclass(hwnd, TableProc, id);
-    }
-    else if (hwnd != window->table_.hwnd())
-    {
-        if (message == WM_CONTEXTMENU && window->InputBlocked())
-        {
-            return 0;
-        }
     }
     else if (message == WM_ENTERMENULOOP || message == WM_EXITMENULOOP)
     {
-        // the list owns the header popup, the frame handles close
         SendMessageW(window->hwnd_, message, wparam, lparam);
     }
-    else if (message == WM_NOTIFY)
+    else if (LRESULT result = 0; window->FilterInput(hwnd, message, lparam, &result))
     {
-        const auto* header = reinterpret_cast<const NMHDR*>(lparam);
-        const bool divider = header->code == HDN_BEGINTRACKW || header->code == HDN_ENDTRACKW || header->code == HDN_DIVIDERDBLCLICKW;
-        if (divider && window->InputBlocked() && header->hwndFrom == ListView_GetHeader(hwnd))
-        {
-            return TRUE;
-        }
-    }
-    else if (message == WM_COMMAND && lparam && window->InputBlocked())
-    {
-        const HWND button = reinterpret_cast<HWND>(lparam);
-        // grid is the only toolbar without a control id, it toggles before notification
-        if (button == GetDlgItem(window->hwnd_, 0) && win32ui::ClassIs(button, TOOLBARCLASSNAMEW) &&
-            SendMessageW(button, TB_COMMANDTOINDEX, LOWORD(wparam), 0) == 0)
-        {
-            SendMessageW(button, TB_CHECKBUTTON, LOWORD(wparam), MAKELPARAM(win32ui::AllListGridLines(), 0));
-            return 0;
-        }
+        return result;
     }
     return DefSubclassProc(hwnd, message, wparam, lparam);
 }
@@ -80,16 +70,9 @@ bool MainWindow::CreateChildren()
         window->SaveSettings();
     },
                                 this);
-    if (!table_.Create(hwnd_, ids::kThreadTable))
+    if (!table_.Create(hwnd_, ids::kThreadTable) || !AttachTable(table_.hwnd()))
     {
         return false;
-    }
-    for (HWND control : {table_.hwnd(), ListView_GetHeader(table_.hwnd())})
-    {
-        if (!SetWindowSubclass(control, TableProc, 1, reinterpret_cast<DWORD_PTR>(this)))
-        {
-            return false;
-        }
     }
     status_hooks_.frame = win32ui::ThemeDialogHooks();
     status_hooks_.context = this;
@@ -157,7 +140,7 @@ void MainWindow::ApplyFontsAndMetrics()
 void MainWindow::ApplyTheme()
 {
 #if defined(THREAD_SIM_DEV)
-    const int64_t start = platform::QpcClock::Now();
+    const int64_t start = win32ui::QpcClock::Now();
 #endif
     menu_.bar().ApplyTheme();
     win32ui::ReapplyTheme(hwnd_);

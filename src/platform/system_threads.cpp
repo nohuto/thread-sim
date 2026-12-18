@@ -3,8 +3,7 @@
 
 #include "platform/system_threads.h"
 
-#include "platform/clock.h"
-
+#include <win32ui/system/clock.h>
 #include <win32ui/system/date_time.h>
 #include <win32ui/system_api.h>
 
@@ -186,11 +185,11 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
     {
         ULONG returned = 0;
 #if defined(THREAD_SIM_DEV)
-        const int64_t started = QpcClock::Now();
+        const int64_t started = win32ui::QpcClock::Now();
         const LONG status = query_system_information_
                                 ? query_system_information_(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned)
                                 : query(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
-        last_call_ticks_ = QpcClock::Now() - started;
+        last_call_ticks_ = win32ui::QpcClock::Now() - started;
         returned_size_ = returned;
 #else
         const LONG status = query(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
@@ -229,7 +228,7 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
 
 void SystemThreadQuery::AddSystemCycles()
 {
-    // handles stay open across listings so exited processes still report their final cycles
+    // keep handles between listings to query cycles after exit
     std::sort(cycles_.begin(), cycles_.end(), [](const auto& left, const auto& right) { return left.process_id < right.process_id; });
     uint64_t total = system_cycles_.value_or(0);
     auto previous = previous_cycles_.begin();

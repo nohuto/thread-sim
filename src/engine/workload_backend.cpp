@@ -9,6 +9,8 @@
 #include "platform/system_threads.h"
 
 #include <win32ui/handle_owner.h>
+#include <win32ui/system/clock.h>
+#include <win32ui/system/date_time.h>
 #include <win32ui/system/worker.h>
 
 #include <intrin.h>
@@ -24,8 +26,6 @@ namespace thread_sim::engine
 
 namespace
 {
-
-using platform::QpcClock;
 
 struct alignas(64) ThreadCounters
 {
@@ -429,7 +429,7 @@ class Execution
             AbortSetup(base_.failure.has_value());
             return;
         }
-        context_.SetRunOrigin(QpcClock::Now());
+        context_.SetRunOrigin(win32ui::QpcClock::Now());
         SetEvent(gate_.get());
         if (!StartWaker())
         {
@@ -680,13 +680,13 @@ class Execution
         {
             if (UsesWaker(*thread))
             {
-                schedules.push_back({thread.get(), PeriodSchedule(context_.run_origin(), QpcClock::Frequency(), Config(*thread).activity)});
+                schedules.push_back({thread.get(), PeriodSchedule(context_.run_origin(), win32ui::QpcClock::Frequency(), Config(*thread).activity)});
             }
         }
         const HANDLE handles[] = {context_.stop_event(), end_event_.get(), waker_timer_.get()};
         while (!context_.stop_requested() && !end_.load(std::memory_order_relaxed))
         {
-            const int64_t now = QpcClock::Now();
+            const int64_t now = win32ui::QpcClock::Now();
             std::optional<int64_t> earliest;
             for (auto& entry : schedules)
             {
@@ -721,9 +721,9 @@ class Execution
             {
                 return;
             }
-            const uint64_t difference = static_cast<uint64_t>(std::max<int64_t>(1, *earliest - QpcClock::Now()));
+            const uint64_t difference = static_cast<uint64_t>(std::max<int64_t>(1, *earliest - win32ui::QpcClock::Now()));
             LARGE_INTEGER due;
-            due.QuadPart = -static_cast<int64_t>(std::max<uint64_t>(1, MultiplyDivide(difference, 10'000'000, static_cast<uint64_t>(QpcClock::Frequency()))));
+            due.QuadPart = -static_cast<int64_t>(std::max<uint64_t>(1, MultiplyDivide(difference, 10'000'000, static_cast<uint64_t>(win32ui::QpcClock::Frequency()))));
             if (!SetWaitableTimer(waker_timer_.get(), &due, 0, nullptr, nullptr, FALSE))
             {
                 FailWaker(platform::LastWin32Error(L"SetWaitableTimer (waker)"));
@@ -897,7 +897,7 @@ class Execution
 
     bool Acquire(Thread& thread, Ownership& ownership)
     {
-        const int64_t requested = QpcClock::Now();
+        const int64_t requested = win32ui::QpcClock::Now();
         const HANDLE handles[] = {mutex_.get(), context_.stop_event(), context_.ThreadEvent(thread.index), end_event_.get()};
         const DWORD wait = WaitForMultipleObjects(4, handles, FALSE, INFINITE);
         if (wait == WAIT_FAILED)
@@ -905,11 +905,11 @@ class Execution
             Fail(thread, platform::LastWin32Error(L"WaitForMultipleObjects (shared mutex)"));
             return false;
         }
-        const int64_t acquired = QpcClock::Now();
+        const int64_t acquired = win32ui::QpcClock::Now();
         if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED_0)
         {
             ownership.reset(mutex_.get());
-            thread.counters.mutex.Record(static_cast<uint64_t>(QpcClock::TicksToMicroseconds(acquired - requested)));
+            thread.counters.mutex.Record(static_cast<uint64_t>(win32ui::QpcClock::TicksToMicroseconds(acquired - requested)));
             if (wait == WAIT_ABANDONED_0)
             {
                 std::lock_guard lock(status_mutex_);
@@ -940,7 +940,7 @@ class Execution
                 Fail(thread, platform::LastWin32Error(source == WakeSource::kEvent ? L"WaitForMultipleObjects (activity event)" : L"MsgWaitForMultipleObjectsEx (activity messages)"));
                 return false;
             }
-            const int64_t woke = QpcClock::Now();
+            const int64_t woke = win32ui::QpcClock::Now();
             bool signaled = source == WakeSource::kEvent && wait == WAIT_OBJECT_0;
             if (source == WakeSource::kWindowMessage && wait == WAIT_OBJECT_0 + 3)
             {
@@ -954,7 +954,7 @@ class Execution
             // events carry no period number, use the time sampled after the wait
             if (signaled && woke >= boundary)
             {
-                thread.counters.wake.Record(static_cast<uint64_t>(QpcClock::TicksToMicroseconds(woke - boundary)));
+                thread.counters.wake.Record(static_cast<uint64_t>(win32ui::QpcClock::TicksToMicroseconds(woke - boundary)));
             }
             return true;
         }
@@ -965,10 +965,10 @@ class Execution
             return false;
         }
 #endif
-        const int64_t now = QpcClock::Now();
+        const int64_t now = win32ui::QpcClock::Now();
         const uint64_t difference = static_cast<uint64_t>(std::max<int64_t>(1, boundary - now));
         LARGE_INTEGER due;
-        due.QuadPart = -static_cast<int64_t>(std::max<uint64_t>(1, MultiplyDivide(difference, 10'000'000, static_cast<uint64_t>(QpcClock::Frequency()))));
+        due.QuadPart = -static_cast<int64_t>(std::max<uint64_t>(1, MultiplyDivide(difference, 10'000'000, static_cast<uint64_t>(win32ui::QpcClock::Frequency()))));
         if (!SetWaitableTimer(thread.timer.get(), &due, 0, nullptr, nullptr, FALSE))
         {
             Fail(thread, platform::LastWin32Error(L"SetWaitableTimer"));
@@ -983,7 +983,7 @@ class Execution
         }
         if (wait == WAIT_OBJECT_0)
         {
-            thread.counters.wake.Record(static_cast<uint64_t>(std::max<int64_t>(0, QpcClock::TicksToMicroseconds(QpcClock::Now() - boundary))));
+            thread.counters.wake.Record(static_cast<uint64_t>(std::max<int64_t>(0, win32ui::QpcClock::TicksToMicroseconds(win32ui::QpcClock::Now() - boundary))));
         }
         return true;
     }
@@ -994,7 +994,7 @@ class Execution
         {
             return;
         }
-        next = now + std::max<int64_t>(1, QpcClock::Frequency() / 1000);
+        next = now + std::max<int64_t>(1, win32ui::QpcClock::Frequency() / 1000);
         auto priority = platform::QueryRunningThreadPriority();
         if (priority)
         {
@@ -1003,7 +1003,7 @@ class Execution
             thread.counters.priority_reads[level].fetch_add(1, std::memory_order_relaxed);
             if (Config(thread).activity.work_percent < 100)
             {
-                thread.counters.priority_offsets[level].fetch_add(static_cast<uint64_t>(QpcClock::TicksToMicroseconds(now - window_start)), std::memory_order_relaxed);
+                thread.counters.priority_offsets[level].fetch_add(static_cast<uint64_t>(win32ui::QpcClock::TicksToMicroseconds(now - window_start)), std::memory_order_relaxed);
             }
             thread.counters.priority_version.End();
             thread.counters.priority_measured.store(true, std::memory_order_relaxed);
@@ -1035,12 +1035,12 @@ class Execution
         }
         const auto& config = Config(thread);
         const bool continuous = config.activity.work_percent == 100;
-        const PeriodSchedule schedule(context_.run_origin(), QpcClock::Frequency(), config.activity);
+        const PeriodSchedule schedule(context_.run_origin(), win32ui::QpcClock::Frequency(), config.activity);
         Ownership ownership;
         uint64_t expected = 0;
         if (config.activity.start_delay_ms > 0)
         {
-            const int64_t release = context_.run_origin() + static_cast<int64_t>(MultiplyDivide(config.activity.start_delay_ms, static_cast<uint64_t>(QpcClock::Frequency()), 1000));
+            const int64_t release = context_.run_origin() + static_cast<int64_t>(MultiplyDivide(config.activity.start_delay_ms, static_cast<uint64_t>(win32ui::QpcClock::Frequency()), 1000));
             const HANDLE handles[] = {context_.stop_event(), end_event_.get(), context_.ThreadEvent(thread.index)};
             for (;;)
             {
@@ -1050,7 +1050,7 @@ class Execution
                     return;
                 }
                 State(thread, ThreadRunState::kPending);
-                const int64_t now = QpcClock::Now();
+                const int64_t now = win32ui::QpcClock::Now();
                 if (now >= release)
                 {
                     // work window that ended during the delay is not a missed period
@@ -1061,7 +1061,7 @@ class Execution
                     }
                     break;
                 }
-                const uint64_t remaining_ms = MultiplyDivide(static_cast<uint64_t>(release - now), 1000, static_cast<uint64_t>(QpcClock::Frequency()));
+                const uint64_t remaining_ms = MultiplyDivide(static_cast<uint64_t>(release - now), 1000, static_cast<uint64_t>(win32ui::QpcClock::Frequency()));
                 const DWORD wait = WaitForMultipleObjects(3, handles, FALSE, static_cast<DWORD>(std::max<uint64_t>(1, remaining_ms)));
                 if (wait == WAIT_OBJECT_0 || wait == WAIT_OBJECT_0 + 1)
                 {
@@ -1075,7 +1075,7 @@ class Execution
                 }
             }
         }
-        uint64_t checksum = static_cast<uint64_t>(QpcClock::Now()) ^ ((thread.index + 1) * 0x9E3779B97F4A7C15ull);
+        uint64_t checksum = static_cast<uint64_t>(win32ui::QpcClock::Now()) ^ ((thread.index + 1) * 0x9E3779B97F4A7C15ull);
         for (;;)
         {
             bool resumed = false;
@@ -1083,7 +1083,7 @@ class Execution
             {
                 return;
             }
-            int64_t now = QpcClock::Now();
+            int64_t now = win32ui::QpcClock::Now();
             if (resumed)
             {
                 expected = schedule.Containing(now);
@@ -1120,7 +1120,7 @@ class Execution
                     continue;
                 }
             }
-            const int64_t window_start = QpcClock::Now();
+            const int64_t window_start = win32ui::QpcClock::Now();
             const std::optional<int64_t> work_end = !continuous || config.uses_shared_mutex ? std::optional(schedule.WorkEnd(period)) : std::nullopt;
             int64_t next_priority = window_start;
             bool realign = false;
@@ -1132,7 +1132,7 @@ class Execution
                 {
                     return;
                 }
-                now = QpcClock::Now();
+                now = win32ui::QpcClock::Now();
                 if (inner_resumed)
                 {
                     expected = schedule.Containing(now);
@@ -1146,7 +1146,7 @@ class Execution
                 ReadPriority(thread, now, window_start, next_priority);
                 if (work_end)
                 {
-                    now = QpcClock::Now();
+                    now = win32ui::QpcClock::Now();
                     if (now >= *work_end)
                     {
                         break;
@@ -1183,18 +1183,18 @@ class Execution
         {
             base_.notices.push_back(L"Time stamp counter is not invariant. CPU time from cycles is unavailable.");
         }
-        rate_qpc_ = QpcClock::Now();
+        rate_qpc_ = win32ui::QpcClock::Now();
         rate_tsc_ = __rdtsc();
     }
 
     // cycles are tsc ticks measured against qpc for cpu time estimates, thread times miss short bursts
     void MeasureCycleRate()
     {
-        const int64_t now = QpcClock::Now();
+        const int64_t now = win32ui::QpcClock::Now();
         const uint64_t tsc = __rdtsc();
         if (invariant_counter_ && rate_qpc_ && now > rate_qpc_ && tsc > rate_tsc_)
         {
-            const double rate = static_cast<double>(tsc - rate_tsc_) * static_cast<double>(QpcClock::Frequency()) / static_cast<double>(now - rate_qpc_);
+            const double rate = static_cast<double>(tsc - rate_tsc_) * static_cast<double>(win32ui::QpcClock::Frequency()) / static_cast<double>(now - rate_qpc_);
             if (rate >= 100'000'000.0 && rate <= 10'000'000'000.0)
             {
                 base_.cycle_counter_hz = rate;
@@ -1204,13 +1204,13 @@ class Execution
 
     void Sample(bool advance_interval = true)
     {
-        const int64_t started = QpcClock::Now();
+        const int64_t started = win32ui::QpcClock::Now();
         const auto system = system_query_.Query(GetCurrentProcessId());
-        const int64_t queried = QpcClock::Now();
+        const int64_t queried = win32ui::QpcClock::Now();
         MeasureCycleRate();
         // join can keep the last live cpu values while both cycle totals are available
         const auto system_cycles = system ? system_query_.system_cycles() : std::nullopt;
-        const bool advance = system_cycles && advance_interval && (!cpu_system_cycles_ || started - cpu_qpc_ >= QpcClock::Frequency() / 20);
+        const bool advance = system_cycles && advance_interval && (!cpu_system_cycles_ || started - cpu_qpc_ >= win32ui::QpcClock::Frequency() / 20);
         const uint64_t system_delta = advance && cpu_system_cycles_ ? *system_cycles - *cpu_system_cycles_ : 0;
         const uint32_t processors = system_query_.processor_count();
         const auto track = [&](std::optional<uint64_t>& last, std::optional<uint64_t> cycles, std::optional<double>& percent, std::optional<uint64_t>* delta) {
@@ -1239,7 +1239,7 @@ class Execution
         }
         else if (advance)
         {
-            base_.last_sample_interval_us = cpu_system_cycles_ ? std::optional(QpcClock::TicksToMicroseconds(started - cpu_qpc_)) : std::nullopt;
+            base_.last_sample_interval_us = cpu_system_cycles_ ? std::optional(win32ui::QpcClock::TicksToMicroseconds(started - cpu_qpc_)) : std::nullopt;
         }
         if (!base_.process)
         {
@@ -1275,11 +1275,11 @@ class Execution
             {
 #if defined(THREAD_SIM_DEV)
                 ++sampled;
-                const int64_t read_started = QpcClock::Now();
+                const int64_t read_started = win32ui::QpcClock::Now();
 #endif
                 ReadThreadPolicy(thread.handle.get(), observed.applied);
 #if defined(THREAD_SIM_DEV)
-                readback_ticks += QpcClock::Now() - read_started;
+                readback_ticks += win32ui::QpcClock::Now() - read_started;
 #endif
             }
             if (context_.Desired(thread.index) == ThreadRequest::kSuspend && observed.state != ThreadRunState::kSuspended &&
@@ -1325,8 +1325,8 @@ class Execution
                 const bool times = GetThreadTimes(thread.handle.get(), &created, &exit, &kernel, &user) != FALSE;
                 if (times)
                 {
-                    observed.kernel_time_100ns = platform::FileTimeTicks(kernel);
-                    observed.user_time_100ns = platform::FileTimeTicks(user);
+                    observed.kernel_time_100ns = win32ui::FileTimeTicks(kernel);
+                    observed.user_time_100ns = win32ui::FileTimeTicks(user);
                 }
                 else
                 {
@@ -1415,7 +1415,7 @@ class Execution
 #if defined(THREAD_SIM_DEV)
         if (observer_enabled_ && options_.sample_observer)
         {
-            options_.sample_observer({sampled, QpcClock::Now() - started, readback_ticks});
+            options_.sample_observer({sampled, win32ui::QpcClock::Now() - started, readback_ticks});
         }
 #endif
     }
@@ -1666,7 +1666,7 @@ class Execution
 
     void Coordinate()
     {
-        const uint64_t frequency = static_cast<uint64_t>(QpcClock::Frequency());
+        const uint64_t frequency = static_cast<uint64_t>(win32ui::QpcClock::Frequency());
         const uint64_t interval_us = static_cast<uint64_t>(context_.plan().config.sample_interval_ms) * 1000;
         const auto duration = context_.plan().config.duration_s;
         const std::optional<int64_t> deadline = duration ? std::optional(context_.run_origin() + static_cast<int64_t>(*duration * frequency)) : std::nullopt;
@@ -1674,7 +1674,7 @@ class Execution
         for (;;)
         {
             UpdateSuspension();
-            const int64_t now = QpcClock::Now();
+            const int64_t now = win32ui::QpcClock::Now();
             const bool stop = context_.stop_requested() || (deadline && now >= *deadline) || end_.load(std::memory_order_relaxed);
             if (stop || AllExited())
             {
@@ -1699,7 +1699,7 @@ class Execution
                 base_.failure = platform::LastWin32Error(L"WaitForMultipleObjects (coordinator)");
                 End();
             }
-            if (context_.stop_requested() || (deadline && QpcClock::Now() >= *deadline) || end_.load(std::memory_order_relaxed))
+            if (context_.stop_requested() || (deadline && win32ui::QpcClock::Now() >= *deadline) || end_.load(std::memory_order_relaxed))
             {
                 continue;
             }
@@ -1711,7 +1711,7 @@ class Execution
             {
                 break;
             }
-            const uint64_t elapsed_us = static_cast<uint64_t>(std::max<int64_t>(0, context_.ElapsedSinceOriginUs(QpcClock::Now())));
+            const uint64_t elapsed_us = static_cast<uint64_t>(std::max<int64_t>(0, context_.ElapsedSinceOriginUs(win32ui::QpcClock::Now())));
             sample_number = elapsed_us / interval_us + 1;
         }
         Join();
@@ -1788,7 +1788,7 @@ class Execution
 
     void Publish()
     {
-        base_.elapsed_us = context_.ElapsedSinceOriginUs(QpcClock::Now());
+        base_.elapsed_us = context_.ElapsedSinceOriginUs(win32ui::QpcClock::Now());
         context_.Publish(base_);
     }
 

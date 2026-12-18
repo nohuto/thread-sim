@@ -10,7 +10,6 @@
 #include "frame/processor_picker.h"
 #include "frame/run_value_dialog.h"
 #include "frame/window_detail.h"
-#include "platform/clock.h"
 #include "platform/environment.h"
 #include "resource.h"
 #include "ui/dialog.h"
@@ -22,6 +21,8 @@
 #include <win32ui/gdi/buffered_paint.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/menu/popup_menu.h>
+#include <win32ui/system/clock.h>
+#include <win32ui/system/date_time.h>
 #include <win32ui/system/paths.h>
 #include <win32ui/system/process_token.h>
 #include <win32ui/system/strings.h>
@@ -35,6 +36,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <utility>
 
 namespace thread_sim::frame
 {
@@ -47,6 +49,7 @@ namespace
 
 constexpr wchar_t kMainWindowClass[] = L"thread-sim.MainWindow";
 constexpr UINT kSnapshotMessage = WM_APP + 1;
+const UINT kColumnsResized = RegisterWindowMessageW(L"win32ui.list_view.columns_resized");
 constexpr wchar_t kCopyFailed[] = L"Could not copy to the clipboard";
 constexpr wchar_t kSettingsFile[] = L"settings.json";
 
@@ -54,7 +57,7 @@ constexpr wchar_t kSettingsFile[] = L"settings.json";
 
 double window_detail::ElapsedMs(int64_t start)
 {
-    return static_cast<double>(platform::QpcClock::Now() - start) * 1000.0 / static_cast<double>(platform::QpcClock::Frequency());
+    return static_cast<double>(win32ui::QpcClock::Now() - start) * 1000.0 / static_cast<double>(win32ui::QpcClock::Frequency());
 }
 
 #if defined(THREAD_SIM_DEV)
@@ -64,7 +67,7 @@ double MsSinceProcessStart()
     GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user);
     FILETIME now = {};
     GetSystemTimePreciseAsFileTime(&now);
-    return static_cast<double>(platform::FileTimeTicks(now) - platform::FileTimeTicks(creation)) / 10000.0;
+    return static_cast<double>(win32ui::FileTimeTicks(now) - win32ui::FileTimeTicks(creation)) / 10000.0;
 }
 
 bool PerfLog::Open(const std::wstring& path)
@@ -225,7 +228,7 @@ bool MainWindow::NotifySnapshotReady() noexcept
 
 bool MainWindow::InModalLoop() const
 {
-    return menu_active_ || win32ui::ModalDepth() > 0;
+    return menu_loop_ != MenuLoop::kNone || win32ui::ModalDepth() > 0;
 }
 
 bool MainWindow::InputBlocked() const
@@ -233,17 +236,83 @@ bool MainWindow::InputBlocked() const
     return InModalLoop() || !IsWindowEnabled(hwnd_);
 }
 
+bool MainWindow::FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* result)
+{
+    // the owner can be enabled before the modal scope unwinds
+    if (!pending_resizes_.empty() && (message == WM_EXITMENULOOP || (message == WM_ENABLE && IsWindowEnabled(hwnd_)) || !InputBlocked()))
+    {
+        std::erase_if(pending_resizes_, [](HWND list) { return PostMessageW(list, kColumnsResized, 0, 0) != FALSE; });
+    }
+    if (kColumnsResized && message == kColumnsResized && InputBlocked())
+    {
+        // the list cannot post another resize until it handles this one
+        pending_resizes_.push_back(target);
+        return true;
+    }
+    if (message == WM_NOTIFY)
+    {
+        switch (reinterpret_cast<const NMHDR*>(lparam)->code)
+        {
+        case LVN_BEGINLABELEDITW:
+        case HDN_BEGINTRACKW:
+        case HDN_ENDTRACKW:
+        case HDN_DIVIDERDBLCLICKW:
+            *result = TRUE;
+            return InputBlocked();
+        case LVN_ENDLABELEDITW:
+        case LVN_COLUMNCLICK:
+        case NM_DBLCLK:
+        case TBN_DROPDOWN:
+            return InputBlocked();
+        default:
+            return false;
+        }
+    }
+    if (message == WM_COMMAND && InputBlocked())
+    {
+        if (lparam && (target == table_.hwnd() || GetDlgCtrlID(target) == IDC_DETAILS_LIST))
+        {
+            // the toolbar toggles before notifying the list
+            static const UINT refresh = RegisterWindowMessageW(L"win32ui.ListGridLines");
+            SendMessageW(target, refresh, 0, 0);
+        }
+        return true;
+    }
+    const bool input = (message >= WM_KEYFIRST && message <= WM_KEYLAST) || (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST);
+    return (input || message == WM_CONTEXTMENU || (target == hwnd_ && message == kRunFailedMessage)) && InputBlocked();
+}
+
 void MainWindow::CancelModal()
 {
-    if (menu_active_)
+    // only the popup trackers contribute a menu scope
+    const int menu_depth = menu_loop_ == MenuLoop::kPopup ? 1 : 0;
+    if (menu_loop_ != MenuLoop::kNone)
     {
         EndMenu();
     }
+    if (win32ui::ModalDepth() <= menu_depth)
+    {
+        return;
+    }
     win32ui::CancelOpenDialogs();
+    // cancellation posts close to modeless dialogs before discard is decided
+    for (const auto& detail : details_)
+    {
+        MSG message = {};
+        if (detail->window() && PeekMessageW(&message, detail->window(), WM_CLOSE, WM_CLOSE, PM_REMOVE | PM_QS_POSTMESSAGE) && message.message == WM_QUIT)
+        {
+            PostQuitMessage(static_cast<int>(message.wParam));
+            break;
+        }
+    }
 }
 
 LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
 {
+    if (LRESULT result = 0; FilterInput(hwnd_, message, lparam, &result))
+    {
+        return result;
+    }
     switch (message)
     {
     case WM_CREATE:
@@ -297,16 +366,38 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         break;
     case WM_EXITMENULOOP:
-        menu_active_ = false;
+        menu_loop_ = MenuLoop::kNone;
         break;
-    case WM_ENTERMENULOOP:
-        menu_active_ = true;
-        [[fallthrough]];
     case WM_ENABLE:
-    case WM_CANCELMODE:
-        if (HWND capture = GetCapture(); capture && InputBlocked() && capture == ListView_GetHeader(table_.hwnd()))
+        if (wparam)
         {
-            SendMessageW(capture, WM_CANCELMODE, 0, 0);
+            for (HWND detail : std::exchange(disabled_details_, {}))
+            {
+                EnableWindow(detail, TRUE);
+            }
+            break;
+        }
+        for (const auto& detail : details_)
+        {
+            if (win32ui::SetEnabled(detail->window(), false))
+            {
+                disabled_details_.push_back(detail->window());
+            }
+        }
+        [[fallthrough]];
+    case WM_ENTERMENULOOP:
+    case WM_CANCELMODE:
+        if (message == WM_ENTERMENULOOP)
+        {
+            menu_loop_ = wparam ? MenuLoop::kPopup : MenuLoop::kBar;
+        }
+        if (HWND capture = GetCapture(); capture && InputBlocked())
+        {
+            DWORD_PTR data = 0;
+            if (GetWindowSubclass(capture, TableProc, 1, &data) && data == reinterpret_cast<DWORD_PTR>(this))
+            {
+                SendMessageW(capture, WM_CANCELMODE, 0, 0);
+            }
         }
         if (message == WM_CANCELMODE && InModalLoop() && ListView_GetEditControl(table_.hwnd()))
         {
@@ -345,7 +436,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_COMMAND:
         {
             const int id = LOWORD(wparam);
-            if (id == IDOK || id == IDCANCEL || InputBlocked())
+            if (id == IDOK || id == IDCANCEL)
             {
                 return 0;
             }
@@ -355,7 +446,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
                 return 0;
             }
 #if defined(THREAD_SIM_DEV)
-            const int64_t start = platform::QpcClock::Now();
+            const int64_t start = win32ui::QpcClock::Now();
 #endif
             OnCommand(id);
 #if defined(THREAD_SIM_DEV)
@@ -366,10 +457,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_NOTIFY:
         {
             auto* header = reinterpret_cast<NMHDR*>(lparam);
-            if ((header->code == NM_DBLCLK || header->code == TBN_DROPDOWN || header->code == LVN_COLUMNCLICK) && InputBlocked())
-            {
-                return 0;
-            }
             LRESULT result = 0;
             if (table_.OnNotify(header, &result))
             {
@@ -405,7 +492,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             if (header->hwndFrom == table_.hwnd() && header->code == LVN_BEGINLABELEDITW)
             {
                 const int thread = table_.ThreadAt(reinterpret_cast<NMLVDISPINFOW*>(lparam)->item.iItem);
-                const bool allowed = thread >= 0 && !controller_->busy() && !InputBlocked();
+                const bool allowed = thread >= 0 && !controller_->busy();
                 if (allowed)
                 {
                     if (HWND edit = ListView_GetEditControl(table_.hwnd()))
@@ -421,7 +508,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             if (header->hwndFrom == table_.hwnd() && header->code == LVN_ENDLABELEDITW)
             {
                 const auto* edit = reinterpret_cast<NMLVDISPINFOW*>(lparam);
-                if (edit->item.pszText && !InputBlocked())
+                if (edit->item.pszText)
                 {
                     RenameThread(table_.ThreadAt(edit->item.iItem), edit->item.pszText);
                 }
@@ -443,10 +530,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             break;
         }
     case WM_CONTEXTMENU:
-        if (InputBlocked())
-        {
-            return 0;
-        }
         if (reinterpret_cast<HWND>(wparam) == table_.hwnd())
         {
             POINT point = {};
@@ -523,9 +606,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             SampleOtherThreads();
             return 0;
         case kCloseRetryTimer:
-            if (menu_active_)
+            if (menu_loop_ != MenuLoop::kNone)
             {
-                EndMenu();
+                CancelModal();
             }
             else if (win32ui::ModalDepth() == 0 && PostMessageW(hwnd_, WM_CLOSE, 0, 0))
             {
@@ -936,9 +1019,16 @@ void MainWindow::ShowDetails(int row)
         return;
     }
     auto window = std::make_unique<DetailsWindow>(key);
-    if (!window->Open(hwnd_, DetailsContentOf(static_cast<size_t>(row))))
+    if (!window->Open(hwnd_, DetailsContentOf(static_cast<size_t>(row))) ||
+        !AttachTable(GetDlgItem(window->window(), IDC_DETAILS_LIST)) ||
+        !SetWindowSubclass(window->window(), TableProc, 1, reinterpret_cast<DWORD_PTR>(this)))
     {
-        ShowError(hwnd_, L"Details", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
+        const auto error = platform::LastWin32Error(L"Create dialog");
+        if (window->window())
+        {
+            DestroyWindow(window->window());
+        }
+        ShowError(hwnd_, L"Details", L"The dialog could not be shown.", error);
         return;
     }
     details_.push_back(std::move(window));
@@ -1005,17 +1095,18 @@ bool MainWindow::PreTranslate(MSG* message)
     {
         return false;
     }
-    HWND root = GetAncestor(message->hwnd, GA_ROOT);
-    if (root != hwnd_)
+    const HWND root = GetAncestor(message->hwnd, GA_ROOT);
+    if (root != hwnd_ && std::ranges::find(details_, root, &DetailsWindow::window) == details_.end())
     {
-        // modeless detail windows need keyboard navigation from this loop
-        return std::ranges::find(details_, root, &DetailsWindow::window) != details_.end() && IsDialogMessageW(root, message);
+        return false;
     }
-    const UINT id = message->message;
-    const bool input = (id >= WM_KEYFIRST && id <= WM_KEYLAST) || (id >= WM_MOUSEFIRST && id <= WM_MOUSELAST);
-    if (input && InputBlocked())
+    if (LRESULT result = 0; FilterInput(message->hwnd, message->message, message->lParam, &result))
     {
         return true;
+    }
+    if (root != hwnd_)
+    {
+        return IsDialogMessageW(root, message) != FALSE;
     }
 
     if ((message->message == WM_LBUTTONDOWN || message->message == WM_LBUTTONDBLCLK) && message->hwnd == table_.hwnd())
@@ -1272,7 +1363,7 @@ void MainWindow::OnCommand(int id)
 void MainWindow::StartRun()
 {
 #if defined(THREAD_SIM_DEV)
-    const int64_t start = platform::QpcClock::Now();
+    const int64_t start = win32ui::QpcClock::Now();
 #endif
     RefreshEnvironment();
     platform::Environment environment = platform::QueryEnvironment();
@@ -1315,7 +1406,7 @@ void MainWindow::OnSnapshotReady()
 
 void MainWindow::OnSnapshot()
 {
-    const int64_t start = platform::QpcClock::Now();
+    const int64_t start = win32ui::QpcClock::Now();
     last_apply_qpc_ = start;
     std::shared_ptr<const engine::RunSnapshot> snapshot = controller_->TakeLatest();
     if (!snapshot)
@@ -1742,28 +1833,29 @@ void MainWindow::FocusFirstIssue()
     {
         return;
     }
-    // a copy, a selection notification can finish a rename and replace the issues
-    const engine::ValidationIssue issue = *entry;
-    if (issue.thread < 0)
+    // a selection notification can finish a rename and replace the issues
+    const int thread = entry->thread;
+    const engine::Field field = entry->field;
+    if (thread < 0)
     {
-        if (issue.field == engine::Field::kRunDuration || issue.field == engine::Field::kSampleInterval)
+        if (field == engine::Field::kRunDuration || field == engine::Field::kSampleInterval)
         {
-            OnCommand(issue.field == engine::Field::kRunDuration ? cmd::kRunDurationCustom : cmd::kViewUpdateSpeedCustom);
+            OnCommand(field == engine::Field::kRunDuration ? cmd::kRunDurationCustom : cmd::kViewUpdateSpeedCustom);
         }
-        else if (issue.field == engine::Field::kThreadActive)
+        else if (field == engine::Field::kThreadActive)
         {
-            const int thread = RepresentativeThread(table_.SelectedThreads());
-            table_.SelectThread(thread >= 0 ? thread : 0, thread < 0);
+            const int selected = RepresentativeThread(table_.SelectedThreads());
+            table_.SelectThread(selected >= 0 ? selected : 0, selected < 0);
             SetFocus(table_.hwnd());
         }
         return;
     }
-    table_.SelectThread(issue.thread, true);
+    table_.SelectThread(thread, true);
     OnSelectionChanged();
-    switch (issue.field)
+    switch (field)
     {
     case engine::Field::kThreadName:
-        table_.BeginRename(issue.thread);
+        table_.BeginRename(thread);
         return;
     case engine::Field::kGroupAffinityGroup:
     case engine::Field::kGroupAffinityMask:
@@ -1778,7 +1870,7 @@ void MainWindow::FocusFirstIssue()
     case engine::Field::kWorkPercent:
     case engine::Field::kPeriod:
     case engine::Field::kWaitableTimerKind:
-        EditThreadActivity(table_.SelectedThreads(), issue.field);
+        EditThreadActivity(table_.SelectedThreads(), field);
         return;
     default:
         return;
@@ -1925,12 +2017,12 @@ void MainWindow::SampleOtherThreads()
         return;
     }
 #if defined(THREAD_SIM_DEV)
-    const int64_t start = platform::QpcClock::Now();
+    const int64_t start = win32ui::QpcClock::Now();
 #endif
     if (auto sampled = other_sampler_.Sample({}))
     {
 #if defined(THREAD_SIM_DEV)
-        perf_.Event("other_threads_query", ElapsedMs(start), "nt_query_us", platform::QpcClock::TicksToMicroseconds(other_sampler_.last_query_ticks()));
+        perf_.Event("other_threads_query", ElapsedMs(start), "nt_query_us", win32ui::QpcClock::TicksToMicroseconds(other_sampler_.last_query_ticks()));
 #endif
         table_.SetOtherThreads(std::make_shared<const std::vector<engine::OtherThreadSnapshot>>(std::move(sampled).value()));
         table_.RefreshVisible(true);

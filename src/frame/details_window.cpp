@@ -5,15 +5,15 @@
 
 #include "engine/validation.h"
 #include "frame/formatting.h"
-#include "platform/text.h"
 #include "resource.h"
-#include "ui/controls.h"
 
 #include <win32ui/dialog/dialog_layout.h>
 #include <win32ui/dialog/dialog_metrics.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
+#include <win32ui/system/strings.h>
 #include <win32ui/theme/theme.h>
+#include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
 
 #include <algorithm>
@@ -21,8 +21,6 @@
 
 namespace thread_sim::frame
 {
-
-using namespace ui;
 
 namespace
 {
@@ -45,7 +43,7 @@ constexpr const wchar_t* kColumnTitles[] = {L"Property", L"Config", L"Read back"
 
 std::wstring Seconds(uint64_t value_100ns)
 {
-    return platform::FormatFixed(static_cast<double>(value_100ns) / 1e7, 3) + L" s";
+    return win32ui::FormatFixed(static_cast<double>(value_100ns) / 1e7, 3) + L" s";
 }
 
 std::wstring Latency(const engine::LatencySummary& summary)
@@ -68,7 +66,7 @@ std::wstring RunningPriorityText(const engine::RunningPriority& priority, bool w
         {
             continue;
         }
-        text += (text.empty() ? L"" : L", ") + std::to_wstring(level) + L": " + platform::FormatFixed(100.0 * static_cast<double>(reads) / static_cast<double>(total), 1) + L" %";
+        text += (text.empty() ? L"" : L", ") + std::to_wstring(level) + L": " + win32ui::FormatFixed(100.0 * static_cast<double>(reads) / static_cast<double>(total), 1) + L" %";
         if (windows)
         {
             text += L" at " + std::to_wstring(priority.window_offset_us_sum[level] / reads / 1000) + L" ms";
@@ -213,13 +211,12 @@ void DetailsWindow::Show(const DetailsContent& content)
     if (observed)
     {
         const auto cycle_seconds = engine::CpuSecondsFromCycles(*run, *observed);
-        rows.push_back({L"Est. CPU time", L"", L"", cycle_seconds ? platform::FormatFixed(*cycle_seconds, 3) + L" s" : std::wstring()});
+        rows.push_back({L"Est. CPU time", L"", L"", cycle_seconds ? win32ui::FormatFixed(*cycle_seconds, 3) + L" s" : std::wstring()});
         rows.push_back({L"User, kernel time", L"", L"", observed->user_time_100ns && observed->kernel_time_100ns ? Seconds(*observed->user_time_100ns) + L", " + Seconds(*observed->kernel_time_100ns) : std::wstring()});
-        rows.push_back({L"CPU %", L"", L"", observed->cpu_percent_one_logical_processor ? platform::FormatFixed(*observed->cpu_percent_one_logical_processor, 1) + L" %" : std::wstring()});
+        rows.push_back({L"CPU %", L"", L"", observed->cpu_percent_one_logical_processor ? win32ui::FormatFixed(*observed->cpu_percent_one_logical_processor, 1) + L" %" : std::wstring()});
         rows.push_back({L"Cycles", L"", L"", observed->cycles_total ? std::to_wstring(*observed->cycles_total) : std::wstring()});
         rows.push_back({L"Context switches", L"", L"", sample && sample->context_switches ? DescribeSampleValue(*sample, *sample->context_switches) : std::wstring()});
         rows.push_back({L"Live changes", L"", L"", observed->live_change_count ? std::to_wstring(observed->live_change_count) : std::wstring()});
-        // engine counts periods only for threads that rest between work windows
         if (requested.activity.work_percent < 100)
         {
             rows.push_back({L"Missed periods", L"", L"", observed->missed_periods ? std::to_wstring(*observed->missed_periods) : std::wstring()});
@@ -273,7 +270,7 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
     {
         win32ui::SortListViewItems(list_, sort_column_, false, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &rows_);
     }
-    // shorter values must not move columns
+    // keep columns steady during incremental updates with shorter values
     if (MeasureColumns(!refilled))
     {
         FitColumns();

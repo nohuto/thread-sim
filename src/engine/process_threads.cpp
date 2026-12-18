@@ -5,9 +5,10 @@
 
 #include "engine/thread_policy.h"
 #include "engine/workload_metrics.h"
-#include "platform/clock.h"
 
 #include <win32ui/handle_owner.h>
+#include <win32ui/system/clock.h>
+#include <win32ui/system/date_time.h>
 #include <win32ui/system/paths.h>
 #include <win32ui/system/strings.h>
 #include <win32ui/system_api.h>
@@ -44,10 +45,7 @@ std::wstring StartName(uintptr_t address)
 void ReadSystemThread(const platform::SystemThread& thread, ThreadSample* sample)
 {
     sample->thread_state = thread.state;
-    if (thread.state == kThreadStateWaiting)
-    {
-        sample->wait_reason = thread.wait_reason;
-    }
+    sample->wait_reason = thread.state == kThreadStateWaiting ? std::optional(thread.wait_reason) : std::nullopt;
     sample->base_priority = thread.base_priority;
     sample->current_priority = thread.priority;
     sample->context_switches = thread.context_switches;
@@ -56,7 +54,7 @@ void ReadSystemThread(const platform::SystemThread& thread, ThreadSample* sample
 platform::Result<std::vector<OtherThreadSnapshot>> ProcessThreadSampler::Sample(std::span<const uint32_t> exclude)
 {
     const auto system = system_query_.Query(GetCurrentProcessId());
-    const int64_t now = platform::QpcClock::Now();
+    const int64_t now = win32ui::QpcClock::Now();
     if (!system)
     {
         return system.error();
@@ -159,7 +157,7 @@ void ProcessThreadSampler::ReadName(CachedThread& cached, OtherThreadSnapshot& s
 {
     // only kernelbase exports the thread description function on windows 10 version 1607
     static const auto get_description = win32ui::ImportProc<HRESULT(WINAPI*)(HANDLE, PWSTR*)>(L"kernelbase.dll", "GetThreadDescription");
-    if (get_description && (!cached.description_qpc || now - *cached.description_qpc >= 3 * platform::QpcClock::Frequency()))
+    if (get_description && (!cached.description_qpc || now - *cached.description_qpc >= 3 * win32ui::QpcClock::Frequency()))
     {
         win32ui::UniqueLocal<PWSTR> description;
         cached.description_hr = get_description(cached.handle.get(), description.put());
@@ -223,8 +221,8 @@ void ProcessThreadSampler::ReadThread(CachedThread& cached, OtherThreadSnapshot&
     FILETIME created{}, exited{}, kernel{}, user{};
     if (GetThreadTimes(handle, &created, &exited, &kernel, &user))
     {
-        snapshot.kernel_time_100ns = platform::FileTimeTicks(kernel);
-        snapshot.user_time_100ns = platform::FileTimeTicks(user);
+        snapshot.kernel_time_100ns = win32ui::FileTimeTicks(kernel);
+        snapshot.user_time_100ns = win32ui::FileTimeTicks(user);
     }
     else
     {
