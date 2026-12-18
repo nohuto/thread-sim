@@ -175,7 +175,7 @@ begin
   if IsAdminInstallMode then begin
     Result := ExpandConstant('{autopf}\Noverse\ThreadSim');
   end else begin
-    Result := ExpandConstant('{localappdata}\Noverse\ThreadSim');
+    Result := DataFolder;
   end;
 end;
 
