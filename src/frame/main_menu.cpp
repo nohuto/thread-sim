@@ -14,13 +14,13 @@
 namespace thread_sim::frame
 {
 
-namespace
-{
-
 void Append(HMENU menu, int command, const wchar_t* text)
 {
     win32ui::AppendMenuItem(menu, MF_STRING, static_cast<UINT_PTR>(command), text, ShortcutText(command));
 }
+
+namespace
+{
 
 void Separator(HMENU menu)
 {

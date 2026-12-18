@@ -5,11 +5,10 @@
 
 #include "engine/validation.h"
 #include "frame/formatting.h"
-#include "platform/text.h"
-#include "ui/controls.h"
 
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
+#include <win32ui/system/strings.h>
 #include <win32ui/system_api.h>
 #include <win32ui/theme/theme.h>
 #include <win32ui/window_metrics.h>
@@ -19,8 +18,6 @@
 
 namespace thread_sim::frame
 {
-
-using namespace ui;
 
 namespace
 {
@@ -113,10 +110,9 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
     case TableColumn::kIdealProcessor:
         return ProcessorText(thread.ideal_processor, sort_key);
     case TableColumn::kCpuPercent:
-        return thread.cpu_percent_one_logical_processor ? platform::FormatFixed(*thread.cpu_percent_one_logical_processor, 1) : std::wstring();
+        return thread.cpu_percent_one_logical_processor ? win32ui::FormatFixed(*thread.cpu_percent_one_logical_processor, 1) : std::wstring();
     case TableColumn::kCpuTime:
-        // use GetThreadTimes without a run counter rate to convert cycles
-        return thread.user_time_100ns && thread.kernel_time_100ns ? platform::FormatFixed(static_cast<double>(*thread.user_time_100ns + *thread.kernel_time_100ns) / 1e7, 3) : std::wstring();
+        return thread.user_time_100ns && thread.kernel_time_100ns ? win32ui::FormatFixed(static_cast<double>(*thread.user_time_100ns + *thread.kernel_time_100ns) / 1e7, 3) : std::wstring();
     case TableColumn::kContextSwitches:
         return sample && sample->context_switches ? std::to_wstring(*sample->context_switches) : std::wstring();
     default:
@@ -483,11 +479,11 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
     case TableColumn::kSharedMutex:
         return config.uses_shared_mutex ? L"Yes" : L"";
     case TableColumn::kCpuPercent:
-        return observed && observed->cpu_percent_one_logical_processor ? platform::FormatFixed(*observed->cpu_percent_one_logical_processor, 1) : std::wstring();
+        return observed && observed->cpu_percent_one_logical_processor ? win32ui::FormatFixed(*observed->cpu_percent_one_logical_processor, 1) : std::wstring();
     case TableColumn::kCpuTime:
         if (const auto seconds = observed ? engine::CpuSecondsFromCycles(*snapshot_, *observed) : std::nullopt)
         {
-            return platform::FormatFixed(*seconds, 3);
+            return win32ui::FormatFixed(*seconds, 3);
         }
         return {};
     case TableColumn::kContextSwitches:
@@ -575,7 +571,6 @@ bool ThreadTable::OnNotify(NMHDR* header, LRESULT* result)
 LRESULT ThreadTable::CustomDraw(NMLVCUSTOMDRAW* draw)
 {
     const int row = static_cast<int>(draw->nmcd.dwItemSpec);
-    // gray other threads because they are read only
     const COLORREF greyed = win32ui::CurrentThemeColors().muted_text;
     switch (draw->nmcd.dwDrawStage)
     {
@@ -747,7 +742,7 @@ std::vector<int> ThreadTable::DefaultWidths(UINT dpi) const
         int width = std::max(win32ui::Scale(kColumns[column].width_dip, dpi), ListView_GetStringWidth(list_, kColumns[column].title) + win32ui::Scale(24, dpi));
         if (static_cast<TableColumn>(column) == TableColumn::kActivity)
         {
-            // measure longest activity labels below 100 % so wide fonts dont truncate timer kinds
+            // sample percentages to leave room for timer kinds in wide fonts
             for (const uint32_t work : {25u, 50u, 75u, 99u})
             {
                 const engine::ActivityConfig longest = {work, 10000, engine::WaitableTimerKind::kHighResolution};

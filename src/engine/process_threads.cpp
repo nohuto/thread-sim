@@ -6,10 +6,10 @@
 #include "engine/thread_policy.h"
 #include "engine/workload_metrics.h"
 #include "platform/clock.h"
-#include "platform/text.h"
 
 #include <win32ui/handle_owner.h>
 #include <win32ui/system/paths.h>
+#include <win32ui/system/strings.h>
 #include <win32ui/system_api.h>
 
 #include <algorithm>
@@ -33,12 +33,24 @@ std::wstring StartName(uintptr_t address)
         const std::wstring path = win32ui::ModulePath(module.get());
         if (!path.empty())
         {
-            return win32ui::FileName(path) + L"+" + platform::FormatHex(address - reinterpret_cast<uintptr_t>(module.get()));
+            return win32ui::FileName(path) + L"+" + win32ui::FormatHex(address - reinterpret_cast<uintptr_t>(module.get()));
         }
     }
-    return platform::FormatHex(address);
+    return win32ui::FormatHex(address);
 }
 
+}
+
+void ReadSystemThread(const platform::SystemThread& thread, ThreadSample* sample)
+{
+    sample->thread_state = thread.state;
+    if (thread.state == kThreadStateWaiting)
+    {
+        sample->wait_reason = thread.wait_reason;
+    }
+    sample->base_priority = thread.base_priority;
+    sample->current_priority = thread.priority;
+    sample->context_switches = thread.context_switches;
 }
 
 platform::Result<std::vector<OtherThreadSnapshot>> ProcessThreadSampler::Sample(std::span<const uint32_t> exclude)
@@ -100,28 +112,14 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(s
         snapshot.thread_id = thread.thread_id;
         auto& sample = snapshot.sample.emplace();
         sample.sample_qpc = sample_qpc;
-        sample.thread_state = thread.state;
-        if (thread.state == kThreadStateWaiting)
-        {
-            sample.wait_reason = thread.wait_reason;
-        }
-        sample.base_priority = thread.base_priority;
-        sample.current_priority = thread.priority;
-        sample.context_switches = thread.context_switches;
+        ReadSystemThread(thread, &sample);
         if (!found->handle)
         {
             found->handle.reset(OpenThread(THREAD_QUERY_INFORMATION | SYNCHRONIZE, FALSE, thread.thread_id));
-            if (!found->handle)
-            {
-                snapshot.error = platform::LastWin32Error(L"OpenThread");
-                cache_.erase(found);
-                result.push_back(std::move(snapshot));
-                continue;
-            }
             FILETIME created{}, exited{}, kernel{}, user{};
-            if (!GetThreadTimes(found->handle.get(), &created, &exited, &kernel, &user))
+            if (!found->handle || !GetThreadTimes(found->handle.get(), &created, &exited, &kernel, &user))
             {
-                snapshot.error = platform::LastWin32Error(L"GetThreadTimes");
+                snapshot.error = platform::LastWin32Error(found->handle ? L"GetThreadTimes" : L"OpenThread");
                 cache_.erase(found);
                 result.push_back(std::move(snapshot));
                 continue;

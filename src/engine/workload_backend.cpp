@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstddef>
 
 namespace thread_sim::engine
 {
@@ -250,30 +251,24 @@ class Execution
 {
   public:
     Execution(RunContext& context, const WorkloadOptions& options)
-        : context_(context), options_(options), invariant_counter_(platform::InvariantTimeStampCounter())
+        : context_(context),
+          options_(options),
+          workers_pending_(std::ranges::count(context.plan().config.threads, true, &ThreadConfig::active)),
+          invariant_counter_(platform::InvariantTimeStampCounter())
     {
 #if defined(THREAD_SIM_DEV)
         invariant_counter_ = invariant_counter_ && !options.force_variable_counter;
 #endif
-        const auto& plan = context.plan();
-        base_.run_id = plan.run_id;
-        base_.started_utc = plan.started_utc;
-        base_.requested_duration_s = plan.config.duration_s;
-        base_.sample_interval_ms = plan.config.sample_interval_ms;
-        base_.qpc_frequency = QpcClock::Frequency();
-        base_.threads.resize(plan.config.threads.size());
-        threads_.reserve(plan.config.threads.size());
-        for (size_t index = 0; index < plan.config.threads.size(); ++index)
+        base_ = *context.last_published();
+        const auto& configs = context.plan().config.threads;
+        threads_.reserve(configs.size());
+        for (size_t index = 0; index < configs.size(); ++index)
         {
             auto thread = std::make_unique<Thread>();
             thread->owner = this;
             thread->index = index;
-            thread->requested_scheduling = plan.config.threads[index].scheduling;
-            thread->requested_affinity = plan.config.threads[index].affinity;
-            if (plan.config.threads[index].active)
-            {
-                ++active_;
-            }
+            thread->requested_scheduling = configs[index].scheduling;
+            thread->requested_affinity = configs[index].affinity;
             threads_.push_back(std::move(thread));
         }
     }
@@ -327,7 +322,7 @@ class Execution
         Join();
         if (context_.run_origin())
         {
-            Sample();
+            Sample(false);
         }
         Finish(RunState::kFailed);
     }
@@ -485,22 +480,26 @@ class Execution
         auto& observed = base_.threads[thread.index];
         const auto& config = Config(thread);
         const auto identity = ThreadContext(thread.index, config);
+        auto fail = [&](platform::Error error) {
+            observed.error = std::move(error);
+            observed.state = ThreadRunState::kFailed;
+            base_.failure = observed.error;
+            return false;
+        };
         if (config.activity.work_percent < 100 && config.activity.wake_source == WakeSource::kEvent)
         {
             thread.wake_event.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
             if (!thread.wake_event)
             {
-                observed.error = platform::LastWin32Error(L"CreateEventW (activity wake)").WithContext(identity);
-                observed.state = ThreadRunState::kFailed;
-                base_.failure = observed.error;
-                return false;
+                return fail(platform::LastWin32Error(L"CreateEventW (activity wake)").WithContext(identity));
             }
         }
         if (config.activity.work_percent < 100 && config.activity.wake_source == WakeSource::kTimer)
         {
             auto& outcome = observed.applied.waitable_timer;
             outcome.attempted = true;
-            const bool high = config.activity.waitable_timer_kind == WaitableTimerKind::kHighResolution;
+            auto kind = config.activity.waitable_timer_kind;
+            const bool high = kind == WaitableTimerKind::kHighResolution;
 #if defined(THREAD_SIM_DEV)
             const bool forced = high && options_.force_high_resolution_fallback;
 #else
@@ -518,32 +517,23 @@ class Execution
                 thread.timer.reset(CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS));
                 if (thread.timer)
                 {
-                    observed.applied.obtained_waitable_timer_kind = WaitableTimerKind::kDefault;
+                    kind = WaitableTimerKind::kDefault;
                     observed.warning = outcome.error->detail;
                 }
             }
             if (!thread.timer)
             {
                 outcome.error = platform::LastWin32Error(L"CreateWaitableTimerExW").WithContext(identity);
-                observed.error = outcome.error;
-                observed.state = ThreadRunState::kFailed;
-                base_.failure = outcome.error;
-                return false;
+                return fail(*outcome.error);
             }
             outcome.succeeded = true;
-            if (!observed.applied.obtained_waitable_timer_kind)
-            {
-                observed.applied.obtained_waitable_timer_kind = config.activity.waitable_timer_kind;
-            }
+            observed.applied.obtained_waitable_timer_kind = kind;
         }
         unsigned id = 0;
         const uintptr_t created = _beginthreadex(nullptr, 256 * 1024, &Execution::ThreadEntry, &thread, CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION, &id);
         if (!created)
         {
-            observed.error = platform::CrtError(errno, L"_beginthreadex (thread)").WithContext(identity);
-            observed.state = ThreadRunState::kFailed;
-            base_.failure = observed.error;
-            return false;
+            return fail(platform::CrtError(errno, L"_beginthreadex (thread)").WithContext(identity));
         }
         thread.handle.reset(reinterpret_cast<HANDLE>(created));
         // clearing affinity needs the original group on single group systems, an empty mask blocks the clear
@@ -566,7 +556,7 @@ class Execution
             force_failure = options_.forced_setting;
         }
 #endif
-        auto policy = ApplyThreadPolicy(thread.handle.get(), config, thread.index, observed.applied, force_failure, &observed.error);
+        auto policy = ApplyThreadPolicy(thread.handle.get(), config, identity, observed.applied, force_failure, &observed.error);
         if (!policy)
         {
             base_.failure = policy.error();
@@ -925,7 +915,6 @@ class Execution
                 std::lock_guard lock(status_mutex_);
                 thread.warning = L"Shared mutex abandoned. Ownership obtained.";
             }
-            return true;
         }
         return true;
     }
@@ -1028,7 +1017,7 @@ class Execution
             MSG message{};
             PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
         }
-        if (ready_count_.fetch_add(1, std::memory_order_relaxed) + 1 == active_)
+        if (workers_pending_.fetch_sub(1, std::memory_order_relaxed) == 1)
         {
             SetEvent(ready_.get());
         }
@@ -1213,7 +1202,7 @@ class Execution
         }
     }
 
-    void Sample()
+    void Sample(bool advance_interval = true)
     {
         const int64_t started = QpcClock::Now();
         const auto system = system_query_.Query(GetCurrentProcessId());
@@ -1221,7 +1210,7 @@ class Execution
         MeasureCycleRate();
         // join can keep the last live cpu values while both cycle totals are available
         const auto system_cycles = system ? system_query_.system_cycles() : std::nullopt;
-        const bool advance = system_cycles && !joining_ && (!cpu_system_cycles_ || started - cpu_qpc_ >= QpcClock::Frequency() / 20);
+        const bool advance = system_cycles && advance_interval && (!cpu_system_cycles_ || started - cpu_qpc_ >= QpcClock::Frequency() / 20);
         const uint64_t system_delta = advance && cpu_system_cycles_ ? *system_cycles - *cpu_system_cycles_ : 0;
         const uint32_t processors = system_query_.processor_count();
         const auto track = [&](std::optional<uint64_t>& last, std::optional<uint64_t> cycles, std::optional<double>& percent, std::optional<uint64_t>* delta) {
@@ -1376,14 +1365,7 @@ class Execution
                     const auto found = std::ranges::find(system.value(), observed.thread_id, &platform::SystemThread::thread_id);
                     if (found != system->end())
                     {
-                        sample.thread_state = found->state;
-                        if (found->state == kThreadStateWaiting)
-                        {
-                            sample.wait_reason = found->wait_reason;
-                        }
-                        sample.base_priority = found->base_priority;
-                        sample.current_priority = found->priority;
-                        sample.context_switches = found->context_switches;
+                        ReadSystemThread(*found, &sample);
                     }
                     else
                     {
@@ -1733,7 +1715,7 @@ class Execution
             sample_number = elapsed_us / interval_us + 1;
         }
         Join();
-        Sample();
+        Sample(false);
         Finish(base_.failure ? RunState::kFailed : RunState::kCompleted);
     }
 
@@ -1747,7 +1729,6 @@ class Execution
     void Join()
     {
         End();
-        joining_ = true;
         for (auto& thread : threads_)
         {
             if (thread->handle)
@@ -1799,7 +1780,7 @@ class Execution
             }
             if (context_.run_origin())
             {
-                Sample();
+                Sample(false);
                 Publish();
             }
         }
@@ -1833,8 +1814,7 @@ class Execution
     CoordinatorPriority priority_;
     RunSnapshot base_;
     std::vector<std::unique_ptr<Thread>> threads_;
-    size_t active_ = 0;
-    std::atomic<size_t> ready_count_{0};
+    std::atomic<ptrdiff_t> workers_pending_;
     std::atomic<bool> end_{false};
     win32ui::UniqueHandle gate_;
     win32ui::UniqueHandle ready_;
@@ -1854,7 +1834,6 @@ class Execution
     int64_t rate_qpc_ = 0;
     uint64_t rate_tsc_ = 0;
     bool invariant_counter_ = false;
-    bool joining_ = false;
 #if defined(THREAD_SIM_DEV)
     bool observer_enabled_ = true;
     bool resume_failure_forced_ = false;

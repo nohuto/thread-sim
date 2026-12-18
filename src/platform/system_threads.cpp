@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <optional>
 
 namespace thread_sim::platform
 {
@@ -118,9 +119,8 @@ uint64_t FinalCycles(const ProcessCycles& process)
 Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* summary, std::vector<ProcessCycles>* cycles)
 {
     std::vector<SystemThread> result;
-    SystemProcess matched;
+    std::optional<SystemProcess> matched;
     size_t offset = 0;
-    bool found = false;
     for (;;)
     {
         if (offset > buffer.size() || buffer.size() - offset < sizeof(SystemProcessInformation))
@@ -143,8 +143,7 @@ Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> 
         }
         if (reinterpret_cast<uintptr_t>(process.process_id) == process_id)
         {
-            found = true;
-            matched = {process.number_of_threads, process.base_priority, process.cycle_time};
+            matched = SystemProcess{process.number_of_threads, process.base_priority, process.cycle_time};
             result.reserve(process.number_of_threads);
             for (size_t index = 0; index < process.number_of_threads; ++index)
             {
@@ -159,13 +158,13 @@ Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> 
         }
         offset += process.next_entry_offset;
     }
-    if (!found)
+    if (!matched)
     {
         return InternalError(L"Query system threads", L"The process was absent from the system sample.");
     }
     if (summary)
     {
-        *summary = matched;
+        *summary = *matched;
     }
     return result;
 }

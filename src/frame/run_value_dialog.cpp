@@ -5,10 +5,11 @@
 
 #include "frame/formatting.h"
 #include "resource.h"
-#include "ui/controls.h"
 #include "ui/dialog.h"
 
+#include <win32ui/accessible_name.h>
 #include <win32ui/dialog/dialog_window.h>
+#include <win32ui/window.h>
 
 #include <string>
 #include <utility>
@@ -38,10 +39,8 @@ class RunValueDialog final : public win32ui::DialogWindow
     void OnCreate() override
     {
         edit_ = GetDlgItem(hwnd(), IDC_RUN_VALUE_EDIT);
-        SetAccessibleName(edit_, duration_ ? L"Run duration seconds" : L"Sample interval milliseconds");
-        loading_ = true;
-        SetTextIfChanged(edit_, std::to_wstring(value_).c_str());
-        loading_ = false;
+        win32ui::SetAccessibleName(edit_, duration_ ? L"Run duration seconds" : L"Sample interval milliseconds");
+        win32ui::SetTextIfChanged(edit_, std::to_wstring(value_).c_str());
         SendMessageW(edit_, EM_SETSEL, 0, -1);
     }
 
@@ -51,10 +50,6 @@ class RunValueDialog final : public win32ui::DialogWindow
 
     bool OnCommand(int id, int code, HWND) override
     {
-        if (loading_)
-        {
-            return false;
-        }
         switch (id)
         {
         case IDC_RUN_VALUE_EDIT:
@@ -80,19 +75,16 @@ class RunValueDialog final : public win32ui::DialogWindow
     {
         const uint32_t minimum = duration_ ? engine::kMinRunDurationS : engine::kMinSampleIntervalMs;
         const uint32_t maximum = duration_ ? engine::kMaxRunDurationS : engine::kMaxSampleIntervalMs;
-        if (const auto value = ParseClamped(WindowText(edit_), minimum, maximum))
+        if (const auto value = ParseClamped(win32ui::WindowText(edit_), minimum, maximum))
         {
             value_ = *value;
         }
-        loading_ = true;
-        SetTextIfChanged(edit_, std::to_wstring(value_).c_str());
-        loading_ = false;
+        win32ui::SetTextIfChanged(edit_, std::to_wstring(value_).c_str());
     }
 
     uint32_t& value_;
     bool duration_;
     HWND edit_ = nullptr;
-    bool loading_ = false;
 };
 
 }

@@ -52,7 +52,7 @@ struct ThreadSample
     std::optional<int32_t> base_priority;
     std::optional<int32_t> current_priority;
     std::optional<uint32_t> context_switches;
-    bool previous = false; // thread exited, last available sample
+    bool previous = false;
     std::optional<platform::Error> error;
 };
 
@@ -108,7 +108,7 @@ struct ThreadSnapshot
     std::optional<uint64_t> kernel_time_100ns;
     std::optional<uint64_t> cycles_total;
     std::optional<uint64_t> cycles_delta;
-    std::optional<uint64_t> work_batches; // unavailable until the thread reports
+    std::optional<uint64_t> work_batches;
     // activities below 100 percent only
     std::optional<uint32_t> missed_periods;
     std::optional<uint32_t> overruns;

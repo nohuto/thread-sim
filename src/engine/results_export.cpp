@@ -6,7 +6,6 @@
 #include "engine/config_io.h"
 #include "engine/validation.h"
 #include "platform/file_io.h"
-#include "platform/text.h"
 
 #include <win32ui/json/writer.h>
 #include <win32ui/system/file_io.h>
@@ -19,8 +18,6 @@ namespace thread_sim::engine
 
 namespace
 {
-
-using platform::FormatFixed;
 
 // column names and units are stable
 constexpr const wchar_t* kColumns[] = {
@@ -153,7 +150,7 @@ std::wstring Ids(const std::vector<uint32_t>& ids)
 
 std::wstring Seconds100ns(const std::optional<uint64_t>& value)
 {
-    return value ? FormatFixed(static_cast<double>(*value) / 10'000'000.0, 6) : L"";
+    return value ? win32ui::FormatFixed(static_cast<double>(*value) / 10'000'000.0, 6) : L"";
 }
 
 template <typename T>
@@ -308,8 +305,8 @@ std::wstring BuildThreadResultsCsv(const ExportInput& input)
         row.push_back(observed ? Seconds100ns(observed->user_time_100ns) : L"");
         row.push_back(observed ? Seconds100ns(observed->kernel_time_100ns) : L"");
         const std::optional<double> cycle_seconds = observed ? CpuSecondsFromCycles(snapshot, *observed) : std::nullopt;
-        row.push_back(cycle_seconds ? FormatFixed(*cycle_seconds, 6) : L"");
-        row.push_back(observed && observed->cpu_percent_one_logical_processor ? FormatFixed(*observed->cpu_percent_one_logical_processor, 2) : L"");
+        row.push_back(cycle_seconds ? win32ui::FormatFixed(*cycle_seconds, 6) : L"");
+        row.push_back(observed && observed->cpu_percent_one_logical_processor ? win32ui::FormatFixed(*observed->cpu_percent_one_logical_processor, 2) : L"");
         row.push_back(observed ? Number(observed->cycles_total) : L"");
         row.push_back(observed ? Number(observed->cycles_delta) : L"");
         row.push_back(observed ? Number(observed->work_batches) : L"");
@@ -535,7 +532,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
             processor.core_record_index == platform::kUnknownIndex ? writer.Null(L"core_record_index") : writer.Unsigned(L"core_record_index", processor.core_record_index);
             processor.l3_cache_record_index == platform::kUnknownIndex ? writer.Null(L"l3_cache_record_index") : writer.Unsigned(L"l3_cache_record_index", processor.l3_cache_record_index);
             processor.numa_node_number == platform::kUnknownIndex ? writer.Null(L"numa_node_number") : writer.Unsigned(L"numa_node_number", processor.numa_node_number);
-            processor.has_cpu_set ? writer.Unsigned(L"cpu_set_id", processor.cpu_set_id) : writer.Null(L"cpu_set_id");
+            WriteOptional(writer, L"cpu_set_id", processor.cpu_set_id);
             writer.EndObject();
         }
         writer.EndArray();
@@ -560,7 +557,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
 platform::Result<std::optional<platform::Error>> ExportResults(const std::wstring& base_path, const ExportInput& input)
 {
     const std::wstring csv_path = base_path + L".csv";
-    // keep a backup to restore the csv if writing json fails
+    // keep the csv for rollback if either write fails
     const std::wstring aside = csv_path + win32ui::RandomFileSuffix(L".bak");
     const DWORD attributes = GetFileAttributesW(csv_path.c_str());
     const bool directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);

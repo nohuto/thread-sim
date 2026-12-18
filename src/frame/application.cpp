@@ -11,6 +11,7 @@
 #include <win32ui/dialog/dialog_window.h>
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/system/app_runtime.h>
+#include <win32ui/system/paths.h>
 #include <win32ui/system/worker.h>
 #include <win32ui/theme/theme.h>
 #include <win32ui/window_metrics.h>
@@ -42,11 +43,13 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     environment.data_dir = options.data_dir.empty() ? platform::DefaultDataDirectory() : options.data_dir;
     if (!environment.data_dir.empty())
     {
-        if (platform::Status status = platform::EnsureDirectory(environment.data_dir); !status)
+        if (const DWORD code = win32ui::EnsureDirectory(environment.data_dir.c_str()); code != ERROR_SUCCESS)
         {
             if (!options.data_dir.empty())
             {
-                return Fail(L"The data directory cannot be used:\n" + status.error().Describe());
+                auto error = code == ERROR_ALREADY_EXISTS ? platform::ValidationError(L"Create directory", L"The path exists but is not a directory.")
+                                                          : platform::Win32Error(code, L"Create directory");
+                return Fail(L"The data directory cannot be used:\n" + error.WithContext(environment.data_dir).Describe());
             }
             environment.data_dir.clear();
         }
@@ -65,25 +68,20 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     }
     SetDevProcessorGroups(options.dev_groups);
 #endif
+    if (auto topology = platform::QueryTopology())
     {
-        auto topology = platform::QueryTopology();
-        if (topology)
-        {
-            environment.topology = std::move(topology).value();
-        }
-        else
-        {
-            // without topology, affinities cannot be validated, keep the app open and report it
-            environment.topology_warning = L"Processor topology query failed: " + topology.error().Describe();
-            environment.topology.source_label = L"unavailable";
-        }
+        environment.topology = std::move(topology).value();
+    }
+    else
+    {
+        // without topology, affinities cannot be validated, keep the app open and report it
+        environment.topology_warning = L"Processor topology query failed: " + topology.error().Describe();
+        environment.topology.source_label = L"unavailable";
     }
 
     win32ui::RegisterDialogClass(instance, L"thread-sim.Dialog", win32ui::ThemeDialogHooks(), IDI_APPICON);
-    MainWindow::RegisterClasses(instance);
-
-    MainWindow window(options, std::move(environment));
-    if (!window.Create(show_command))
+    MainWindow window(instance, std::move(environment));
+    if (!window.Create(options, show_command))
     {
         // a queued quit message from failed creation would close the error box unseen
         MSG quit;

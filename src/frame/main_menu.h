@@ -16,6 +16,7 @@ namespace thread_sim::frame
 {
 
 const wchar_t* ShortcutText(int command);
+void Append(HMENU menu, int command, const wchar_t* text);
 HMENU BuildActivityMenu();
 HMENU BuildPriorityMenu();
 

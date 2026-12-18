@@ -6,8 +6,6 @@
 #include <win32ui/system/error_text.h>
 #include <win32ui/system/strings.h>
 
-#include <cstdio>
-
 namespace thread_sim::platform
 {
 
@@ -28,23 +26,19 @@ Error Make(ErrorDomain domain, int64_t code, std::wstring_view operation, std::w
 
 std::wstring Error::CodeText() const
 {
-    wchar_t buffer[64] = {};
     switch (domain)
     {
     case ErrorDomain::kWin32:
-        swprintf_s(buffer, L"Win32 %lld", static_cast<long long>(code));
-        break;
+        return L"Win32 " + std::to_wstring(code);
     case ErrorDomain::kHResult:
         return L"HRESULT " + win32ui::FormatHex(static_cast<unsigned>(code), 8);
     case ErrorDomain::kNtStatus:
         return L"NTSTATUS " + win32ui::FormatHex(static_cast<unsigned>(code), 8);
     case ErrorDomain::kCrt:
-        swprintf_s(buffer, L"errno %lld", static_cast<long long>(code));
-        break;
+        return L"errno " + std::to_wstring(code);
     default:
-        break;
+        return {};
     }
-    return buffer;
 }
 
 std::wstring Error::Describe() const

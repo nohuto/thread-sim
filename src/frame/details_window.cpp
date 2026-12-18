@@ -304,13 +304,11 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
 
 LRESULT DetailsWindow::OnNotify(NMHDR* header, bool* handled)
 {
-    if (header->hwndFrom == list_ && header->code == LVN_COLUMNCLICK)
+    *handled = header->hwndFrom == list_ && header->code == LVN_COLUMNCLICK;
+    if (*handled)
     {
         win32ui::SortListViewItems(list_, reinterpret_cast<NMLISTVIEW*>(header)->iSubItem, true, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &rows_);
-        *handled = true;
-        return 0;
     }
-    *handled = false;
     return 0;
 }
 

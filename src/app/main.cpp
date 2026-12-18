@@ -58,11 +58,16 @@ ParseResult ParseCommandLine()
             }
         }
 #if defined(THREAD_SIM_DEV)
-        else if (name == L"--dev-fail-setter")
+        else if (name == L"--dev-fail-setter" || name == L"--dev-dpi" || name == L"--dev-font" || name == L"--dev-groups")
         {
-            if (const auto* text = value())
+            const auto* text = value();
+            if (!text)
             {
-                const auto parsed = win32ui::ParseUnsigned(*text);
+                return result;
+            }
+            const auto parsed = win32ui::ParseUnsigned(*text);
+            if (name == L"--dev-fail-setter")
+            {
                 if (!parsed || *parsed < 1)
                 {
                     result.error = L"--dev-fail-setter needs a thread number from 1";
@@ -72,12 +77,8 @@ ParseResult ParseCommandLine()
                     options.dev_fail_setter = static_cast<size_t>(*parsed - 1);
                 }
             }
-        }
-        else if (name == L"--dev-dpi")
-        {
-            if (const auto* text = value())
+            else if (name == L"--dev-dpi")
             {
-                const auto parsed = win32ui::ParseUnsigned(*text);
                 if (!parsed || *parsed < 72 || *parsed > 480)
                 {
                     result.error = L"--dev-dpi must be 72-480";
@@ -87,12 +88,8 @@ ParseResult ParseCommandLine()
                     options.dev_dpi = static_cast<UINT>(*parsed);
                 }
             }
-        }
-        else if (name == L"--dev-font")
-        {
-            if (const auto* text = value())
+            else if (name == L"--dev-font")
             {
-                const auto parsed = win32ui::ParseUnsigned(*text);
                 if (!parsed || *parsed < 6 || *parsed > 72)
                 {
                     result.error = L"--dev-font must be 6-72 points";
@@ -102,20 +99,13 @@ ParseResult ParseCommandLine()
                     options.dev_font_points = static_cast<int>(*parsed);
                 }
             }
-        }
-        else if (name == L"--dev-groups")
-        {
-            if (const auto* text = value())
+            else if (!parsed || *parsed < 2 || *parsed > 4)
             {
-                const auto parsed = win32ui::ParseUnsigned(*text);
-                if (!parsed || *parsed < 2 || *parsed > 4)
-                {
-                    result.error = L"--dev-groups must be 2-4";
-                }
-                else
-                {
-                    options.dev_groups = static_cast<uint16_t>(*parsed);
-                }
+                result.error = L"--dev-groups must be 2-4";
+            }
+            else
+            {
+                options.dev_groups = static_cast<uint16_t>(*parsed);
             }
         }
         else if (name == L"--dev-perf-log")

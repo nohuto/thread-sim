@@ -3,13 +3,14 @@
 
 #include "platform/topology.h"
 
-#include "platform/text.h"
+#include <win32ui/system/strings.h>
 
 #include <algorithm>
 #include <bit>
 #include <cstring>
 #include <functional>
 #include <ranges>
+#include <type_traits>
 
 namespace thread_sim::platform
 {
@@ -442,7 +443,7 @@ Status ParseCpuSetRecords(std::span<const std::byte> buffer, Topology& topology)
         set.realtime = (flags & SYSTEM_CPU_SET_INFORMATION_REALTIME) != 0;
         if (topology.FindCpuSet(set.id))
         {
-            topology.warnings.push_back(L"Skipped duplicate CPU Set ID " + FormatHex(set.id) + L" at offset " + std::to_wstring(record.offset) + L".");
+            topology.warnings.push_back(L"Skipped duplicate CPU Set ID " + win32ui::FormatHex(set.id) + L" at offset " + std::to_wstring(record.offset) + L".");
             continue;
         }
         topology.cpu_sets.push_back(set);
@@ -462,15 +463,15 @@ void MapCpuSets(Topology& topology)
         LogicalProcessorInfo* processor = FindProcessorIn(topology.processors, id);
         if (!processor)
         {
-            topology.warnings.push_back(L"CPU Set " + FormatHex(set.id) + L" refers to " + FormatProcessorNumber(id) + L", which is not an active processor.");
+            topology.warnings.push_back(L"CPU Set " + win32ui::FormatHex(set.id) + L" refers to " + FormatProcessorNumber(id) + L", which is not an active processor.");
             continue;
         }
-        if (processor->has_cpu_set)
+        if (processor->cpu_set_id)
         {
-            topology.warnings.push_back(L"CPU Sets " + FormatHex(processor->cpu_set_id) + L" and " + FormatHex(set.id) + L" both claim " + FormatProcessorNumber(id) + L". Keeping " + FormatHex(processor->cpu_set_id) + L".");
+            const auto first = win32ui::FormatHex(*processor->cpu_set_id);
+            topology.warnings.push_back(L"CPU Sets " + first + L" and " + win32ui::FormatHex(set.id) + L" both claim " + FormatProcessorNumber(id) + L". Keeping " + first + L".");
             continue;
         }
-        processor->has_cpu_set = true;
         processor->cpu_set_id = set.id;
     }
 }
@@ -481,10 +482,11 @@ uint64_t RangeMask(unsigned first, unsigned last) noexcept
     return (count >= 64 ? ~0ull : (1ull << count) - 1) << first;
 }
 
-template <typename Query>
-Result<std::vector<std::byte>> QueryRecords(std::wstring_view operation, Query query)
+template <typename T = std::byte, typename Query>
+Result<std::vector<T>> QueryRecords(std::wstring_view operation, Query query)
 {
-    std::vector<std::byte> buffer;
+    constexpr bool ids = std::is_same_v<T, ULONG>;
+    std::vector<T> buffer;
     for (int attempt = 0; attempt < kQueryAttempts; ++attempt)
     {
         DWORD length = static_cast<DWORD>(buffer.size());
@@ -492,7 +494,7 @@ Result<std::vector<std::byte>> QueryRecords(std::wstring_view operation, Query q
         {
             if (length > buffer.size())
             {
-                return InternalError(operation, L"Returned length exceeds the buffer.");
+                return InternalError(operation, ids ? L"Returned count exceeds the buffer." : L"Returned length exceeds the buffer.");
             }
             buffer.resize(length);
             return buffer;
@@ -504,33 +506,23 @@ Result<std::vector<std::byte>> QueryRecords(std::wstring_view operation, Query q
         }
         buffer.resize(length);
     }
-    return InternalError(operation, L"Required size kept growing across retries.");
+    return InternalError(operation, ids ? L"Required count kept growing across retries." : L"Required size kept growing across retries.");
 }
 
 }
 
 Result<std::vector<uint32_t>> QueryProcessDefaultCpuSets()
 {
-    std::vector<ULONG> ids;
-    for (int attempt = 0; attempt < kQueryAttempts; ++attempt)
+    auto ids = QueryRecords<ULONG>(L"GetProcessDefaultCpuSets", [](ULONG* data, DWORD* length) {
+        const ULONG capacity = *length;
+        *length = 0;
+        return GetProcessDefaultCpuSets(GetCurrentProcess(), data, capacity, length);
+    });
+    if (!ids)
     {
-        ULONG required = 0;
-        if (GetProcessDefaultCpuSets(GetCurrentProcess(), ids.empty() ? nullptr : ids.data(), static_cast<ULONG>(ids.size()), &required))
-        {
-            if (required > ids.size())
-            {
-                return InternalError(L"GetProcessDefaultCpuSets", L"Returned count exceeds the buffer.");
-            }
-            return std::vector<uint32_t>(ids.begin(), ids.begin() + required);
-        }
-        Error error = LastWin32Error(L"GetProcessDefaultCpuSets");
-        if (error.code != ERROR_INSUFFICIENT_BUFFER || required == 0)
-        {
-            return error;
-        }
-        ids.assign(required, 0);
+        return std::move(ids).error();
     }
-    return InternalError(L"GetProcessDefaultCpuSets", L"Required count kept growing across retries.");
+    return std::vector<uint32_t>(ids->begin(), ids->end());
 }
 
 const LogicalProcessorInfo* Topology::FindProcessor(ProcessorNumber id) const noexcept
@@ -642,7 +634,7 @@ Result<Topology> ParseTopology(std::span<const std::byte> logical_processor_info
         {
             if (!topology.FindCpuSet(id))
             {
-                topology.warnings.push_back(L"Process default CPU Set " + FormatHex(id) + L" is not in the system CPU Set list.");
+                topology.warnings.push_back(L"Process default CPU Set " + win32ui::FormatHex(id) + L" is not in the system CPU Set list.");
             }
         }
     }
@@ -661,7 +653,7 @@ std::wstring DescribeProcessor(ProcessorNumber id)
 
 std::wstring DescribeGroupAffinity(uint16_t group, uint64_t mask)
 {
-    return L"Group " + std::to_wstring(group) + L", mask " + FormatHex(mask, 16);
+    return L"Group " + std::to_wstring(group) + L", mask " + win32ui::FormatHex(mask, 16);
 }
 
 std::wstring FormatMaskList(uint64_t mask)
@@ -704,8 +696,8 @@ Result<uint64_t> ParseMaskList(std::wstring_view text, uint8_t maximum_processor
             return ValidationError(kOperation, L"The processor list has an empty item.");
         }
         const size_t dash = trimmed.find(L'-');
-        const auto first = ParseUnsigned(std::wstring_view(trimmed).substr(0, dash));
-        const auto last = dash == std::wstring::npos ? first : ParseUnsigned(std::wstring_view(trimmed).substr(dash + 1));
+        const auto first = win32ui::ParseUnsigned(std::wstring_view(trimmed).substr(0, dash));
+        const auto last = dash == std::wstring::npos ? first : win32ui::ParseUnsigned(std::wstring_view(trimmed).substr(dash + 1));
         if (!first || !last)
         {
             return ValidationError(kOperation, L"\"" + trimmed + L"\" is not a processor number or range.");

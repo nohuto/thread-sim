@@ -11,9 +11,8 @@ std::wstring ThreadContext(size_t index, const ThreadConfig& thread)
     return L"thread " + std::to_wstring(index + 1) + L" (" + thread.name + L")";
 }
 
-platform::Status ApplyThreadPolicy(HANDLE handle, const ThreadConfig& thread, size_t index, AppliedSettings& applied, std::optional<PolicySetting> force_failure, std::optional<platform::Error>* first_error)
+platform::Status ApplyThreadPolicy(HANDLE handle, const ThreadConfig& thread, std::wstring_view context, AppliedSettings& applied, std::optional<PolicySetting> force_failure, std::optional<platform::Error>* first_error)
 {
-    const std::wstring context = ThreadContext(index, thread);
     std::optional<platform::Error> failure;
     auto set = [&](PolicySetting setting, SettingOutcome& outcome, const wchar_t* operation, const wchar_t* label, auto setter) {
         outcome.attempted = true;

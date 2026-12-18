@@ -58,13 +58,12 @@ struct ApplicationEnvironment
 class MainWindow final : public engine::NotificationSink
 {
   public:
-    MainWindow(const AppOptions& options, ApplicationEnvironment environment);
+    MainWindow(HINSTANCE instance, ApplicationEnvironment environment);
     ~MainWindow();
     MainWindow(const MainWindow&) = delete;
     MainWindow& operator=(const MainWindow&) = delete;
 
-    static void RegisterClasses(HINSTANCE instance);
-    bool Create(int show_command);
+    bool Create(const AppOptions& options, int show_command);
     bool PreTranslate(MSG* message);
 
     bool NotifySnapshotReady() noexcept override;
@@ -98,10 +97,9 @@ class MainWindow final : public engine::NotificationSink
     void Revalidate();
     void OnSelectionChanged();
     void ResetThreadKeys();
-    int RunIndexOfRow(size_t row) const;
     void ShowDetails(int row);
     void UpdateDetails();
-    std::optional<DetailsContent> DetailsContentOf(uint64_t key) const;
+    DetailsContent DetailsContentOf(size_t index) const;
     std::wstring RunTipText() const;
     void OnSnapshotReady();
     void OnSnapshot();
@@ -113,16 +111,16 @@ class MainWindow final : public engine::NotificationSink
     void OpenDocument(const std::wstring& path);
     void NewDocument();
     void ExportResults();
-    void AddThread(bool duplicate);
-    void RemoveThreads();
-    void MoveThread(int delta);
-    void SetThreadRelativePriority(engine::RelativeThreadPriority relative_priority);
-    void ToggleThreadPriorityBoost();
-    void ToggleThreadSharedMutex();
+    void AddThread(const std::vector<uint32_t>& selected, bool duplicate);
+    void RemoveThreads(const std::vector<uint32_t>& selected);
+    void MoveThread(uint32_t thread, int delta);
+    void SetThreadRelativePriority(const std::vector<uint32_t>& selected, engine::RelativeThreadPriority relative_priority);
+    void ToggleThreadPriorityBoost(const std::vector<uint32_t>& selected);
+    void ToggleThreadSharedMutex(const std::vector<uint32_t>& selected);
     void ToggleThreadActive(const std::vector<uint32_t>& threads);
-    void SetThreadActivityLevel(engine::ActivityLevel level);
-    void EditThreadActivity(engine::Field focus = engine::Field::kNone);
-    void EditThreadAffinity(int command);
+    void SetThreadActivityLevel(const std::vector<uint32_t>& selected, engine::ActivityLevel level);
+    void EditThreadActivity(const std::vector<uint32_t>& selected, engine::Field focus = engine::Field::kNone);
+    void EditThreadAffinity(const std::vector<uint32_t>& selected, int command);
     void RenameThread(int thread, std::wstring name);
     bool ThreadSettingEditable(const std::vector<uint32_t>& selected) const;
     bool ThreadPolicyEditable(const std::vector<uint32_t>& selected) const;
@@ -149,7 +147,6 @@ class MainWindow final : public engine::NotificationSink
     std::wstring DocumentName() const;
     void SetStatusMessage(std::wstring_view text);
 
-    AppOptions options_;
     ApplicationEnvironment environment_;
     HWND hwnd_ = nullptr;
     win32ui::FontSet fonts_;
@@ -157,7 +154,6 @@ class MainWindow final : public engine::NotificationSink
     MainMenu menu_;
     bool menu_active_ = false;
     UiSettings settings_;
-    std::optional<platform::Error> settings_problem_;
     std::vector<win32ui::ThemePreset> theme_presets_;
     bool presets_loaded_ = false;
     std::optional<win32ui::ThemePresetResult> presets_problem_;

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <set>
+#include <string_view>
 
 namespace thread_sim::frame
 {
@@ -21,6 +22,7 @@ constexpr wchar_t kFormat[] = L"thread-sim.ui-settings";
 // dont save oversized preset names so other settings remain readable
 constexpr size_t kMaxThemePreset = 256;
 constexpr size_t kMaxLastDirectory = 4096;
+constexpr int kMaxColumnWidthDip = 4000;
 
 bool ReadInt(win32ui::JsonReader& reader, int* out, int64_t low, int64_t high)
 {
@@ -58,7 +60,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
     }
     std::wstring error;
     win32ui::JsonReader reader(text.value(), &error);
-    bool format_ok = false;
+    std::wstring format;
     std::set<std::wstring> seen;
     const bool ok = reader.Object([&](const std::wstring& key) {
         if (!seen.insert(key).second)
@@ -67,13 +69,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         }
         if (key == L"format")
         {
-            std::wstring format;
-            if (!reader.String(&format, 64))
-            {
-                return false;
-            }
-            format_ok = format == kFormat;
-            return true;
+            return reader.String(&format, 64);
         }
         if (key == L"theme")
         {
@@ -155,7 +151,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
                     return reader.Fail(L"Too many columns.");
                 }
                 int width = 0;
-                if (!ReadInt(reader, &width, 0, 4000))
+                if (!ReadInt(reader, &width, 0, kMaxColumnWidthDip))
                 {
                     return false;
                 }
@@ -169,7 +165,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
     {
         return platform::FormatError(L"Read UI settings", error).WithContext(path);
     }
-    if (!format_ok)
+    if (format != kFormat)
     {
         return platform::FormatError(L"Read UI settings", L"The file is not a ThreadSim settings file.").WithContext(path);
     }
@@ -186,7 +182,7 @@ platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& sett
     writer.BeginObject();
     writer.String(L"format", kFormat);
     writer.String(L"theme", win32ui::ThemeModeName(settings.theme));
-    writer.String(L"theme_preset", settings.theme_preset.size() <= kMaxThemePreset ? settings.theme_preset : std::wstring());
+    writer.String(L"theme_preset", settings.theme_preset.size() <= kMaxThemePreset ? settings.theme_preset : std::wstring_view());
     if (settings.has_window)
     {
         writer.BeginObject(L"window");
@@ -201,10 +197,10 @@ platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& sett
     writer.BeginArray(L"column_widths_dip");
     for (int width : settings.column_widths_dip)
     {
-        writer.Signed({}, std::clamp(width, 0, 4000));
+        writer.Signed({}, std::clamp(width, 0, kMaxColumnWidthDip));
     }
     writer.EndArray();
-    writer.String(L"last_directory", settings.last_directory.size() <= kMaxLastDirectory ? settings.last_directory : std::wstring());
+    writer.String(L"last_directory", settings.last_directory.size() <= kMaxLastDirectory ? settings.last_directory : std::wstring_view());
     writer.Bool(L"show_all_threads", settings.show_all_threads);
     writer.Bool(L"show_grid_lines", settings.show_grid_lines);
     writer.Bool(L"show_toolbar", settings.show_toolbar);

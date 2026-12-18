@@ -8,6 +8,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -48,8 +49,7 @@ struct LogicalProcessorInfo
     uint32_t numa_node_number = kUnknownIndex;
     uint32_t l2_cache_record_index = kUnknownIndex;
     uint32_t l3_cache_record_index = kUnknownIndex;
-    bool has_cpu_set = false;
-    uint32_t cpu_set_id = 0;
+    std::optional<uint32_t> cpu_set_id;
 };
 
 struct CoreInfo

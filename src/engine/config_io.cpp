@@ -86,20 +86,18 @@ void WriteThread(win32ui::JsonWriter& writer, const ThreadConfig& thread)
 class ConfigParser
 {
   public:
-    ConfigParser(std::wstring_view text, std::wstring* error)
-        : reader_(text, error)
+    ConfigParser(std::wstring_view text, std::wstring* error, LoadedConfig& loaded)
+        : reader_(text, error), loaded_(loaded)
     {
     }
 
-    bool Parse(LoadedConfig* loaded)
+    bool Parse()
     {
-        loaded_ = loaded;
-        bool format_seen = false;
-        RunConfig& run = loaded->config;
-        const bool ok = Object(L"document", {L"format", L"name", L"duration_s", L"sample_interval_ms", L"threads"}, [&](const std::wstring& key) -> std::optional<bool> {
+        std::wstring format;
+        RunConfig& run = loaded_.config;
+        const bool ok = Object(L"document", {L"name", L"duration_s", L"sample_interval_ms", L"threads"}, [&](const std::wstring& key) -> std::optional<bool> {
             if (key == L"format")
             {
-                std::wstring format;
                 if (!reader_.String(&format, 64))
                 {
                     return false;
@@ -108,7 +106,6 @@ class ConfigParser
                 {
                     return reader_.Fail(L"This is not a ThreadSim run config.");
                 }
-                format_seen = true;
                 return true;
             }
             if (key == L"name")
@@ -151,7 +148,7 @@ class ConfigParser
                 {
                     return false;
                 }
-                loaded->saved_topology = std::move(fingerprint);
+                loaded_.saved_topology = std::move(fingerprint);
                 return true;
             }
             return std::nullopt;
@@ -160,7 +157,7 @@ class ConfigParser
         {
             return false;
         }
-        if (!format_seen)
+        if (format.empty())
         {
             return reader_.Fail(L"The config is missing its format.");
         }
@@ -207,17 +204,17 @@ class ConfigParser
         // even small files can contain thousands of unknown keys
         if (unknown == 1)
         {
-            loaded_->warnings.push_back(L"Ignored unknown key \"" + first_unknown + L"\" in " + where + L".");
+            loaded_.warnings.push_back(L"Ignored unknown key \"" + first_unknown + L"\" in " + where + L".");
         }
         else if (unknown > 1)
         {
-            loaded_->warnings.push_back(L"Ignored " + std::to_wstring(unknown) + L" unknown keys in " + where + L", the first is \"" + first_unknown + L"\".");
+            loaded_.warnings.push_back(L"Ignored " + std::to_wstring(unknown) + L" unknown keys in " + where + L", the first is \"" + first_unknown + L"\".");
         }
         for (std::wstring_view key : required)
         {
             if (!seen.contains(std::wstring(key)))
             {
-                loaded_->warnings.push_back(L"Key \"" + std::wstring(key) + L"\" is missing in " + where + L". The default value was used.");
+                loaded_.warnings.push_back(L"Key \"" + std::wstring(key) + L"\" is missing in " + where + L". The default value was used.");
             }
         }
         return true;
@@ -433,7 +430,7 @@ class ConfigParser
                 {
                     return false;
                 }
-                const std::optional<uint64_t> hash = text.starts_with(L"0x") ? platform::ParseUnsigned(text, 16) : std::nullopt;
+                const std::optional<uint64_t> hash = text.starts_with(L"0x") ? win32ui::ParseUnsigned(text, 16) : std::nullopt;
                 if (!hash)
                 {
                     return reader_.Fail(L"The saved CPU Set hash is malformed.");
@@ -446,7 +443,7 @@ class ConfigParser
     }
 
     win32ui::JsonReader reader_;
-    LoadedConfig* loaded_ = nullptr;
+    LoadedConfig& loaded_;
 };
 
 }
@@ -513,8 +510,8 @@ platform::Result<LoadedConfig> ParseRunConfig(std::wstring_view text)
 {
     std::wstring error;
     LoadedConfig loaded;
-    ConfigParser parser(text, &error);
-    if (!parser.Parse(&loaded))
+    ConfigParser parser(text, &error, loaded);
+    if (!parser.Parse())
     {
         return platform::FormatError(L"Read config", error.empty() ? L"The config is not valid." : error);
     }
