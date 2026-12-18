@@ -560,7 +560,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
 platform::Result<std::optional<platform::Error>> ExportResults(const std::wstring& base_path, const ExportInput& input)
 {
     const std::wstring csv_path = base_path + L".csv";
-    // the previous CSV stays aside until the JSON is written
+    // keep a backup to restore the csv if writing json fails
     const std::wstring aside = csv_path + win32ui::RandomFileSuffix(L".bak");
     const DWORD attributes = GetFileAttributesW(csv_path.c_str());
     const bool directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);

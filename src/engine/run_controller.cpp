@@ -438,7 +438,6 @@ void RunController::Coordinate(CoordinatorState& state)
     state.backend.reset();
     if (!state.context.published_final())
     {
-        // derive failure from the last published state to preserve final samples
         RunSnapshot failed = *state.context.last_published();
         failed.state = RunState::kFailed;
         failed.run_id = state.plan.run_id;

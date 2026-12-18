@@ -3,8 +3,6 @@
 
 #include "engine/validation.h"
 
-#include "platform/text.h"
-
 #include <win32ui/system/strings.h>
 
 #include <algorithm>
@@ -18,9 +16,9 @@ namespace thread_sim::engine
 namespace
 {
 
-void AddIssue(ValidationResult* out, int thread, Field field, std::wstring message, IssueSeverity severity = IssueSeverity::kError)
+void AddIssue(ValidationResult& out, int thread, Field field, std::wstring message, IssueSeverity severity = IssueSeverity::kError)
 {
-    out->issues.push_back({severity, thread, field, std::move(message)});
+    out.issues.push_back({severity, thread, field, std::move(message)});
 }
 
 using CpuSetIndex = std::unordered_map<uint32_t, const platform::CpuSetInfo*>;
@@ -32,14 +30,22 @@ bool RestrictedAffinity(const platform::ProcessSettings& process)
 }
 
 // listing every distinct id could put thousands of entries in one message
-void AddCpuSetIssue(ValidationResult* out, int thread, const std::set<uint32_t>& ids, const wchar_t* one, const wchar_t* many, IssueSeverity severity)
+void AddCpuSetIssue(ValidationResult& out, int thread, const std::set<uint32_t>& ids, const wchar_t* one, const wchar_t* many, IssueSeverity severity)
 {
     if (ids.empty())
     {
         return;
     }
-    const auto first = platform::FormatHex(*ids.begin());
-    std::wstring text = ids.size() == 1 ? L"CPU Set " + first + one : L"CPU Sets " + first + L" and " + std::to_wstring(ids.size() - 1) + L" more" + many;
+    const auto first = win32ui::FormatHex(*ids.begin());
+    std::wstring text;
+    if (ids.size() == 1)
+    {
+        text = L"CPU Set " + first + one;
+    }
+    else
+    {
+        text = L"CPU Sets " + first + L" and " + std::to_wstring(ids.size() - 1) + L" more" + many;
+    }
     AddIssue(out, thread, Field::kSelectedCpuSets, std::move(text), severity);
 }
 
@@ -82,7 +88,7 @@ AffinityConflict HardAffinityConflict(const std::vector<uint32_t>& ids, const Cp
     return {L"Of the " + std::wstring(what) + L", only processors {" + platform::FormatMaskList(inside) + L"} in group " + std::to_wstring(hard.group) + L" are inside the " + scope + L"."};
 }
 
-void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_config, const platform::Topology& topology, const CpuSetIndex& cpu_sets, const platform::ProcessSettings& process, ValidationResult* out)
+void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_config, const platform::Topology& topology, const CpuSetIndex& cpu_sets, const platform::ProcessSettings& process, ValidationResult& out)
 {
     const int thread = static_cast<int>(index);
     const bool restricted = RestrictedAffinity(process);
@@ -202,7 +208,7 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
     }
 }
 
-void ValidateActivity(size_t index, const ActivityConfig& activity, ValidationResult* out)
+void ValidateActivity(size_t index, const ActivityConfig& activity, ValidationResult& out)
 {
     const int thread = static_cast<int>(index);
     if (activity.work_percent < kMinWorkPercent || activity.work_percent > kMaxWorkPercent)
@@ -250,28 +256,28 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
 
     if (run.duration_s && (*run.duration_s < kMinRunDurationS || *run.duration_s > kMaxRunDurationS))
     {
-        AddIssue(&result, -1, Field::kRunDuration, L"Run duration must be between 1 s and 24 h.");
+        AddIssue(result, -1, Field::kRunDuration, L"Run duration must be between 1 s and 24 h.");
     }
     if (run.sample_interval_ms < kMinSampleIntervalMs || run.sample_interval_ms > kMaxSampleIntervalMs)
     {
-        AddIssue(&result, -1, Field::kSampleInterval, L"Sample interval must be between " + std::to_wstring(kMinSampleIntervalMs) + L" and " + std::to_wstring(kMaxSampleIntervalMs) + L" ms.");
+        AddIssue(result, -1, Field::kSampleInterval, L"Sample interval must be between " + std::to_wstring(kMinSampleIntervalMs) + L" and " + std::to_wstring(kMaxSampleIntervalMs) + L" ms.");
     }
     if (std::none_of(run.threads.begin(), run.threads.end(), [](const ThreadConfig& thread) { return thread.active; }))
     {
-        AddIssue(&result, -1, Field::kThreadActive, L"No thread is active.");
+        AddIssue(result, -1, Field::kThreadActive, L"No thread is active.");
     }
     if (run.threads.empty())
     {
-        AddIssue(&result, -1, Field::kThreadCount, L"Add at least one thread.");
+        AddIssue(result, -1, Field::kThreadCount, L"Add at least one thread.");
     }
     if (run.threads.size() > kMaxThreads)
     {
-        AddIssue(&result, -1, Field::kThreadCount, L"At most " + std::to_wstring(kMaxThreads) + L" threads are supported.");
+        AddIssue(result, -1, Field::kThreadCount, L"At most " + std::to_wstring(kMaxThreads) + L" threads are supported.");
     }
 
     if (std::count_if(run.threads.begin(), run.threads.end(), [](const ThreadConfig& thread) { return thread.active && thread.uses_shared_mutex; }) == 1)
     {
-        AddIssue(&result, -1, Field::kSharedMutex, L"Only one active thread uses the shared mutex, so it never waits for it.", IssueSeverity::kWarning);
+        AddIssue(result, -1, Field::kSharedMutex, L"Only one active thread uses the shared mutex, so it never waits for it.", IssueSeverity::kWarning);
     }
 
     CpuSetIndex cpu_sets;
@@ -285,7 +291,7 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
         AffinityConflict conflict = HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, {process.group, process.affinity}, L"process default CPU Sets", L"process affinity", L"Threads on OS default run on the process affinity.");
         if (!conflict.text.empty())
         {
-            AddIssue(&result, -1, Field::kProcessDefaultCpuSets, std::move(conflict.text), IssueSeverity::kWarning);
+            AddIssue(result, -1, Field::kProcessDefaultCpuSets, std::move(conflict.text), IssueSeverity::kWarning);
         }
     }
     std::set<std::wstring> names;
@@ -296,30 +302,30 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
         const std::wstring name = win32ui::TrimWhitespace(thread.name);
         if (name.empty())
         {
-            AddIssue(&result, number, Field::kThreadName, L"Enter a thread name.");
+            AddIssue(result, number, Field::kThreadName, L"Enter a thread name.");
         }
         else if (thread.name.size() > kMaxNameLength)
         {
-            AddIssue(&result, number, Field::kThreadName, L"Thread names are limited to " + std::to_wstring(kMaxNameLength) + L" characters.");
+            AddIssue(result, number, Field::kThreadName, L"Thread names are limited to " + std::to_wstring(kMaxNameLength) + L" characters.");
         }
         else if (std::any_of(thread.name.begin(), thread.name.end(), [](wchar_t ch) { return ch < 0x20; }))
         {
-            AddIssue(&result, number, Field::kThreadName, L"Thread names cannot contain control characters.");
+            AddIssue(result, number, Field::kThreadName, L"Thread names cannot contain control characters.");
         }
         else if (!win32ui::WideToUtf8(thread.name))
         {
-            AddIssue(&result, number, Field::kThreadName, L"Thread names cannot contain unpaired surrogate characters.");
+            AddIssue(result, number, Field::kThreadName, L"Thread names cannot contain unpaired surrogate characters.");
         }
         else if (!names.insert(name).second)
         {
-            AddIssue(&result, number, Field::kThreadName, L"Another thread already uses this name. Exported results would be ambiguous.", IssueSeverity::kWarning);
+            AddIssue(result, number, Field::kThreadName, L"Another thread already uses this name. Exported results would be ambiguous.", IssueSeverity::kWarning);
         }
-        ValidateThreadAffinity(index, thread.affinity, topology, cpu_sets, process, &result);
+        ValidateThreadAffinity(index, thread.affinity, topology, cpu_sets, process, result);
         if (std::ranges::find(kRelativeThreadPriorityNames, thread.scheduling.relative_priority, &Names<RelativeThreadPriority>::value) == std::end(kRelativeThreadPriorityNames))
         {
-            AddIssue(&result, number, Field::kRelativePriority, L"Select a valid relative thread priority.");
+            AddIssue(result, number, Field::kRelativePriority, L"Select a valid relative thread priority.");
         }
-        ValidateActivity(index, thread.activity, &result);
+        ValidateActivity(index, thread.activity, result);
     }
     return result;
 }

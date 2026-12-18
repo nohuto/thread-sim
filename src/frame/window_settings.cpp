@@ -20,6 +20,7 @@ namespace
 constexpr wchar_t kFormat[] = L"thread-sim.ui-settings";
 // dont save oversized preset names so other settings remain readable
 constexpr size_t kMaxThemePreset = 256;
+constexpr size_t kMaxLastDirectory = 4096;
 
 bool ReadInt(win32ui::JsonReader& reader, int* out, int64_t low, int64_t high)
 {
@@ -128,7 +129,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         }
         if (key == L"last_directory")
         {
-            return reader.String(&settings.last_directory, 4096);
+            return reader.String(&settings.last_directory, kMaxLastDirectory);
         }
         if (key == L"show_all_threads")
         {
@@ -149,10 +150,14 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         if (key == L"column_widths_dip")
         {
             return reader.Array([&] {
-                int width = 0;
-                if (settings.column_widths_dip.size() >= 64 || !ReadInt(reader, &width, 0, 4000))
+                if (settings.column_widths_dip.size() >= 64)
                 {
-                    return settings.column_widths_dip.size() >= 64 ? reader.Fail(L"Too many columns.") : false;
+                    return reader.Fail(L"Too many columns.");
+                }
+                int width = 0;
+                if (!ReadInt(reader, &width, 0, 4000))
+                {
+                    return false;
                 }
                 settings.column_widths_dip.push_back(width);
                 return true;
@@ -196,12 +201,10 @@ platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& sett
     writer.BeginArray(L"column_widths_dip");
     for (int width : settings.column_widths_dip)
     {
-        // reader accepts 0 to 4000
         writer.Signed({}, std::clamp(width, 0, 4000));
     }
     writer.EndArray();
-    // reader refuses the whole file above 4096
-    writer.String(L"last_directory", settings.last_directory.size() <= 4096 ? settings.last_directory : std::wstring());
+    writer.String(L"last_directory", settings.last_directory.size() <= kMaxLastDirectory ? settings.last_directory : std::wstring());
     writer.Bool(L"show_all_threads", settings.show_all_threads);
     writer.Bool(L"show_grid_lines", settings.show_grid_lines);
     writer.Bool(L"show_toolbar", settings.show_toolbar);

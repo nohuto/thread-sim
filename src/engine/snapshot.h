@@ -160,12 +160,12 @@ struct RunSnapshot
     uint64_t sequence = 0;
     RunState state = RunState::kIdle;
     std::wstring run_id;
-    std::wstring started_utc; // iso 8601
+    std::wstring started_utc;
     std::wstring ended_utc;
     int64_t elapsed_us = 0;
     std::optional<uint32_t> requested_duration_s;
     uint32_t sample_interval_ms = 0;
-    std::optional<int64_t> last_sample_interval_us; // interval of the cpu values, may differ from the request
+    std::optional<int64_t> last_sample_interval_us;
     int64_t qpc_frequency = 0;
     // thread cycles per second measured against qpc, only for cpu time estimates
     std::optional<double> cycle_counter_hz;

@@ -8,7 +8,6 @@
 #include "platform/text.h"
 #include "ui/controls.h"
 
-#include <win32ui/dialog/dialog_window.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
 #include <win32ui/system_api.h>
@@ -25,19 +24,6 @@ using namespace ui;
 
 namespace
 {
-
-LRESULT CALLBACK HeaderProc(HWND header, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
-{
-    if (message == WM_CONTEXTMENU && win32ui::ModalDepth() > 0)
-    {
-        return 0;
-    }
-    if (message == WM_NCDESTROY)
-    {
-        RemoveWindowSubclass(header, HeaderProc, id);
-    }
-    return DefSubclassProc(header, message, wparam, lparam);
-}
 
 struct ColumnSpec
 {
@@ -154,8 +140,7 @@ HWND ThreadTable::Create(HWND parent, int id)
         *text = static_cast<const ThreadTable*>(context)->RowText(row, static_cast<TableColumn>(subitem));
         return true;
     };
-    win32ui::AttachListView(list_, &hooks_, LVS_EX_CHECKBOXES);
-    if (!SetWindowSubclass(ListView_GetHeader(list_), HeaderProc, 1, 0))
+    if (!win32ui::AttachListView(list_, &hooks_, LVS_EX_CHECKBOXES))
     {
         return nullptr;
     }

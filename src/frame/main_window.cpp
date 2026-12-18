@@ -232,6 +232,25 @@ bool MainWindow::NotifySnapshotReady() noexcept
     return target && PostMessageW(target, kSnapshotMessage, 0, 0) != FALSE;
 }
 
+bool MainWindow::InModalLoop() const
+{
+    return menu_active_ || win32ui::ModalDepth() > 0;
+}
+
+bool MainWindow::InputBlocked() const
+{
+    return InModalLoop() || !IsWindowEnabled(hwnd_);
+}
+
+void MainWindow::CancelModal()
+{
+    if (menu_active_)
+    {
+        EndMenu();
+    }
+    win32ui::CancelOpenDialogs();
+}
+
 LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
 {
     switch (message)
@@ -287,19 +306,14 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         break;
     case WM_ENTERMENULOOP:
-        if (!wparam)
-        {
-            menu_scope_.emplace();
-        }
-        break;
     case WM_EXITMENULOOP:
         if (!wparam)
         {
-            menu_scope_.reset();
+            menu_active_ = message == WM_ENTERMENULOOP;
         }
         break;
     case WM_CANCELMODE:
-        if (win32ui::ModalDepth() > 0 && ListView_GetEditControl(table_.hwnd()))
+        if (InModalLoop() && ListView_GetEditControl(table_.hwnd()))
         {
             ListView_CancelEditLabel(table_.hwnd());
         }
@@ -336,7 +350,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_COMMAND:
         {
             const int id = LOWORD(wparam);
-            if (id == IDOK || id == IDCANCEL || win32ui::ModalDepth() > 0)
+            if (id == IDOK || id == IDCANCEL || InputBlocked())
             {
                 return 0;
             }
@@ -357,7 +371,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_NOTIFY:
         {
             auto* header = reinterpret_cast<NMHDR*>(lparam);
-            if ((header->code == NM_DBLCLK || header->code == TBN_DROPDOWN) && win32ui::ModalDepth() > 0)
+            if ((header->code == NM_DBLCLK || header->code == TBN_DROPDOWN || header->code == LVN_COLUMNCLICK) && InputBlocked())
             {
                 return 0;
             }
@@ -397,7 +411,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             if (header->hwndFrom == table_.hwnd() && header->code == LVN_BEGINLABELEDITW)
             {
                 const int thread = table_.ThreadAt(reinterpret_cast<NMLVDISPINFOW*>(lparam)->item.iItem);
-                const bool allowed = thread >= 0 && !controller_->busy() && win32ui::ModalDepth() == 0;
+                const bool allowed = thread >= 0 && !controller_->busy() && !InputBlocked();
                 if (allowed)
                 {
                     if (HWND edit = ListView_GetEditControl(table_.hwnd()))
@@ -413,7 +427,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             if (header->hwndFrom == table_.hwnd() && header->code == LVN_ENDLABELEDITW)
             {
                 const auto* edit = reinterpret_cast<NMLVDISPINFOW*>(lparam);
-                if (edit->item.pszText && win32ui::ModalDepth() == 0)
+                if (edit->item.pszText && !InputBlocked())
                 {
                     RenameThread(table_.ThreadAt(edit->item.iItem), edit->item.pszText);
                 }
@@ -435,7 +449,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             break;
         }
     case WM_CONTEXTMENU:
-        if (win32ui::ModalDepth() > 0)
+        if (InputBlocked())
         {
             return 0;
         }
@@ -488,9 +502,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         {
             if (controller_->TryReap())
             {
-                if (close_pending_ && win32ui::ModalDepth() > 0)
+                if (close_pending_ && InModalLoop())
                 {
-                    win32ui::CancelOpenDialogs();
+                    CancelModal();
                     return 0;
                 }
                 KillTimer(hwnd_, kReapTimer);
@@ -521,7 +535,11 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         if (wparam == kCloseRetryTimer)
         {
-            if (win32ui::ModalDepth() == 0 && PostMessageW(hwnd_, WM_CLOSE, 0, 0))
+            if (menu_active_)
+            {
+                EndMenu();
+            }
+            else if (win32ui::ModalDepth() == 0 && PostMessageW(hwnd_, WM_CLOSE, 0, 0))
             {
                 KillTimer(hwnd_, kCloseRetryTimer);
             }

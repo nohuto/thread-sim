@@ -8,7 +8,6 @@
 #include "frame/window_detail.h"
 #include "ui/dialog.h"
 
-#include <win32ui/dialog/dialog_window.h>
 #include <win32ui/dialog/file_dialog.h>
 #include <win32ui/dialog/message_dialog.h>
 #include <win32ui/system/paths.h>
@@ -59,9 +58,9 @@ bool MainWindow::ConfirmDiscard()
 
 void MainWindow::RequestClose()
 {
-    if (win32ui::ModalDepth() > 0)
+    if (InModalLoop())
     {
-        win32ui::CancelOpenDialogs();
+        CancelModal();
         // without the retry timer a posted close retries, a lost post leaves the window open
         if (!SetTimer(hwnd_, kCloseRetryTimer, 50, nullptr))
         {

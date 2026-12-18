@@ -28,9 +28,7 @@ namespace
 constexpr wchar_t kFormatName[] = L"thread-sim.run-config";
 constexpr size_t kMaxCpuSetIds = 4096;
 
-using win32ui::JsonWriter;
-
-void WriteActivity(JsonWriter& writer, const ActivityConfig& activity)
+void WriteActivity(win32ui::JsonWriter& writer, const ActivityConfig& activity)
 {
     writer.BeginObject(L"activity");
     writer.Unsigned(L"work_percent", activity.work_percent);
@@ -41,7 +39,7 @@ void WriteActivity(JsonWriter& writer, const ActivityConfig& activity)
     writer.EndObject();
 }
 
-void WriteThread(JsonWriter& writer, const ThreadConfig& thread)
+void WriteThread(win32ui::JsonWriter& writer, const ThreadConfig& thread)
 {
     writer.BeginObject();
     writer.String(L"name", thread.name);
@@ -479,7 +477,7 @@ TopologyFingerprint FingerprintOf(const platform::Topology& topology)
 
 std::wstring SerializeRunConfig(const RunConfig& config, const platform::Topology& topology)
 {
-    JsonWriter writer;
+    win32ui::JsonWriter writer;
     WriteRunConfigObject(writer, {}, config, topology);
     return writer.Take();
 }
@@ -506,7 +504,7 @@ void WriteRunConfigObject(win32ui::JsonWriter& writer, std::wstring_view key, co
     }
     writer.EndArray();
     writer.Unsigned(L"cpu_set_count", fingerprint.cpu_set_count);
-    writer.String(L"cpu_set_hash", platform::FormatHex(fingerprint.cpu_set_hash, 16));
+    writer.String(L"cpu_set_hash", win32ui::FormatHex(fingerprint.cpu_set_hash, 16));
     writer.EndObject();
     writer.EndObject();
 }

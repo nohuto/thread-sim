@@ -12,6 +12,7 @@
 #include <win32ui/gdi/icon_loader.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/theme/theme.h>
+#include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
 
 #include <algorithm>
@@ -21,6 +22,31 @@ namespace thread_sim::frame
 
 using namespace ui;
 using namespace window_detail;
+
+LRESULT CALLBACK MainWindow::TableProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data)
+{
+    const auto* window = reinterpret_cast<const MainWindow*>(data);
+    if (message == WM_NOTIFY)
+    {
+        const UINT code = reinterpret_cast<const NMHDR*>(lparam)->code;
+        if ((code == HDN_DIVIDERDBLCLICKW || code == HDN_BEGINTRACKW || code == HDN_BEGINDRAG) && window->InputBlocked())
+        {
+            return TRUE;
+        }
+    }
+    else if (message == WM_CONTEXTMENU || (message == WM_COMMAND && win32ui::ClassIs(reinterpret_cast<HWND>(lparam), TOOLBARCLASSNAMEW)))
+    {
+        if (window->InputBlocked())
+        {
+            return 0;
+        }
+    }
+    else if (message == WM_NCDESTROY)
+    {
+        RemoveWindowSubclass(hwnd, TableProc, id);
+    }
+    return DefSubclassProc(hwnd, message, wparam, lparam);
+}
 
 bool MainWindow::CreateChildren()
 {
@@ -42,6 +68,13 @@ bool MainWindow::CreateChildren()
     if (!table_.Create(hwnd_, ids::kThreadTable))
     {
         return false;
+    }
+    for (HWND control : {table_.hwnd(), ListView_GetHeader(table_.hwnd())})
+    {
+        if (!SetWindowSubclass(control, TableProc, 1, reinterpret_cast<DWORD_PTR>(this)))
+        {
+            return false;
+        }
     }
     status_hooks_.frame = win32ui::ThemeDialogHooks();
     status_hooks_.context = this;

@@ -4,6 +4,7 @@
 #include "platform/error.h"
 
 #include <win32ui/system/error_text.h>
+#include <win32ui/system/strings.h>
 
 #include <cstdio>
 
@@ -34,11 +35,9 @@ std::wstring Error::CodeText() const
         swprintf_s(buffer, L"Win32 %lld", static_cast<long long>(code));
         break;
     case ErrorDomain::kHResult:
-        swprintf_s(buffer, L"HRESULT 0x%08X", static_cast<unsigned>(code));
-        break;
+        return L"HRESULT " + win32ui::FormatHex(static_cast<unsigned>(code), 8);
     case ErrorDomain::kNtStatus:
-        swprintf_s(buffer, L"NTSTATUS 0x%08X", static_cast<unsigned>(code));
-        break;
+        return L"NTSTATUS " + win32ui::FormatHex(static_cast<unsigned>(code), 8);
     case ErrorDomain::kCrt:
         swprintf_s(buffer, L"errno %lld", static_cast<long long>(code));
         break;

@@ -11,7 +11,6 @@
 #include <win32ui/dialog/dialog_window.h>
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/system/app_runtime.h>
-#include <win32ui/system/paths.h>
 #include <win32ui/system/worker.h>
 #include <win32ui/theme/theme.h>
 #include <win32ui/window_metrics.h>

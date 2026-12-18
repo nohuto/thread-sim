@@ -17,7 +17,6 @@ namespace thread_sim::ui
 using win32ui::SetAccessibleName;
 using win32ui::SetEnabled;
 using win32ui::SetTextIfChanged;
-using win32ui::SetVisible;
 using win32ui::WindowText;
 
 }
