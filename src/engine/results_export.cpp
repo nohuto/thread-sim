@@ -3,9 +3,12 @@
 
 #include "engine/results_export.h"
 
+#include "engine/config.h"
 #include "engine/config_io.h"
+#include "engine/snapshot.h"
 #include "engine/validation.h"
 #include "platform/file_io.h"
+#include "platform/topology.h"
 
 #include <win32ui/json/writer.h>
 #include <win32ui/system/file_io.h>

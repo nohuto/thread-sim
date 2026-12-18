@@ -6,9 +6,7 @@
 #include "engine/config.h"
 #include "engine/process_threads.h"
 #include "engine/run_controller.h"
-#include "engine/snapshot.h"
 #include "engine/validation.h"
-#include "frame/application.h"
 #include "frame/details_window.h"
 #include "frame/main_menu.h"
 #include "frame/thread_table.h"
@@ -21,8 +19,8 @@
 #include <win32ui/toolbar/toolbar.h>
 
 #include <windows.h>
-#include <commctrl.h>
 
+#include <atomic>
 #include <cstdio>
 #include <deque>
 #include <memory>
@@ -31,8 +29,15 @@
 #include <string_view>
 #include <vector>
 
+namespace thread_sim::engine
+{
+struct RunSnapshot;
+}
+
 namespace thread_sim::frame
 {
+
+struct AppOptions;
 
 #if defined(THREAD_SIM_DEV)
 double MsSinceProcessStart();

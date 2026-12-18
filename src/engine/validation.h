@@ -3,15 +3,22 @@
 
 #pragma once
 
-#include "engine/config.h"
-#include "platform/process_settings.h"
-#include "platform/topology.h"
-
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
+namespace thread_sim::platform
+{
+struct ProcessSettings;
+struct Topology;
+}
+
 namespace thread_sim::engine
 {
+
+struct ActivityConfig;
+struct RunConfig;
 
 enum class IssueSeverity : uint8_t
 {

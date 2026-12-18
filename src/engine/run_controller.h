@@ -7,7 +7,6 @@
 #include "engine/snapshot.h"
 #include "platform/environment.h"
 #include "platform/error.h"
-#include "platform/topology.h"
 
 #include <win32ui/handle_owner.h>
 
@@ -17,6 +16,11 @@
 #include <mutex>
 #include <span>
 #include <vector>
+
+namespace thread_sim::platform
+{
+struct Topology;
+}
 
 namespace thread_sim::engine
 {

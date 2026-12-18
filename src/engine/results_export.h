@@ -3,17 +3,22 @@
 
 #pragma once
 
-#include "engine/config.h"
-#include "engine/snapshot.h"
 #include "platform/environment.h"
 #include "platform/error.h"
-#include "platform/topology.h"
 
 #include <optional>
 #include <string>
 
+namespace thread_sim::platform
+{
+struct Topology;
+}
+
 namespace thread_sim::engine
 {
+
+struct RunConfig;
+struct RunSnapshot;
 
 struct ExportInput
 {

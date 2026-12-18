@@ -3,15 +3,23 @@
 
 #pragma once
 
-#include "engine/config.h"
-#include "engine/snapshot.h"
-
-#include <windows.h>
-
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace thread_sim::engine
+{
+struct ActivityConfig;
+struct ThreadSample;
+struct ThreadSnapshot;
+}
+
+namespace thread_sim::platform
+{
+struct GroupAffinity;
+}
 
 namespace thread_sim::frame
 {

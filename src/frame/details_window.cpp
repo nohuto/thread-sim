@@ -3,8 +3,12 @@
 
 #include "frame/details_window.h"
 
+#include "engine/config.h"
+#include "engine/snapshot.h"
 #include "engine/validation.h"
 #include "frame/formatting.h"
+#include "platform/environment.h"
+#include "platform/topology.h"
 #include "resource.h"
 
 #include <win32ui/dialog/dialog_layout.h>
@@ -18,6 +22,7 @@
 
 #include <algorithm>
 #include <numeric>
+#include <vector>
 
 namespace thread_sim::frame
 {
@@ -105,12 +110,11 @@ void DetailsWindow::OnCreate()
 
 void DetailsWindow::OnLayout(int width, int height)
 {
-    using namespace win32ui::metrics;
     if (!list_)
     {
         return;
     }
-    const int margin = Px(kDialogContentMargin);
+    const int margin = Px(win32ui::metrics::kDialogContentMargin);
     // bottom margin leaves room for the size grip
     const int bottom = height - std::max(margin, win32ui::SystemMetricForDpi(SM_CYHSCROLL, dpi()));
     win32ui::Place(list_, margin, margin, std::max(0, width - 2 * margin), std::max(Px(60), bottom - margin));

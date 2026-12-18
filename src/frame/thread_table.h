@@ -3,9 +3,6 @@
 
 #pragma once
 
-#include "engine/config.h"
-#include "engine/snapshot.h"
-
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
 
@@ -13,9 +10,19 @@
 #include <commctrl.h>
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
+
+namespace thread_sim::engine
+{
+struct OtherThreadSnapshot;
+struct RunConfig;
+struct RunSnapshot;
+struct ThreadSnapshot;
+}
 
 namespace thread_sim::frame
 {

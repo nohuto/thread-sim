@@ -4,8 +4,10 @@
 #include "engine/run_controller.h"
 
 #include "engine/validation.h"
-#include "platform/clock.h"
+#include "platform/process_settings.h"
+#include "platform/topology.h"
 
+#include <win32ui/system/clock.h>
 #include <win32ui/system/worker.h>
 
 #include <bcrypt.h>
@@ -120,7 +122,7 @@ void RunContext::SetRunOrigin(int64_t qpc) noexcept
 int64_t RunContext::ElapsedSinceOriginUs(int64_t qpc) const noexcept
 {
     const int64_t origin = origin_qpc_.load(std::memory_order_acquire);
-    return platform::QpcClock::TicksToMicroseconds(qpc - (origin ? origin : plan_.start_qpc));
+    return win32ui::QpcClock::TicksToMicroseconds(qpc - (origin ? origin : plan_.start_qpc));
 }
 
 void RunContext::Publish(RunSnapshot snapshot)
@@ -160,7 +162,7 @@ void RunContext::Publish(RunSnapshot snapshot)
     const bool final = IsTerminal(snapshot.state);
     if (final && snapshot.end_qpc == 0)
     {
-        snapshot.end_qpc = platform::QpcClock::Now();
+        snapshot.end_qpc = win32ui::QpcClock::Now();
     }
     auto shared = std::make_shared<const RunSnapshot>(std::move(snapshot));
     last_ = shared;
@@ -229,7 +231,7 @@ std::vector<ThreadPolicyRequest> RunContext::TakeThreadPolicies(bool close)
 void RunContext::RecordLiveChange(LiveChange change)
 {
     std::lock_guard lock(policy_mutex_);
-    change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(platform::QpcClock::Now()) : 0;
+    change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(win32ui::QpcClock::Now()) : 0;
     if (change.thread_index && *change.thread_index < live_change_counts_.size() && live_change_counts_[*change.thread_index] < UINT32_MAX)
     {
         ++live_change_counts_[*change.thread_index];
@@ -249,7 +251,7 @@ platform::Status RunContext::ApplyProcessChange(std::wstring setting, const std:
             return status;
         }
         LiveChange change;
-        change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(platform::QpcClock::Now()) : 0;
+        change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(win32ui::QpcClock::Now()) : 0;
         change.setting = std::move(setting);
         change.value = value();
         change.succeeded = status.ok();
@@ -284,7 +286,7 @@ std::wstring MakeRunId()
     uint32_t random = 0;
     if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&random), sizeof(random), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
     {
-        const uint64_t mix = static_cast<uint64_t>(platform::QpcClock::Now()) ^ (static_cast<uint64_t>(GetCurrentProcessId()) * 2654435761ull);
+        const uint64_t mix = static_cast<uint64_t>(win32ui::QpcClock::Now()) ^ (static_cast<uint64_t>(GetCurrentProcessId()) * 2654435761ull);
         random = static_cast<uint32_t>(mix ^ (mix >> 32));
     }
     wchar_t buffer[48] = {};
@@ -359,7 +361,7 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
     plan.generation = generation_ + 1;
     plan.run_id = MakeRunId();
     plan.started_utc = UtcNowIso8601();
-    plan.start_qpc = platform::QpcClock::Now();
+    plan.start_qpc = win32ui::QpcClock::Now();
     plan.config = config;
     plan.topology = std::make_shared<const platform::Topology>(topology);
     plan.environment = std::make_shared<const platform::Environment>(std::move(environment));
@@ -383,7 +385,7 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
     starting.started_utc = plan.started_utc;
     starting.requested_duration_s = config.duration_s;
     starting.sample_interval_ms = config.sample_interval_ms;
-    starting.qpc_frequency = platform::QpcClock::Frequency();
+    starting.qpc_frequency = win32ui::QpcClock::Frequency();
     state_->context.Publish(std::move(starting));
 
     const uintptr_t thread = _beginthreadex(nullptr, 0, &RunController::CoordinatorEntry, state_.get(), 0, nullptr);

@@ -3,14 +3,18 @@
 
 #include "frame/main_window.h"
 
+#include "engine/snapshot.h"
 #include "engine/workload_backend.h"
 #include "frame/activity_dialog.h"
+#include "frame/application.h"
 #include "frame/control_ids.h"
 #include "frame/formatting.h"
 #include "frame/processor_picker.h"
 #include "frame/run_value_dialog.h"
 #include "frame/window_detail.h"
 #include "platform/environment.h"
+#include "platform/error.h"
+#include "platform/process_settings.h"
 #include "resource.h"
 #include "ui/dialog.h"
 
@@ -31,6 +35,7 @@
 #include <win32ui/window_metrics.h>
 #include <win32ui/window_placement.h>
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <windowsx.h>
 

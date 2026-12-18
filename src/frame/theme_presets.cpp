@@ -4,6 +4,7 @@
 #include "frame/main_window.h"
 
 #include "frame/window_detail.h"
+#include "platform/error.h"
 #include "ui/dialog.h"
 
 #include <win32ui/dialog/message_dialog.h>

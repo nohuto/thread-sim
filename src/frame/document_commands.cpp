@@ -5,7 +5,9 @@
 
 #include "engine/config_io.h"
 #include "engine/results_export.h"
+#include "engine/snapshot.h"
 #include "frame/window_detail.h"
+#include "platform/error.h"
 #include "ui/dialog.h"
 
 #include <win32ui/dialog/file_dialog.h>

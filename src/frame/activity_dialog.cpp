@@ -3,16 +3,19 @@
 
 #include "frame/activity_dialog.h"
 
+#include "engine/config.h"
 #include "engine/validation.h"
 #include "frame/formatting.h"
+#include "platform/error.h"
 #include "resource.h"
-#include "ui/controls.h"
 #include "ui/dialog.h"
 
+#include <win32ui/accessible_name.h>
 #include <win32ui/dialog/combo_box.h>
 #include <win32ui/dialog/dialog_layout.h>
 #include <win32ui/dialog/dialog_window.h>
 #include <win32ui/theme/theme.h>
+#include <win32ui/window.h>
 
 #include <windowsx.h>
 
@@ -74,11 +77,11 @@ class ActivityDialog final : public win32ui::DialogWindow
         delay_ = GetDlgItem(hwnd(), IDC_ACTIVITY_DELAY_EDIT);
         wake_label_ = GetDlgItem(hwnd(), IDC_ACTIVITY_WAKE_LABEL);
         wake_ = GetDlgItem(hwnd(), IDC_ACTIVITY_WAKE_COMBO);
-        SetAccessibleName(work_, L"Work percent of each period");
-        SetAccessibleName(period_, L"Period milliseconds");
-        SetAccessibleName(timer_, L"Waitable timer kind");
-        SetAccessibleName(delay_, L"Start delay milliseconds");
-        SetAccessibleName(wake_, L"Wake source");
+        win32ui::SetAccessibleName(work_, L"Work percent of each period");
+        win32ui::SetAccessibleName(period_, L"Period milliseconds");
+        win32ui::SetAccessibleName(timer_, L"Waitable timer kind");
+        win32ui::SetAccessibleName(delay_, L"Start delay milliseconds");
+        win32ui::SetAccessibleName(wake_, L"Wake source");
         win32ui::SetComboItems(wake_, {engine::WakeSourceLabel(engine::WakeSource::kTimer), engine::WakeSourceLabel(engine::WakeSource::kEvent), engine::WakeSourceLabel(engine::WakeSource::kWindowMessage)});
         win32ui::SetComboItems(timer_, {engine::WaitableTimerKindLabel(engine::WaitableTimerKind::kDefault), engine::WaitableTimerKindLabel(engine::WaitableTimerKind::kHighResolution)});
         RECT combo = {};
@@ -87,9 +90,9 @@ class ActivityDialog final : public win32ui::DialogWindow
         SetWindowPos(timer_, nullptr, 0, 0, width, combo.bottom - combo.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         SetWindowPos(wake_, nullptr, 0, 0, width, combo.bottom - combo.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         loading_ = true;
-        SetTextIfChanged(work_, std::to_wstring(activity_.work_percent).c_str());
-        SetTextIfChanged(period_, std::to_wstring(activity_.period_ms).c_str());
-        SetTextIfChanged(delay_, std::to_wstring(activity_.start_delay_ms).c_str());
+        win32ui::SetTextIfChanged(work_, std::to_wstring(activity_.work_percent).c_str());
+        win32ui::SetTextIfChanged(period_, std::to_wstring(activity_.period_ms).c_str());
+        win32ui::SetTextIfChanged(delay_, std::to_wstring(activity_.start_delay_ms).c_str());
         win32ui::SetComboIndex(timer_, static_cast<int>(activity_.waitable_timer_kind));
         win32ui::SetComboIndex(wake_, static_cast<int>(activity_.wake_source));
         loading_ = false;
@@ -152,7 +155,7 @@ class ActivityDialog final : public win32ui::DialogWindow
         {
             return true;
         }
-        if (const auto value = ParseClamped(WindowText(control), minimum, maximum))
+        if (const auto value = ParseClamped(win32ui::WindowText(control), minimum, maximum))
         {
             *target = *value;
             if (code == EN_CHANGE)
@@ -163,7 +166,7 @@ class ActivityDialog final : public win32ui::DialogWindow
         if (code == EN_KILLFOCUS)
         {
             loading_ = true;
-            SetTextIfChanged(control, std::to_wstring(*target).c_str());
+            win32ui::SetTextIfChanged(control, std::to_wstring(*target).c_str());
             loading_ = false;
         }
         UpdateRelevance();
@@ -175,7 +178,7 @@ class ActivityDialog final : public win32ui::DialogWindow
         const engine::ActivityRelevance relevance = engine::RelevanceOf(activity_, uses_shared_mutex_);
         for (auto [label, field, relevant] : {std::tuple{period_label_, period_, relevance.period}, std::tuple{wake_label_, wake_, relevance.wake_source}, std::tuple{timer_label_, timer_, relevance.waitable_timer_kind}})
         {
-            SetEnabled(field, relevant);
+            win32ui::SetEnabled(field, relevant);
             win32ui::SetTextRole(label, relevant ? win32ui::TextRole::kNormal : win32ui::TextRole::kDisabled);
         }
     }

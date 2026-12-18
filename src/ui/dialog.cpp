@@ -3,6 +3,7 @@
 
 #include "ui/dialog.h"
 
+#include "platform/error.h"
 #include "ui/dialog_ids.h"
 
 #include <win32ui/dialog/message_dialog.h>

@@ -6,7 +6,7 @@
 #include <win32ui/system/file_io.h>
 #include <win32ui/system/paths.h>
 
-#include <shlobj.h>
+#include <knownfolders.h>
 
 namespace thread_sim::platform
 {

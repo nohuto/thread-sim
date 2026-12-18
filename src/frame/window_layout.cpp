@@ -11,8 +11,9 @@
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/system/clock.h>
 #include <win32ui/theme/theme.h>
-#include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
+
+#include <commctrl.h>
 
 #include <algorithm>
 

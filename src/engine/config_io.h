@@ -5,13 +5,18 @@
 
 #include "engine/config.h"
 #include "platform/error.h"
-#include "platform/topology.h"
 
 #include <win32ui/json/writer.h>
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
+
+namespace thread_sim::platform
+{
+struct Topology;
+}
 
 namespace thread_sim::engine
 {

@@ -3,11 +3,14 @@
 
 #pragma once
 
-#include "platform/error.h"
-
 #include <windows.h>
 
 #include <string_view>
+
+namespace thread_sim::platform
+{
+struct Error;
+}
 
 namespace thread_sim::ui
 {

@@ -3,6 +3,10 @@
 
 #include "engine/validation.h"
 
+#include "engine/config.h"
+#include "platform/process_settings.h"
+#include "platform/topology.h"
+
 #include <win32ui/system/strings.h>
 
 #include <algorithm>

@@ -7,6 +7,7 @@
 
 #include <win32ui/system/process_token.h>
 #include <win32ui/system/registry_value.h>
+#include <win32ui/system/strings.h>
 #include <win32ui/system_api.h>
 
 #include <intrin.h>
@@ -107,7 +108,7 @@ Environment QueryEnvironment()
         {
             hash = HashStep(hash, static_cast<uint16_t>(character));
         }
-        environment.computer_name_hash = FormatHex(hash, 16);
+        environment.computer_name_hash = win32ui::FormatHex(hash, 16);
     }
     return environment;
 }

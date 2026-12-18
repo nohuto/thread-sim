@@ -3,7 +3,9 @@
 
 #include "frame/run_value_dialog.h"
 
+#include "engine/config.h"
 #include "frame/formatting.h"
+#include "platform/error.h"
 #include "resource.h"
 #include "ui/dialog.h"
 

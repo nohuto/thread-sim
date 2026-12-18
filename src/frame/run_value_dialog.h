@@ -3,9 +3,12 @@
 
 #pragma once
 
-#include "engine/config.h"
-
 #include <windows.h>
+
+namespace thread_sim::engine
+{
+struct RunConfig;
+}
 
 namespace thread_sim::frame
 {

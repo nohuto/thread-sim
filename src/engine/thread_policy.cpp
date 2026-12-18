@@ -3,6 +3,9 @@
 
 #include "engine/thread_policy.h"
 
+#include "engine/config.h"
+#include "engine/snapshot.h"
+
 namespace thread_sim::engine
 {
 

@@ -5,6 +5,7 @@
 
 #include "platform/file_io.h"
 #include "platform/text.h"
+#include "platform/topology.h"
 
 #include <win32ui/json/reader.h>
 #include <win32ui/json/writer.h>

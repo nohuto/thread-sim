@@ -3,8 +3,12 @@
 
 #include "frame/thread_table.h"
 
+#include "engine/config.h"
+#include "engine/snapshot.h"
 #include "engine/validation.h"
 #include "frame/formatting.h"
+#include "platform/environment.h"
+#include "platform/topology.h"
 
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>

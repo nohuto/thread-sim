@@ -3,14 +3,17 @@
 
 #pragma once
 
-#include "engine/config.h"
 #include "engine/validation.h"
-#include "platform/topology.h"
 
 #include <windows.h>
 
 #include <cstdint>
 #include <vector>
+
+namespace thread_sim::engine
+{
+struct RunConfig;
+}
 
 namespace thread_sim::frame
 {

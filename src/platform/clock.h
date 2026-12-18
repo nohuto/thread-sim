@@ -3,19 +3,10 @@
 
 #pragma once
 
-#include <win32ui/system/clock.h>
-#include <win32ui/system/date_time.h>
-
-#include <windows.h>
 #include <intrin.h>
-
-#include <cstdint>
 
 namespace thread_sim::platform
 {
-
-using win32ui::FileTimeTicks;
-using win32ui::QpcClock;
 
 // cycle to time conversion requires a time stamp counter invariant across frequency and power states
 inline bool InvariantTimeStampCounter() noexcept

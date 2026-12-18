@@ -4,6 +4,7 @@
 #include "engine/workload_backend.h"
 
 #include "engine/process_threads.h"
+#include "engine/run_controller.h"
 #include "engine/workload_metrics.h"
 #include "platform/clock.h"
 #include "platform/system_threads.h"

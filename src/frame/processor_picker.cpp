@@ -3,6 +3,7 @@
 
 #include "frame/processor_picker.h"
 
+#include "platform/error.h"
 #include "resource.h"
 #include "ui/dialog.h"
 
@@ -118,32 +119,31 @@ class PickerDialog final : public win32ui::DialogWindow
 
     void OnLayout(int width, int height) override
     {
-        using namespace win32ui::metrics;
-        const int margin = Px(kDialogContentMargin);
-        const int control = TextPx(kControlHeight);
-        const int gap = Px(kOptionGap);
+        const int margin = Px(win32ui::metrics::kDialogContentMargin);
+        const int control = TextPx(win32ui::metrics::kControlHeight);
+        const int gap = Px(win32ui::metrics::kOptionGap);
         int top = margin;
         if (group_)
         {
             const int label = win32ui::TextFitWidth(group_label_);
-            win32ui::Place(group_label_, margin, top + (control - TextPx(kDetailLineHeight)) / 2, label, TextPx(kDetailLineHeight));
+            win32ui::Place(group_label_, margin, top + (control - TextPx(win32ui::metrics::kDetailLineHeight)) / 2, label, TextPx(win32ui::metrics::kDetailLineHeight));
             win32ui::Place(group_, margin + label + gap, top, std::max(Px(240), win32ui::ComboFitWidth(group_)), Px(300));
             top += control + gap;
         }
-        const int button_height = TextPx(kButtonHeight);
-        const int buttons_top = height - Px(kDialogButtonBottomMargin) - button_height;
-        win32ui::Place(list_, margin, top, width - 2 * margin, std::max<int>(Px(60), buttons_top - Px(kBlockGap) - top));
+        const int button_height = TextPx(win32ui::metrics::kButtonHeight);
+        const int buttons_top = height - Px(win32ui::metrics::kDialogButtonBottomMargin) - button_height;
+        win32ui::Place(list_, margin, top, width - 2 * margin, std::max<int>(Px(60), buttons_top - Px(win32ui::metrics::kBlockGap) - top));
         int x = margin;
         for (HWND button : {select_all_, clear_})
         {
             if (button)
             {
-                const int button_width = std::max(Px(kButtonMinWidth), win32ui::TextFitWidth(button));
+                const int button_width = std::max(Px(win32ui::metrics::kButtonMinWidth), win32ui::TextFitWidth(button));
                 win32ui::Place(button, x, buttons_top, button_width, button_height);
-                x += button_width + Px(kButtonGap);
+                x += button_width + Px(win32ui::metrics::kButtonGap);
             }
         }
-        win32ui::PlaceButtonRow({ok_, cancel_}, width - Px(kDialogButtonRightMargin), buttons_top, Px(kButtonMinWidth), button_height, Px(kButtonGap));
+        win32ui::PlaceButtonRow({ok_, cancel_}, width - Px(win32ui::metrics::kDialogButtonRightMargin), buttons_top, Px(win32ui::metrics::kButtonMinWidth), button_height, Px(win32ui::metrics::kButtonGap));
     }
 
     bool OnCommand(int id, int code, HWND) override

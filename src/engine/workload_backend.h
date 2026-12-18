@@ -3,11 +3,18 @@
 
 #pragma once
 
-#include "engine/run_controller.h"
 #include "engine/thread_policy.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
 
 namespace thread_sim::engine
 {
+
+class Backend;
 
 #if defined(THREAD_SIM_DEV)
 struct SampleMeasurement

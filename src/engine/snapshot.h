@@ -4,7 +4,6 @@
 #pragma once
 
 #include "engine/config.h"
-#include "platform/environment.h"
 #include "platform/error.h"
 #include "platform/topology.h"
 
@@ -14,6 +13,11 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace thread_sim::platform
+{
+struct Environment;
+}
 
 namespace thread_sim::engine
 {

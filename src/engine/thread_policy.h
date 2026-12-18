@@ -3,12 +3,17 @@
 
 #pragma once
 
-#include "engine/snapshot.h"
+#include "platform/error.h"
 
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace thread_sim::engine
 {
+
+struct AppliedSettings;
+struct ThreadConfig;
 
 enum class PolicySetting
 {

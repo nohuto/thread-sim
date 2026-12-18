@@ -3,16 +3,19 @@
 
 #pragma once
 
-#include "engine/config.h"
-#include "engine/snapshot.h"
-
 #include <win32ui/dialog/dialog_window.h>
 #include <win32ui/list_view/sort.h>
 
 #include <array>
 #include <cstdint>
 #include <string>
-#include <vector>
+
+namespace thread_sim::engine
+{
+struct RunSnapshot;
+struct ThreadConfig;
+struct ThreadSnapshot;
+}
 
 namespace thread_sim::frame
 {
