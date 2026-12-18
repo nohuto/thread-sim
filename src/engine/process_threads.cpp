@@ -28,7 +28,7 @@ std::wstring StartName(uintptr_t address)
         return {};
     }
     // keep the module loaded during the path lookup
-    win32ui::UniqueNullable<HMODULE, decltype([](HMODULE loaded) { FreeLibrary(loaded); })> module;
+    win32ui::UniqueNative<HMODULE, FreeLibrary> module;
     if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(address), module.put()))
     {
         const std::wstring path = win32ui::ModulePath(module.get());

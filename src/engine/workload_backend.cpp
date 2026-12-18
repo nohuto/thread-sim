@@ -845,7 +845,7 @@ class Execution
         End();
     }
 
-    using Ownership = win32ui::UniqueNullable<HANDLE, decltype([](HANDLE mutex) { ReleaseMutex(mutex); })>;
+    using Ownership = win32ui::UniqueNative<HANDLE, ReleaseMutex>;
 
     bool Release(Thread& thread, Ownership& ownership)
     {

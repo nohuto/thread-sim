@@ -264,7 +264,7 @@ void MainWindow::OnEnable(HWND owner, bool enabled)
     disable(hwnd_);
     for (const auto& detail : details_)
     {
-        disable(detail->window());
+        disable(detail->hwnd());
     }
 }
 
@@ -360,7 +360,7 @@ void MainWindow::CancelModal()
     MSG message = {};
     for (const auto& detail : details_)
     {
-        const HWND window = detail->window();
+        const HWND window = detail->hwnd();
         while (window && PeekMessageW(&message, window, WM_CLOSE, WM_CLOSE, PM_REMOVE | PM_QS_POSTMESSAGE))
         {
             if (message.message == WM_QUIT)
@@ -374,7 +374,7 @@ void MainWindow::CancelModal()
     win32ui::CancelOpenDialogs();
     for (const auto& detail : details_)
     {
-        if (detail->window() && PeekMessageW(&message, detail->window(), WM_CLOSE, WM_CLOSE, PM_REMOVE | PM_QS_POSTMESSAGE) && message.message == WM_QUIT)
+        if (detail->hwnd() && PeekMessageW(&message, detail->hwnd(), WM_CLOSE, WM_CLOSE, PM_REMOVE | PM_QS_POSTMESSAGE) && message.message == WM_QUIT)
         {
             PostQuitMessage(static_cast<int>(message.wParam));
             break;
@@ -461,7 +461,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         if (HWND capture = GetCapture(); capture && InputBlocked())
         {
             const HWND root = GetAncestor(capture, GA_ROOT);
-            if (capture != root && (root == hwnd_ || std::ranges::find(details_, root, &DetailsWindow::window) != details_.end()))
+            if (capture != root && (root == hwnd_ || std::ranges::find(details_, root, &DetailsWindow::hwnd) != details_.end()))
             {
                 SendMessageW(capture, WM_CANCELMODE, 0, 0);
             }
@@ -1083,10 +1083,10 @@ void MainWindow::ShowDetails(int row)
         return;
     }
     const uint64_t key = thread_keys_[static_cast<size_t>(row)];
-    std::erase_if(details_, [](const auto& window) { return !window->window(); });
+    std::erase_if(details_, [](const auto& window) { return !window->hwnd(); });
     if (const auto found = std::ranges::find(details_, key, &DetailsWindow::thread_key); found != details_.end())
     {
-        win32ui::BringToFront((*found)->window());
+        win32ui::BringToFront((*found)->hwnd());
         return;
     }
     auto window = std::make_unique<DetailsWindow>(key);
@@ -1095,10 +1095,10 @@ void MainWindow::ShowDetails(int row)
         ShowError(hwnd_, L"Details", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
         return;
     }
-    if (!AttachTable(GetDlgItem(window->window(), IDC_DETAILS_LIST)) ||
-        !SetWindowSubclass(window->window(), TableProc, 1, reinterpret_cast<DWORD_PTR>(this)))
+    if (!AttachTable(GetDlgItem(window->hwnd(), IDC_DETAILS_LIST)) ||
+        !SetWindowSubclass(window->hwnd(), TableProc, 1, reinterpret_cast<DWORD_PTR>(this)))
     {
-        DestroyWindow(window->window());
+        DestroyWindow(window->hwnd());
         ShowError(hwnd_, L"Details", L"The dialog could not be shown.", platform::InternalError(L"SetWindowSubclass", {}));
         return;
     }
@@ -1118,18 +1118,18 @@ DetailsContent MainWindow::DetailsContentOf(size_t index) const
 
 void MainWindow::UpdateDetails()
 {
-    std::erase_if(details_, [](const auto& window) { return !window->window(); });
+    std::erase_if(details_, [](const auto& window) { return !window->hwnd(); });
     for (auto& window : details_)
     {
         const auto row = std::ranges::find(thread_keys_, window->thread_key());
         if (row == thread_keys_.end())
         {
-            DestroyWindow(window->window());
+            DestroyWindow(window->hwnd());
             continue;
         }
         window->Show(DetailsContentOf(static_cast<size_t>(row - thread_keys_.begin())));
     }
-    std::erase_if(details_, [](const auto& window) { return !window->window(); });
+    std::erase_if(details_, [](const auto& window) { return !window->hwnd(); });
 }
 
 std::wstring MainWindow::RunTipText() const
@@ -1167,7 +1167,7 @@ bool MainWindow::PreTranslate(MSG* message)
         return false;
     }
     const HWND root = GetAncestor(message->hwnd, GA_ROOT);
-    if (root != hwnd_ && std::ranges::find(details_, root, &DetailsWindow::window) == details_.end())
+    if (root != hwnd_ && std::ranges::find(details_, root, &DetailsWindow::hwnd) == details_.end())
     {
         return false;
     }
@@ -1963,7 +1963,6 @@ void MainWindow::ShowAbout()
         L"Website: <a href=\"https://www.noverse.dev/\">https://www.noverse.dev/</a>",
         L"Email: <a href=\"mailto:contact@noverse.dev\">contact@noverse.dev</a>",
     };
-    spec.ok_text = L"OK";
     if (const DWORD error = win32ui::ShowAbout(hwnd_, spec); error != 0)
     {
         ShowError(hwnd_, L"About", L"The dialog could not be shown.", platform::Win32Error(error, L"Create dialog"));
