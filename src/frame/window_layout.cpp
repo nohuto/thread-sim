@@ -7,7 +7,6 @@
 #include "platform/clock.h"
 #include "resource.h"
 #include "ui/controls.h"
-#include "ui/dialog.h"
 
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/gdi/icon_loader.h>
@@ -145,7 +144,7 @@ void MainWindow::Layout()
     GetWindowRect(status_, &status_rect);
     const int status_height = settings_.show_status_bar ? status_rect.bottom - status_rect.top : 0;
     SetWindowPos(table_.hwnd(), nullptr, 0, toolbar_height, width, std::max(0, height - status_height - toolbar_height), flags);
-    // parts exist only after SB_SETPARTS, set text afterward
+    // status text needs the parts laid out on resize
     UpdateStatus();
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE | RDW_UPDATENOW);
 }

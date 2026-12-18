@@ -11,6 +11,7 @@
 
 #include <win32ui/dialog/combo_box.h>
 #include <win32ui/dialog/dialog_layout.h>
+#include <win32ui/dialog/dialog_window.h>
 #include <win32ui/theme/theme.h>
 
 #include <windowsx.h>

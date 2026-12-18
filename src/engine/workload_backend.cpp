@@ -782,7 +782,6 @@ class Execution
                 return false;
             }
             thread.suspended = false;
-            // other suspend counts belong to other callers
             if (previous > 1)
             {
                 Warn(thread, platform::InternalError(L"Resume thread", L"Another suspension keeps the thread suspended, suspend count " + std::to_wstring(previous - 1) + L"."));

@@ -16,6 +16,7 @@
 #include "ui/controls.h"
 #include "ui/dialog.h"
 
+#include <win32ui/dialog/dialog_window.h>
 #include <win32ui/dialog/edit.h>
 #include <win32ui/dialog/message_dialog.h>
 #include <win32ui/focus.h>
@@ -286,7 +287,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         break;
     case WM_INITMENUPOPUP:
         {
-            // windows manages the system menu
             if (HIWORD(lparam))
             {
                 break;
@@ -338,6 +338,10 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_NOTIFY:
         {
             auto* header = reinterpret_cast<NMHDR*>(lparam);
+            if ((header->code == NM_DBLCLK || header->code == TBN_DROPDOWN) && win32ui::ModalDepth() > 0)
+            {
+                return 0;
+            }
             LRESULT result = 0;
             if (table_.OnNotify(header, &result))
             {
@@ -412,6 +416,10 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             break;
         }
     case WM_CONTEXTMENU:
+        if (win32ui::ModalDepth() > 0)
+        {
+            return 0;
+        }
         if (reinterpret_cast<HWND>(wparam) == table_.hwnd())
         {
             POINT point = {};
@@ -446,7 +454,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         if (wparam == kPollTimer)
         {
             OnSnapshotReady();
-            // polling also handles shutdown if the reap timer fails
+            // if polling starts it can also reap on shutdown when the reap timer fails
             if (!RunBusy() && !close_pending_)
             {
                 KillTimer(hwnd_, kPollTimer);
@@ -774,7 +782,6 @@ void MainWindow::UpdateStatus()
         if (snapshot_->state == engine::RunState::kActive || snapshot_->state == engine::RunState::kStopping)
         {
             state += L" " + elapsed + (snapshot_->requested_duration_s ? L" of " + std::to_wstring(*snapshot_->requested_duration_s) : std::wstring()) + L" s";
-            // process usage is relative to all active logical processors
             const uint32_t processors = snapshot_->topology ? snapshot_->topology->ActiveProcessorCount() : 0;
             if (snapshot_->process && snapshot_->process->cpu_percent_one_logical_processor && processors > 0)
             {
@@ -803,7 +810,7 @@ void MainWindow::UpdateStatus()
     if (errors == 1)
     {
         const auto error = std::ranges::find(validation_.issues, engine::IssueSeverity::kError, &engine::ValidationIssue::severity);
-        const bool named = error->scope == engine::IssueScope::kThread && error->thread >= 0 && static_cast<size_t>(error->thread) < config_.threads.size();
+        const bool named = error->thread >= 0 && static_cast<size_t>(error->thread) < config_.threads.size();
         issues = (named ? config_.threads[static_cast<size_t>(error->thread)].name + L": " : std::wstring()) + error->message;
     }
     else if (errors > 1)
@@ -862,7 +869,7 @@ void MainWindow::Revalidate()
     validation_ = engine::Validate(config_, environment_.topology, process ? process.value() : platform::ProcessSettings{});
     if (!process)
     {
-        validation_.issues.push_back({engine::IssueSeverity::kError, engine::IssueScope::kRun, -1, engine::Field::kNone, process.error().Describe()});
+        validation_.issues.push_back({engine::IssueSeverity::kError, -1, engine::Field::kNone, process.error().Describe()});
     }
 }
 
@@ -1557,7 +1564,7 @@ bool MainWindow::ThreadPolicyEditable(const std::vector<uint32_t>& selected) con
     {
         return ThreadSettingEditable(selected);
     }
-    // threads added or removed before the run would shift indexes, they are blocked while busy
+    // live changes use the thread order captured at start, moving or removing rows would shift indices
     if (selected.empty() || !RunLive() || config_.threads.size() != run_config_.threads.size())
     {
         return false;
@@ -1753,7 +1760,7 @@ void MainWindow::EditThreadAffinity(int command)
         const auto process = platform::QueryProcessSettings();
         for (const auto& issue : engine::Validate(copy, environment_.topology, process ? process.value() : platform::ProcessSettings{}).issues)
         {
-            if (issue.severity != engine::IssueSeverity::kError || issue.scope != engine::IssueScope::kThread || std::ranges::find(selected, static_cast<uint32_t>(issue.thread)) == selected.end())
+            if (issue.severity != engine::IssueSeverity::kError || issue.thread < 0 || std::ranges::find(selected, static_cast<uint32_t>(issue.thread)) == selected.end())
             {
                 continue;
             }
@@ -1793,7 +1800,7 @@ void MainWindow::FocusFirstIssue()
         {
             continue;
         }
-        if (issue.scope == engine::IssueScope::kRun)
+        if (issue.thread < 0)
         {
             if (issue.field == engine::Field::kRunDuration || issue.field == engine::Field::kSampleInterval)
             {
@@ -1808,33 +1815,30 @@ void MainWindow::FocusFirstIssue()
             }
             return;
         }
-        if (issue.scope == engine::IssueScope::kThread && issue.thread >= 0)
+        table_.SelectThread(issue.thread, true);
+        OnSelectionChanged();
+        switch (issue.field)
         {
-            table_.SelectThread(issue.thread, true);
-            OnSelectionChanged();
-            switch (issue.field)
-            {
-            case engine::Field::kThreadName:
-                table_.BeginRename(issue.thread);
-                return;
-            case engine::Field::kGroupAffinityGroup:
-            case engine::Field::kGroupAffinityMask:
-                EditThreadAffinity(cmd::kThreadAffinity);
-                return;
-            case engine::Field::kSelectedCpuSets:
-                EditThreadAffinity(cmd::kThreadCpuSets);
-                return;
-            case engine::Field::kIdealProcessor:
-                EditThreadAffinity(cmd::kThreadIdeal);
-                return;
-            case engine::Field::kWorkPercent:
-            case engine::Field::kPeriod:
-            case engine::Field::kWaitableTimerKind:
-                EditThreadActivity(issue.field);
-                return;
-            default:
-                return;
-            }
+        case engine::Field::kThreadName:
+            table_.BeginRename(issue.thread);
+            return;
+        case engine::Field::kGroupAffinityGroup:
+        case engine::Field::kGroupAffinityMask:
+            EditThreadAffinity(cmd::kThreadAffinity);
+            return;
+        case engine::Field::kSelectedCpuSets:
+            EditThreadAffinity(cmd::kThreadCpuSets);
+            return;
+        case engine::Field::kIdealProcessor:
+            EditThreadAffinity(cmd::kThreadIdeal);
+            return;
+        case engine::Field::kWorkPercent:
+        case engine::Field::kPeriod:
+        case engine::Field::kWaitableTimerKind:
+            EditThreadActivity(issue.field);
+            return;
+        default:
+            return;
         }
     }
 }
@@ -1978,7 +1982,7 @@ void MainWindow::SampleOtherThreads()
     {
         KillTimer(hwnd_, kOtherThreadsTimer);
         other_threads_interval_ms_ = 0;
-        // held handles would keep the objects of exited processes allocated
+        // cached handles keep exited thread objects alive
         other_sampler_.Reset();
         return;
     }

@@ -9,6 +9,7 @@
 #include "platform/environment.h"
 #include "ui/dialog.h"
 
+#include <win32ui/dialog/dialog_window.h>
 #include <win32ui/dialog/file_dialog.h>
 #include <win32ui/dialog/message_dialog.h>
 #include <win32ui/system/paths.h>

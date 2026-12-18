@@ -8,7 +8,10 @@
 #include "ui/controls.h"
 #include "ui/dialog.h"
 
+#include <win32ui/dialog/dialog_window.h>
+
 #include <string>
+#include <utility>
 
 namespace thread_sim::frame
 {
@@ -101,13 +104,8 @@ bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, engine::Field fie
         return false;
     }
     const bool duration = field == engine::Field::kRunDuration;
-    auto duration_s = config->duration_s;
-    uint32_t interval_ms = config->sample_interval_ms;
-    if (duration && !duration_s)
-    {
-        duration_s = 30;
-    }
-    RunValueDialog dialog(duration ? *duration_s : interval_ms, duration);
+    uint32_t value = duration ? config->duration_s.value_or(30) : config->sample_interval_ms;
+    RunValueDialog dialog(value, duration);
     const INT_PTR result = dialog.RunModal(owner, MAKEINTRESOURCEW(duration ? IDD_RUN_DURATION : IDD_UPDATE_SPEED));
     if (result == -1)
     {
@@ -117,10 +115,11 @@ bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, engine::Field fie
     {
         return false;
     }
-    const bool changed = duration_s != config->duration_s || interval_ms != config->sample_interval_ms;
-    config->duration_s = duration_s;
-    config->sample_interval_ms = interval_ms;
-    return changed;
+    if (duration)
+    {
+        return std::exchange(config->duration_s, value) != value;
+    }
+    return std::exchange(config->sample_interval_ms, value) != value;
 }
 
 }

@@ -11,6 +11,7 @@
 #include <win32ui/dialog/combo_box.h>
 #include <win32ui/dialog/dialog_layout.h>
 #include <win32ui/dialog/dialog_metrics.h>
+#include <win32ui/dialog/dialog_window.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
 #include <win32ui/system/strings.h>
@@ -90,7 +91,7 @@ class PickerDialog final : public win32ui::DialogWindow
             SetWindowTextW(ok_, L"Close");
         }
         const auto& all = topology_.groups;
-        const auto shown = std::find_if(all.begin(), all.end(), [&](const platform::ProcessorGroupInfo& group) { return group.index == selection_.group; });
+        const auto shown = std::ranges::find(all, selection_.group, &platform::ProcessorGroupInfo::index);
         if (options_.mode == PickerMode::kGroupAffinity && shown == all.end() && !all.empty())
         {
             selection_.group = all.front().index;
@@ -358,7 +359,7 @@ class PickerDialog final : public win32ui::DialogWindow
         }
         else if (options_.mode == PickerMode::kCpuSets)
         {
-            // IDs this topology does not list stay assigned until Clear
+            // keep unlisted ids until the user clears the selection
             std::erase_if(selection_.selected_cpu_set_ids, [&](uint32_t id) { return topology_.FindCpuSet(id) != nullptr; });
             for (int row = 0; row < count; ++row)
             {

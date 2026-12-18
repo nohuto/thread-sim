@@ -13,15 +13,9 @@
 namespace thread_sim::engine
 {
 
-enum class IssueScope : uint8_t
-{
-    kRun = 0,
-    kThread,
-};
-
 enum class IssueSeverity : uint8_t
 {
-    kError = 0, // blocks start
+    kError = 0,
     kWarning,
 };
 
@@ -50,7 +44,6 @@ enum class Field : uint16_t
 struct ValidationIssue
 {
     IssueSeverity severity = IssueSeverity::kError;
-    IssueScope scope = IssueScope::kRun;
     int thread = -1;
     Field field = Field::kNone;
     std::wstring message;

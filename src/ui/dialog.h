@@ -5,14 +5,9 @@
 
 #include "platform/error.h"
 
-#include <win32ui/dialog/dialog_window.h>
-
 #include <windows.h>
-#include <commctrl.h>
 
-#include <string>
 #include <string_view>
-#include <vector>
 
 namespace thread_sim::ui
 {

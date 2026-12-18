@@ -79,7 +79,7 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
 {
     const auto excluded = [&](uint32_t id) { return std::find(exclude.begin(), exclude.end(), id) != exclude.end(); };
     std::erase_if(cache_, [&](const auto& cached) {
-        return excluded(cached.thread_id) || std::none_of(threads.begin(), threads.end(), [&](const auto& thread) { return thread.thread_id == cached.thread_id; });
+        return excluded(cached.thread_id) || std::ranges::find(threads, cached.thread_id, &platform::SystemThread::thread_id) == threads.end();
     });
     cache_.reserve(threads.size());
     std::vector<OtherThreadSnapshot> result;

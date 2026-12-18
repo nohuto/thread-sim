@@ -27,11 +27,11 @@ class Collector
     }
     void Run(Field field, std::wstring message, IssueSeverity severity = IssueSeverity::kError)
     {
-        result_->issues.push_back({severity, IssueScope::kRun, -1, field, std::move(message)});
+        result_->issues.push_back({severity, -1, field, std::move(message)});
     }
     void Thread(int thread, Field field, std::wstring message, IssueSeverity severity = IssueSeverity::kError)
     {
-        result_->issues.push_back({severity, IssueScope::kThread, thread, field, std::move(message)});
+        result_->issues.push_back({severity, thread, field, std::move(message)});
     }
 
   private:
@@ -46,7 +46,7 @@ bool RestrictedAffinity(const platform::ProcessSettings& process)
     return process.affinity && process.affinity != process.system_affinity;
 }
 
-// configs can repeat thousands of ids
+// listing every distinct id could put thousands of entries in one message
 void AddCpuSetIssue(Collector& out, int thread, const std::set<uint32_t>& ids, const wchar_t* one, const wchar_t* many, IssueSeverity severity)
 {
     if (ids.empty())

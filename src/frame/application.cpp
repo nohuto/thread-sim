@@ -8,8 +8,8 @@
 #include "platform/file_io.h"
 #include "resource.h"
 #include "ui/controls.h"
-#include "ui/dialog.h"
 
+#include <win32ui/dialog/dialog_window.h>
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/system/app_runtime.h>
 #include <win32ui/system/paths.h>
@@ -94,7 +94,7 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     MainWindow window(options, std::move(environment));
     if (!window.Create(show_command))
     {
-        // a failed WM_CREATE leaves the WM_QUIT of WM_DESTROY queued, a modal error box would end on it unseen
+        // a queued quit message from failed creation would close the error box unseen
         MSG quit;
         PeekMessageW(&quit, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE);
         return Fail(L"The main window could not be created.");
