@@ -195,6 +195,7 @@ class MainWindow final : public engine::NotificationSink
     bool apply_timer_armed_ = false;
     std::atomic<HWND> post_target_{nullptr};
     bool results_stale_ = false;
+    bool close_retry_ = false;
     bool close_pending_ = false;
     bool selection_update_pending_ = false;
     bool children_ready_ = false;

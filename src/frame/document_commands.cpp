@@ -61,12 +61,17 @@ void MainWindow::RequestClose()
     if (InModalLoop())
     {
         CancelModal();
-        // without the retry timer a posted close retries, a lost post leaves the window open
-        if (!SetTimer(hwnd_, kCloseRetryTimer, 50, nullptr))
+        close_retry_ = SetTimer(hwnd_, kCloseRetryTimer, 50, nullptr) != 0;
+        if (!close_retry_)
         {
-            PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+            close_retry_ = PostMessageW(hwnd_, WM_CLOSE, 0, 0) != FALSE;
         }
         return;
+    }
+    if (close_retry_)
+    {
+        KillTimer(hwnd_, kCloseRetryTimer);
+        close_retry_ = false;
     }
     if (!close_pending_ && !ConfirmDiscard())
     {

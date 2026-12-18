@@ -16,6 +16,8 @@
 #include <win32ui/theme/theme.h>
 #include <win32ui/window_metrics.h>
 
+#include <commctrl.h>
+
 namespace thread_sim::frame
 {
 
@@ -26,6 +28,36 @@ int Fail(const std::wstring& text)
 {
     MessageBoxW(nullptr, text.c_str(), L"ThreadSim", MB_OK | MB_ICONERROR);
     return 3;
+}
+
+LRESULT CALLBACK DialogMenuProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
+{
+    if (message == WM_NCDESTROY)
+    {
+        RemoveWindowSubclass(dialog, DialogMenuProc, id);
+    }
+    else if (message == WM_COMMAND && LOWORD(wparam) == IDCANCEL)
+    {
+        GUITHREADINFO info = {sizeof(info)};
+        if (GetGUIThreadInfo(GetCurrentThreadId(), &info) && GetAncestor(info.hwndMenuOwner, GA_ROOT) == dialog)
+        {
+            EndMenu();
+        }
+    }
+    return DefSubclassProc(dialog, message, wparam, lparam);
+}
+
+void PrepareDialog(HWND dialog)
+{
+    if (!win32ui::ModalDepth() || !FindWindowExW(dialog, nullptr, WC_LISTVIEWW, nullptr))
+    {
+        return;
+    }
+    if (!SetWindowSubclass(dialog, DialogMenuProc, 1, 0))
+    {
+        SetLastError(ERROR_FUNCTION_FAILED);
+        win32ui::EndDialogWindow(dialog, -1);
+    }
 }
 
 }
@@ -79,7 +111,9 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
         environment.topology.source_label = L"unavailable";
     }
 
-    win32ui::RegisterDialogClass(instance, L"thread-sim.Dialog", win32ui::ThemeDialogHooks(), IDI_APPICON);
+    static auto theme = *win32ui::ThemeDialogHooks();
+    theme.prepare = PrepareDialog;
+    win32ui::RegisterDialogClass(instance, L"thread-sim.Dialog", &theme, IDI_APPICON);
     MainWindow window(instance, std::move(environment));
     if (!window.Create(options, show_command))
     {

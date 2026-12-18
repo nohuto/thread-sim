@@ -107,7 +107,7 @@ struct ThreadSnapshot
     std::optional<uint64_t> cycles_total;
     std::optional<uint64_t> cycles_delta;
     std::optional<uint64_t> work_batches;
-    // activities below 100 percent only
+    // missed periods, overruns and wake lateness apply only below 100 percent activity
     std::optional<uint32_t> missed_periods;
     std::optional<uint32_t> overruns;
     std::optional<LatencySummary> wake_lateness;

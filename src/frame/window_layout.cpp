@@ -85,7 +85,6 @@ bool MainWindow::CreateChildren()
     }
     status_hooks_.frame = win32ui::ThemeDialogHooks();
     status_hooks_.context = this;
-    // other parts show their full text when truncated
     status_hooks_.part_tip = [](void* context, int part) { return part == 0 ? static_cast<const MainWindow*>(context)->RunTipText() : std::wstring(); };
     status_hooks_.message_ended = [](void* context) { static_cast<MainWindow*>(context)->UpdateStatus(); };
     status_ = win32ui::CreateStatusBar(hwnd_, ids::kStatusBar, L"Status", &status_hooks_);
@@ -169,7 +168,7 @@ void MainWindow::Layout()
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
     laid_out_ = true;
-    // toolbar and table move without redraw, so no pixels are copied from moved siblings
+    // batch toolbar and table moves for a single repaint
     const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
     const int toolbar_height = settings_.show_toolbar ? win32ui::ToolbarHeight(toolbar_) : 0;
     SetWindowPos(toolbar_, nullptr, 0, 0, width, toolbar_height, flags);

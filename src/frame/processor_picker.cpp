@@ -104,7 +104,6 @@ class PickerDialog final : public win32ui::DialogWindow
         }
     }
 
-    // the run can end while the dialog is open
     bool OnMessage(UINT message, WPARAM wparam, LPARAM, LRESULT* result) override
     {
         if (message != WM_TIMER || wparam != kRunStateTimer || options_.run_live())
@@ -303,22 +302,17 @@ class PickerDialog final : public win32ui::DialogWindow
                 {
                     continue;
                 }
+                const auto core_index = processor.core_record_index;
+                const auto* core = core_index != platform::kUnknownIndex && core_index < topology_.cores.size() ? &topology_.cores[core_index] : nullptr;
                 auto& row = cells_.emplace_back(8);
                 row[0] = platform::DescribeProcessor(processor.id);
-                row[1] = IndexText(processor.core_record_index);
+                row[1] = IndexText(core_index);
+                row[2] = core ? (core->smt ? L"Yes" : L"No") : L"";
                 row[3] = IndexText(processor.l2_cache_record_index);
                 row[4] = IndexText(processor.l3_cache_record_index);
                 row[5] = IndexText(processor.numa_node_number);
-                if (processor.core_record_index != platform::kUnknownIndex && processor.core_record_index < topology_.cores.size())
-                {
-                    const auto& core = topology_.cores[processor.core_record_index];
-                    row[2] = core.smt ? L"Yes" : L"No";
-                    row[6] = std::to_wstring(core.efficiency_class);
-                }
-                if (processor.cpu_set_id)
-                {
-                    row[7] = win32ui::FormatHex(*processor.cpu_set_id);
-                }
+                row[6] = core ? std::to_wstring(core->efficiency_class) : L"";
+                row[7] = processor.cpu_set_id ? win32ui::FormatHex(*processor.cpu_set_id) : L"";
                 source_.push_back(index);
             }
         }

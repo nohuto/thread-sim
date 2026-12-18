@@ -274,18 +274,26 @@ bool MainWindow::TakeDeferred(MSG* message)
     {
         return false;
     }
-    *message = deferred_.front();
-    deferred_.pop_front();
+    const auto next = std::ranges::find_if(deferred_, [this](const MSG& pending) {
+        return !close_retry_ || pending.message != kRunFailedMessage;
+    });
+    if (next == deferred_.end())
+    {
+        return false;
+    }
+    *message = *next;
+    deferred_.erase(next);
     return true;
 }
 
 bool MainWindow::FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* result)
 {
-    if (!InputBlocked())
+    const bool run_failed = target == hwnd_ && message == kRunFailedMessage;
+    if (!InputBlocked() && !(run_failed && close_retry_))
     {
         return false;
     }
-    if ((kColumnsResized && message == kColumnsResized) || (target == hwnd_ && message == kRunFailedMessage))
+    if ((kColumnsResized && message == kColumnsResized) || run_failed)
     {
         deferred_.push_back({target, message, 0, lparam});
         return true;
@@ -348,7 +356,7 @@ void MainWindow::CancelModal()
         return;
     }
 
-    // cancellation posts close to every dialog, preserve independent requests before the broadcast
+    // preserve independent close requests before cancellation posts to registered dialogs
     MSG message = {};
     for (const auto& detail : details_)
     {
@@ -665,13 +673,17 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             SampleOtherThreads();
             return 0;
         case kCloseRetryTimer:
+            if (!close_retry_)
+            {
+                return 0;
+            }
             if (InModalLoop())
             {
                 CancelModal();
             }
-            else if (PostMessageW(hwnd_, WM_CLOSE, 0, 0))
+            else
             {
-                KillTimer(hwnd_, kCloseRetryTimer);
+                PostMessageW(hwnd_, WM_CLOSE, 0, 0);
             }
             return 0;
         }
