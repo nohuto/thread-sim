@@ -36,7 +36,7 @@ void WriteActivity(win32ui::JsonWriter& writer, const ActivityConfig& activity)
     writer.String(L"waitable_timer_kind", WaitableTimerKindKey(activity.waitable_timer_kind));
     writer.Unsigned(L"start_delay_ms", activity.start_delay_ms);
     writer.String(L"wake_source", WakeSourceKey(activity.wake_source));
-    writer.EndObject();
+    writer.End();
 }
 
 void WriteThread(win32ui::JsonWriter& writer, const ThreadConfig& thread)
@@ -48,7 +48,7 @@ void WriteThread(win32ui::JsonWriter& writer, const ThreadConfig& thread)
     writer.BeginObject(L"scheduling");
     writer.String(L"relative_priority", RelativeThreadPriorityKey(thread.scheduling.relative_priority));
     writer.Bool(L"priority_boost_enabled", thread.scheduling.priority_boost_enabled);
-    writer.EndObject();
+    writer.End();
     writer.BeginObject(L"affinity");
     writer.String(L"mode", AffinityModeKey(thread.affinity.mode));
     writer.Unsigned(L"group_affinity_group", thread.affinity.group_affinity.group);
@@ -60,27 +60,27 @@ void WriteThread(win32ui::JsonWriter& writer, const ThreadConfig& thread)
             writer.Unsigned({}, bit);
         }
     }
-    writer.EndArray();
+    writer.End();
     writer.BeginArray(L"selected_cpu_set_ids");
     for (uint32_t id : thread.affinity.selected_cpu_set_ids)
     {
         writer.Unsigned({}, id);
     }
-    writer.EndArray();
+    writer.End();
     if (thread.affinity.ideal_processor_enabled)
     {
         writer.BeginObject(L"ideal_processor");
         writer.Unsigned(L"group", thread.affinity.ideal_processor.group);
         writer.Unsigned(L"number", thread.affinity.ideal_processor.number);
-        writer.EndObject();
+        writer.End();
     }
     else
     {
         writer.Null(L"ideal_processor");
     }
-    writer.EndObject();
+    writer.End();
     WriteActivity(writer, thread.activity);
-    writer.EndObject();
+    writer.End();
 }
 
 class ConfigParser
@@ -491,7 +491,7 @@ void WriteRunConfigObject(win32ui::JsonWriter& writer, std::wstring_view key, co
     {
         WriteThread(writer, thread);
     }
-    writer.EndArray();
+    writer.End();
     const TopologyFingerprint fingerprint = FingerprintOf(topology);
     writer.BeginObject(L"saved_topology");
     writer.BeginArray(L"group_masks");
@@ -499,11 +499,11 @@ void WriteRunConfigObject(win32ui::JsonWriter& writer, std::wstring_view key, co
     {
         writer.String({}, platform::FormatMaskList(mask));
     }
-    writer.EndArray();
+    writer.End();
     writer.Unsigned(L"cpu_set_count", fingerprint.cpu_set_count);
     writer.String(L"cpu_set_hash", win32ui::FormatHex(fingerprint.cpu_set_hash, 16));
-    writer.EndObject();
-    writer.EndObject();
+    writer.End();
+    writer.End();
 }
 
 platform::Result<LoadedConfig> ParseRunConfig(std::wstring_view text)

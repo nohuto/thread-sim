@@ -206,7 +206,7 @@ void WriteOutcome(win32ui::JsonWriter& writer, std::wstring_view key, const Sett
     writer.Bool(L"attempted", outcome.attempted);
     writer.Bool(L"succeeded", outcome.succeeded);
     WriteError(writer, L"error", outcome.error);
-    writer.EndObject();
+    writer.End();
 }
 
 void WriteError(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<platform::Error>& error)
@@ -221,7 +221,7 @@ void WriteError(win32ui::JsonWriter& writer, std::wstring_view key, const std::o
     writer.String(L"context", error->context);
     writer.String(L"code", error->CodeText());
     writer.String(L"description", error->Describe());
-    writer.EndObject();
+    writer.End();
 }
 
 }
@@ -351,10 +351,10 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
             writer.String(L"value", change.value);
             writer.Bool(L"succeeded", change.succeeded);
             WriteError(writer, L"error", change.error);
-            writer.EndObject();
+            writer.End();
         }
     }
-    writer.EndArray();
+    writer.End();
     if (input.snapshot)
     {
         const RunSnapshot& snapshot = *input.snapshot;
@@ -403,7 +403,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
                 WriteOptional(writer, L"context_switches", sample.context_switches);
                 writer.Bool(L"previous", sample.previous);
                 WriteError(writer, L"error", sample.error);
-                writer.EndObject();
+                writer.End();
             }
             else
             {
@@ -424,14 +424,14 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
                 {
                     writer.Unsigned({}, id);
                 }
-                writer.EndArray();
+                writer.End();
             }
             if (thread.applied.ideal_processor_readback)
             {
                 writer.Unsigned(L"ideal_processor_group", thread.applied.ideal_processor_readback->group);
                 writer.Unsigned(L"ideal_processor_number", thread.applied.ideal_processor_readback->number);
             }
-            writer.EndObject();
+            writer.End();
             WriteOptional(writer, L"cpu_user_100ns", thread.user_time_100ns);
             WriteOptional(writer, L"cpu_kernel_100ns", thread.kernel_time_100ns);
             thread.cpu_percent_one_logical_processor ? writer.Number(L"cpu_percent_one_logical_processor_last_interval", *thread.cpu_percent_one_logical_processor, 2) : writer.Null(L"cpu_percent_one_logical_processor_last_interval");
@@ -457,20 +457,20 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
             WriteOutcome(writer, L"selected_cpu_sets", thread.applied.selected_cpu_sets);
             WriteOutcome(writer, L"ideal_processor", thread.applied.ideal_processor);
             WriteOutcome(writer, L"waitable_timer", thread.applied.waitable_timer);
-            writer.EndObject();
+            writer.End();
             thread.applied.obtained_waitable_timer_kind ? writer.String(L"obtained_waitable_timer_kind", WaitableTimerKindKey(*thread.applied.obtained_waitable_timer_kind)) : writer.Null(L"obtained_waitable_timer_kind");
             WriteError(writer, L"readback_error", thread.applied.readback_error);
             thread.warning ? writer.String(L"warning", *thread.warning) : writer.Null(L"warning");
             WriteError(writer, L"error", thread.error);
-            writer.EndObject();
+            writer.End();
         }
-        writer.EndArray();
+        writer.End();
         writer.BeginArray(L"notices");
         for (const auto& notice : snapshot.notices)
         {
             writer.String({}, notice);
         }
-        writer.EndArray();
+        writer.End();
         if (snapshot.process)
         {
             writer.BeginObject(L"process");
@@ -478,7 +478,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
             process.cpu_percent_one_logical_processor ? writer.Number(L"cpu_percent_one_logical_processor", *process.cpu_percent_one_logical_processor, 2) : writer.Null(L"cpu_percent_one_logical_processor");
             WriteOptional(writer, L"thread_count", process.thread_count);
             WriteOptional(writer, L"base_priority", process.base_priority);
-            writer.EndObject();
+            writer.End();
         }
         else
         {
@@ -506,7 +506,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     }
     environment.process_group_count ? writer.Unsigned(L"process_group_count", *environment.process_group_count) : writer.Null(L"process_group_count");
     writer.String(L"computer_name_hash", environment.computer_name_hash);
-    writer.EndObject();
+    writer.End();
     if (run_topology)
     {
         const platform::Topology& topology = *run_topology;
@@ -520,9 +520,9 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
             writer.Unsigned(L"active_processor_count", group.active_processor_count);
             writer.Unsigned(L"maximum_processor_count", group.maximum_processor_count);
             writer.String(L"active_processor_list", platform::FormatMaskList(group.active_processor_mask));
-            writer.EndObject();
+            writer.End();
         }
-        writer.EndArray();
+        writer.End();
         writer.BeginArray(L"logical_processors");
         for (const auto& processor : topology.processors)
         {
@@ -533,24 +533,24 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
             processor.l3_cache_record_index == platform::kUnknownIndex ? writer.Null(L"l3_cache_record_index") : writer.Unsigned(L"l3_cache_record_index", processor.l3_cache_record_index);
             processor.numa_node_number == platform::kUnknownIndex ? writer.Null(L"numa_node_number") : writer.Unsigned(L"numa_node_number", processor.numa_node_number);
             WriteOptional(writer, L"cpu_set_id", processor.cpu_set_id);
-            writer.EndObject();
+            writer.End();
         }
-        writer.EndArray();
+        writer.End();
         writer.Bool(L"cpu_sets_known", topology.cpu_sets_known);
         writer.BeginArray(L"process_default_cpu_set_ids");
         for (uint32_t id : topology.process_default_cpu_set_ids)
         {
             writer.Unsigned({}, id);
         }
-        writer.EndArray();
+        writer.End();
         writer.Bool(L"process_default_cpu_set_ids_known", topology.process_default_cpu_set_ids_known);
-        writer.EndObject();
+        writer.End();
     }
     if (input.config && run_topology)
     {
         WriteRunConfigObject(writer, L"configuration", *input.config, *run_topology);
     }
-    writer.EndObject();
+    writer.End();
     return writer.Take();
 }
 

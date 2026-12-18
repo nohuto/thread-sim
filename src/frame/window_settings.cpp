@@ -192,20 +192,20 @@ platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& sett
         writer.Signed(L"bottom", settings.window.bottom);
         writer.Unsigned(L"dpi", settings.window_dpi);
         writer.Bool(L"maximized", settings.maximized);
-        writer.EndObject();
+        writer.End();
     }
     writer.BeginArray(L"column_widths_dip");
     for (int width : settings.column_widths_dip)
     {
         writer.Signed({}, std::clamp(width, 0, kMaxColumnWidthDip));
     }
-    writer.EndArray();
+    writer.End();
     writer.String(L"last_directory", settings.last_directory.size() <= kMaxLastDirectory ? settings.last_directory : std::wstring_view());
     writer.Bool(L"show_all_threads", settings.show_all_threads);
     writer.Bool(L"show_grid_lines", settings.show_grid_lines);
     writer.Bool(L"show_toolbar", settings.show_toolbar);
     writer.Bool(L"show_status_bar", settings.show_status_bar);
-    writer.EndObject();
+    writer.End();
     return platform::WriteUtf8FileAtomic(path, writer.Take());
 }
 

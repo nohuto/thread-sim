@@ -328,13 +328,7 @@ bool MainWindow::FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* 
     }
     if (message == WM_COMMAND)
     {
-        if (lparam && (target == table_.hwnd() || GetDlgCtrlID(target) == IDC_DETAILS_LIST))
-        {
-            // the toolbar toggles before notifying the list
-            static const UINT refresh = RegisterWindowMessageW(L"win32ui.ListGridLines");
-            SendMessageW(target, refresh, 0, 0);
-        }
-        return true;
+        return !lparam || (target != table_.hwnd() && GetDlgCtrlID(target) != IDC_DETAILS_LIST);
     }
     const bool key = message >= WM_KEYFIRST && message <= WM_KEYLAST;
     const bool mouse = (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) || (message >= WM_NCMOUSEMOVE && message <= WM_NCXBUTTONDBLCLK);

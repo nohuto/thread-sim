@@ -44,10 +44,6 @@ class RunValueDialog final : public win32ui::DialogWindow
         SendMessageW(edit_, EM_SETSEL, 0, -1);
     }
 
-    void OnLayout(int, int) override
-    {
-    }
-
     bool OnCommand(int id, int code, HWND) override
     {
         switch (id)

@@ -68,17 +68,23 @@ bool MainWindow::CreateChildren()
     CreateToolbar();
     win32ui::SetAllListGridLines(settings_.show_grid_lines);
     win32ui::SetListGridIcons(IDI_LIST_GRID_DARK, IDI_LIST_GRID_LIGHT);
-    win32ui::SetListGridChanged([](void* context, bool shown) {
-        auto* window = static_cast<MainWindow*>(context);
-        if (window->InputBlocked())
-        {
-            win32ui::SetAllListGridLines(window->settings_.show_grid_lines);
-            return;
+    win32ui::SetListGridChanged(
+        [](void* context, bool shown) {
+            auto* window = static_cast<MainWindow*>(context);
+            if (window->InputBlocked())
+            {
+                win32ui::SetAllListGridLines(window->settings_.show_grid_lines);
+                return;
+            }
+            window->settings_.show_grid_lines = shown;
+            window->SaveSettings();
+        },
+        this,
+        [](void* context, HWND list) {
+            DWORD_PTR data = 0;
+            return !GetWindowSubclass(list, TableProc, 1, &data) || !static_cast<MainWindow*>(context)->InputBlocked();
         }
-        window->settings_.show_grid_lines = shown;
-        window->SaveSettings();
-    },
-                                this);
+    );
     if (!table_.Create(hwnd_, ids::kThreadTable) || !AttachTable(table_.hwnd()))
     {
         return false;

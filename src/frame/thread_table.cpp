@@ -166,11 +166,7 @@ void ThreadTable::ApplyColumns(const std::vector<int>& widths, UINT dpi)
         column.width_dip = widths[index] > 0 ? win32ui::Unscale(widths[index], dpi) : column.default_width_dip;
         column.visible = widths[index] > 0;
     }
-    win32ui::SetListColumns(list_, columns);
-    for (size_t index = 0; index < kColumnCount; ++index)
-    {
-        ListView_SetColumnWidth(list_, static_cast<int>(index), widths[index]);
-    }
+    win32ui::SetListColumns(list_, columns, widths);
 }
 
 void ThreadTable::ApplyColumnOrder()
