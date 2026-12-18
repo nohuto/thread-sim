@@ -21,7 +21,7 @@ enum class IssueScope : uint8_t
 
 enum class IssueSeverity : uint8_t
 {
-    kError = 0, // blocks Start
+    kError = 0, // blocks start
     kWarning,
 };
 
@@ -62,7 +62,6 @@ struct ValidationResult
 
     bool HasErrors() const noexcept;
     size_t ErrorCount() const noexcept;
-    size_t WarningCount() const noexcept;
 };
 
 ValidationResult Validate(const RunConfig& run, const platform::Topology& topology, const platform::ProcessSettings& process);

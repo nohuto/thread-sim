@@ -46,7 +46,7 @@ bool RestrictedAffinity(const platform::ProcessSettings& process)
     return process.affinity && process.affinity != process.system_affinity;
 }
 
-// a config can repeat thousands of IDs
+// configs can repeat thousands of ids
 void AddCpuSetIssue(Collector& out, int thread, const std::set<uint32_t>& ids, const wchar_t* one, const wchar_t* many, IssueSeverity severity)
 {
     if (ids.empty())
@@ -67,7 +67,7 @@ struct AffinityConflict
     bool none_inside = false;
 };
 
-// hard affinity wins over CPU Sets, sets outside it are ignored and an empty intersection runs on the hard affinity
+// hard affinity wins over cpu sets, an empty intersection falls back to the hard affinity
 AffinityConflict HardAffinityConflict(const std::vector<uint32_t>& ids, const CpuSetIndex& cpu_sets, const platform::GroupAffinity& hard, const wchar_t* what, const wchar_t* scope, const wchar_t* fallback)
 {
     uint64_t inside = 0;
@@ -255,11 +255,6 @@ bool ValidationResult::HasErrors() const noexcept
 size_t ValidationResult::ErrorCount() const noexcept
 {
     return static_cast<size_t>(std::ranges::count(issues, IssueSeverity::kError, &ValidationIssue::severity));
-}
-
-size_t ValidationResult::WarningCount() const noexcept
-{
-    return issues.size() - ErrorCount();
 }
 
 ActivityRelevance RelevanceOf(const ActivityConfig& activity, bool uses_shared_mutex)

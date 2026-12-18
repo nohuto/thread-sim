@@ -6,7 +6,6 @@
 #include "platform/error.h"
 
 #include <win32ui/dialog/dialog_window.h>
-#include <win32ui/dialog/message_dialog.h>
 
 #include <windows.h>
 #include <commctrl.h>

@@ -21,7 +21,7 @@ namespace
 class RunValueDialog final : public win32ui::DialogWindow
 {
   public:
-    RunValueDialog(uint32_t* value, bool duration)
+    RunValueDialog(uint32_t& value, bool duration)
         : value_(value), duration_(duration)
     {
     }
@@ -37,7 +37,7 @@ class RunValueDialog final : public win32ui::DialogWindow
         edit_ = GetDlgItem(hwnd(), IDC_RUN_VALUE_EDIT);
         SetAccessibleName(edit_, duration_ ? L"Run duration seconds" : L"Sample interval milliseconds");
         loading_ = true;
-        SetTextIfChanged(edit_, std::to_wstring(*value_).c_str());
+        SetTextIfChanged(edit_, std::to_wstring(value_).c_str());
         loading_ = false;
         SendMessageW(edit_, EM_SETSEL, 0, -1);
     }
@@ -79,14 +79,14 @@ class RunValueDialog final : public win32ui::DialogWindow
         const uint32_t maximum = duration_ ? engine::kMaxRunDurationS : engine::kMaxSampleIntervalMs;
         if (const auto value = ParseClamped(WindowText(edit_), minimum, maximum))
         {
-            *value_ = *value;
+            value_ = *value;
         }
         loading_ = true;
-        SetTextIfChanged(edit_, std::to_wstring(*value_).c_str());
+        SetTextIfChanged(edit_, std::to_wstring(value_).c_str());
         loading_ = false;
     }
 
-    uint32_t* value_;
+    uint32_t& value_;
     bool duration_;
     HWND edit_ = nullptr;
     bool loading_ = false;
@@ -107,7 +107,7 @@ bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, engine::Field fie
     {
         duration_s = 30;
     }
-    RunValueDialog dialog(duration ? &*duration_s : &interval_ms, duration);
+    RunValueDialog dialog(duration ? *duration_s : interval_ms, duration);
     const INT_PTR result = dialog.RunModal(owner, MAKEINTRESOURCEW(duration ? IDD_RUN_DURATION : IDD_UPDATE_SPEED));
     if (result == -1)
     {

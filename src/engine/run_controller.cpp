@@ -55,7 +55,7 @@ void SnapshotMailbox::DisconnectSink()
 
 std::shared_ptr<const RunSnapshot> SnapshotMailbox::Take()
 {
-    // clear first so a concurrent publish sends a new notification
+    // clear before reading so the next publish can request a notification
     pending_.store(false, std::memory_order_release);
     std::lock_guard lock(mutex_);
     return latest_;
@@ -233,7 +233,6 @@ std::vector<ThreadPolicyRequest> RunContext::TakeThreadPolicies(bool close)
     return requests;
 }
 
-// the coordinator records the change it is applying, no wake needed
 void RunContext::RecordLiveChange(LiveChange change)
 {
     std::lock_guard lock(policy_mutex_);

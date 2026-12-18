@@ -6,6 +6,7 @@
 #include "frame/window_detail.h"
 #include "ui/dialog.h"
 
+#include <win32ui/dialog/message_dialog.h>
 #include <win32ui/dialog/text_prompt.h>
 #include <win32ui/system/paths.h>
 #include <win32ui/theme/preset_editor.h>
@@ -87,7 +88,8 @@ bool MainWindow::SaveThemePresets(const std::vector<win32ui::ThemePreset>& prese
     const std::wstring path = ThemePresetsPath();
     if (path.empty())
     {
-        return true;
+        ui::ShowError(hwnd_, L"Theme presets", L"No save location is available for theme presets.", {});
+        return false;
     }
     const win32ui::ThemePresetResult result = win32ui::WriteThemePresets(path, presets);
     if (result.error == win32ui::ThemePresetError::kNone)

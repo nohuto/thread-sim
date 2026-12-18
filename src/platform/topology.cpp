@@ -32,7 +32,7 @@ constexpr wchar_t kParseOperation[] = L"ParseTopology";
 
 static_assert(kInfoHeaderSize == 8 && kProcessorFixedSize == 24 && kNumaFixedSize == 24 && kCacheFixedSize == 32 && kGroupFixedSize == 24);
 static_assert(sizeof(GROUP_AFFINITY) == 16 && sizeof(PROCESSOR_GROUP_INFO) == 48 && kCpuSetRecordSize == 32);
-// die, module and shared compute unit records share the GroupCount and GroupMask offsets
+// die, module and shared compute unit records share the group count and mask offsets
 static_assert(offsetof(SHARED_COMPUTE_UNIT_RELATIONSHIP, GroupCount) == offsetof(PROCESSOR_RELATIONSHIP, GroupCount));
 static_assert(offsetof(SHARED_COMPUTE_UNIT_RELATIONSHIP, GroupMasks) == kProcessorFixedSize);
 
@@ -161,7 +161,7 @@ void MergeMasks(std::vector<GroupAffinity>& target, const std::vector<GroupAffin
 {
     for (const auto& mask : source)
     {
-        const auto existing = std::find_if(target.begin(), target.end(), [&](const GroupAffinity& item) { return item.group == mask.group; });
+        const auto existing = std::ranges::find(target, mask.group, &GroupAffinity::group);
         if (existing != target.end())
         {
             existing->mask |= mask.mask;
@@ -181,13 +181,13 @@ Status ParseNumaRecord(const RawRecord& record, Topology& topology)
     }
     const DWORD node_number = Load<DWORD>(record.bytes, kInfoHeaderSize + offsetof(NUMA_NODE_RELATIONSHIP, NodeNumber));
     const WORD group_count = Load<WORD>(record.bytes, kInfoHeaderSize + offsetof(NUMA_NODE_RELATIONSHIP, GroupCount));
-    // GroupCount 0 uses the layout before Windows 11, one GroupMask in the union
+    // zero group count indicates the single mask layout used before windows 11
     auto masks = ReadGroupAffinities(record, kNumaFixedSize, group_count == 0 ? 1 : group_count);
     if (!masks)
     {
         return masks.error();
     }
-    const auto existing = std::find_if(topology.numa_nodes.begin(), topology.numa_nodes.end(), [&](const NumaNodeInfo& node) { return node.node_number == node_number; });
+    const auto existing = std::ranges::find(topology.numa_nodes, node_number, &NumaNodeInfo::node_number);
     if (existing != topology.numa_nodes.end())
     {
         MergeMasks(existing->processors, masks.value());
@@ -284,7 +284,6 @@ Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology&
         case RelationProcessorDie:
         case RelationProcessorModule:
         case RelationProcessorSharedComputeUnit:
-            // package, die, module and shared compute unit records are validated but not stored
             status = ParseProcessorRecord(record, topology, packages);
             break;
         case RelationNumaNode:
@@ -516,7 +515,7 @@ Result<std::vector<std::byte>> QueryLogicalProcessorRecords()
 Result<std::vector<std::byte>> QuerySystemCpuSetRecords()
 {
     return QueryRecords(L"GetSystemCpuSetInformation", [](std::byte* data, DWORD* length) {
-        // passing this process fills AllocatedToTargetProcess for our CPU Set reservations
+        // passing the current process lets the query identify its cpu set reservations
         return GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(data), *length, length, GetCurrentProcess(), 0);
     });
 }

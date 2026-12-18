@@ -26,7 +26,7 @@ std::wstring StartName(uintptr_t address)
     {
         return {};
     }
-    // a counted reference keeps the module loaded during the path lookup
+    // keep the module loaded during the path lookup
     win32ui::UniqueNullable<HMODULE, decltype([](HMODULE loaded) { FreeLibrary(loaded); })> module;
     if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(address), module.put()))
     {
@@ -90,7 +90,7 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
         {
             continue;
         }
-        auto found = std::find_if(cache_.begin(), cache_.end(), [&](const auto& cached) { return cached.thread_id == thread.thread_id; });
+        auto found = std::ranges::find(cache_, thread.thread_id, &CachedThread::thread_id);
         if (found == cache_.end())
         {
             cache_.emplace_back();
@@ -131,7 +131,7 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
                 result.push_back(std::move(snapshot));
                 continue;
             }
-            // a recycled id can name a thread of another process
+            // recycled ids can belong to another process
             if (win32ui::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
             {
                 cache_.erase(found);
@@ -139,7 +139,7 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
             }
             found->create_time = thread.create_time;
         }
-        // an exit code can equal STILL_ACTIVE, only the signaled state shows an exit
+        // exited threads can return the same code as running threads
         const DWORD wait = WaitForSingleObject(found->handle.get(), 0);
         if (wait == WAIT_OBJECT_0)
         {
@@ -164,7 +164,7 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleThreads(std::span<c
 
 void ProcessThreadSampler::ReadName(CachedThread& cached, OtherThreadSnapshot& snapshot, int64_t now)
 {
-    // Windows 10 1607 exports it from kernelbase only
+    // only kernelbase exports the thread description function on windows 10 version 1607
     static const auto get_description = win32ui::ImportProc<HRESULT(WINAPI*)(HANDLE, PWSTR*)>(L"kernelbase.dll", "GetThreadDescription");
     if (get_description && (!cached.description_qpc || now - *cached.description_qpc >= 3 * platform::QpcClock::Frequency()))
     {

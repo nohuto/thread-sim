@@ -10,6 +10,7 @@
 #include "ui/dialog.h"
 
 #include <win32ui/dialog/file_dialog.h>
+#include <win32ui/dialog/message_dialog.h>
 #include <win32ui/system/paths.h>
 #include <win32ui/system/strings.h>
 
@@ -30,7 +31,7 @@ std::optional<std::wstring> window_detail::FileDialog(HWND owner, bool save, con
     }
     if (error != ERROR_CANCELLED)
     {
-        // Win32FromHResult keeps the bits of HRESULTs outside FACILITY_WIN32
+        // errors outside the win32 facility retain their hresult bits
         ShowError(owner, title, L"The file dialog could not be shown.", (error & 0x80000000u) ? platform::HResultError(static_cast<HRESULT>(error), L"File dialog") : platform::Win32Error(error, L"File dialog"));
     }
     return std::nullopt;
@@ -212,7 +213,6 @@ void MainWindow::ExportResults()
     input.config = &run_config_;
     input.snapshot = snapshot_.get();
     input.topology = &environment_.topology;
-    // export uses environment captured at Start, query again only if missing
     if (!snapshot_ || !snapshot_->environment)
     {
         input.environment = platform::QueryEnvironment();

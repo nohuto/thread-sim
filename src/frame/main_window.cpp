@@ -17,6 +17,7 @@
 #include "ui/dialog.h"
 
 #include <win32ui/dialog/edit.h>
+#include <win32ui/dialog/message_dialog.h>
 #include <win32ui/focus.h>
 #include <win32ui/gdi/buffered_paint.h>
 #include <win32ui/list_view/list_view.h>
@@ -285,7 +286,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         break;
     case WM_INITMENUPOPUP:
         {
-            // the system keeps the window menu state
+            // windows manages the system menu
             if (HIWORD(lparam))
             {
                 break;
@@ -316,7 +317,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_COMMAND:
         {
             const int id = LOWORD(wparam);
-            if (id == IDOK || id == IDCANCEL)
+            if (id == IDOK || id == IDCANCEL || win32ui::ModalDepth() > 0)
             {
                 return 0;
             }
@@ -344,7 +345,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             }
             if (header->hwndFrom == table_.hwnd() && (header->code == LVN_ITEMCHANGED || header->code == LVN_ODSTATECHANGED))
             {
-                // virtual list reports range selection as one LVN_ODSTATECHANGED
+                // virtual lists report a range selection in one notification
                 UINT changed = 0;
                 if (header->code == LVN_ITEMCHANGED)
                 {
@@ -445,7 +446,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         if (wparam == kPollTimer)
         {
             OnSnapshotReady();
-            // a final snapshot reaps here too and a pending close ends here, the reap timer can be missing
+            // polling also handles shutdown if the reap timer fails
             if (!RunBusy() && !close_pending_)
             {
                 KillTimer(hwnd_, kPollTimer);
@@ -773,14 +774,14 @@ void MainWindow::UpdateStatus()
         if (snapshot_->state == engine::RunState::kActive || snapshot_->state == engine::RunState::kStopping)
         {
             state += L" " + elapsed + (snapshot_->requested_duration_s ? L" of " + std::to_wstring(*snapshot_->requested_duration_s) : std::wstring()) + L" s";
-            // share of all active logical processors, like Task Manager
+            // process usage is relative to all active logical processors
             const uint32_t processors = snapshot_->topology ? snapshot_->topology->ActiveProcessorCount() : 0;
             if (snapshot_->process && snapshot_->process->cpu_percent_one_logical_processor && processors > 0)
             {
                 process_cpu = L", CPU " + platform::FormatFixed(*snapshot_->process->cpu_percent_one_logical_processor / processors, 1) + L" %";
             }
         }
-        // setup failure never reaches the start, so no duration is available
+        // waker setup can fail after timing starts
         else if (engine::IsTerminal(snapshot_->state) && snapshot_->origin_qpc != 0 && snapshot_->elapsed_us > 0)
         {
             state += L" after " + elapsed + L" s";
@@ -797,19 +798,21 @@ void MainWindow::UpdateStatus()
                                  (others ? L", " + std::to_wstring(others) + L" other" : L"") + (selected > 1 ? L", " + std::to_wstring(selected) + L" selected" : L"");
     const std::wstring process = L"PID " + std::to_wstring(GetCurrentProcessId()) + L", " + platform::PriorityClassLabel(GetPriorityClass(GetCurrentProcess())) + process_cpu;
     std::wstring issues = win32ui::StatusMessage(status_);
-    if (validation_.ErrorCount() == 1)
+    const size_t errors = validation_.ErrorCount();
+    const size_t warnings = validation_.issues.size() - errors;
+    if (errors == 1)
     {
-        const auto error = std::find_if(validation_.issues.begin(), validation_.issues.end(), [](const engine::ValidationIssue& issue) { return issue.severity == engine::IssueSeverity::kError; });
+        const auto error = std::ranges::find(validation_.issues, engine::IssueSeverity::kError, &engine::ValidationIssue::severity);
         const bool named = error->scope == engine::IssueScope::kThread && error->thread >= 0 && static_cast<size_t>(error->thread) < config_.threads.size();
         issues = (named ? config_.threads[static_cast<size_t>(error->thread)].name + L": " : std::wstring()) + error->message;
     }
-    else if (validation_.HasErrors())
+    else if (errors > 1)
     {
-        issues = std::to_wstring(validation_.ErrorCount()) + L" errors block Start";
+        issues = std::to_wstring(errors) + L" errors block Start";
     }
-    else if (validation_.WarningCount() > 0 && issues.empty())
+    else if (warnings > 0 && issues.empty())
     {
-        issues = std::to_wstring(validation_.WarningCount()) + (validation_.WarningCount() == 1 ? L" warning" : L" warnings");
+        issues = std::to_wstring(warnings) + (warnings == 1 ? L" warning" : L" warnings");
     }
     if (win32ui::DpiOverride())
     {
@@ -1385,7 +1388,7 @@ void MainWindow::OnRunFinished()
     if (!close_pending_ && snapshot_->state == engine::RunState::kFailed && snapshot_->failure)
     {
         SetStatusMessage(L"Run failed: " + snapshot_->failure->Describe());
-        // show after applying this snapshot, outside snapshot handling
+        // avoid running a modal loop while applying the snapshot
         PostMessageW(hwnd_, kRunFailedMessage, 0, static_cast<LPARAM>(ui_generation_));
     }
     else if (!close_pending_)
@@ -1700,7 +1703,7 @@ void MainWindow::EditThreadAffinity(int command)
     initial.group = current.group_affinity.group;
     initial.mask = current.mode == engine::AffinityMode::kGroupAffinity ? current.group_affinity.mask : 0;
     initial.selected_cpu_set_ids = current.mode == engine::AffinityMode::kCpuSets ? current.selected_cpu_set_ids : std::vector<uint32_t>{};
-    // the picker keeps IDs it does not list, a thread config drops them
+    // the picker would preserve unlisted cpu set ids
     std::erase_if(initial.selected_cpu_set_ids, [this](uint32_t id) { return environment_.topology.FindCpuSet(id) == nullptr; });
     initial.processor = current.ideal_processor;
     initial.has_processor = current.ideal_processor_enabled;
@@ -2017,7 +2020,7 @@ void MainWindow::SaveSettings(bool report_failure)
         return;
     }
     bool maximized = false;
-    // a startup dialog can end the session before RestorePlacement shows the frame
+    // session end can arrive during a startup dialog before the frame is shown
     if (IsWindowVisible(hwnd_) && win32ui::CaptureNormalRect(hwnd_, &settings_.window, &maximized))
     {
         settings_.has_window = true;

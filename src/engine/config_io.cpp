@@ -213,7 +213,7 @@ class ConfigParser
         {
             return false;
         }
-        // a small file can hold hundreds of thousands of unknown keys
+        // even small files can contain thousands of unknown keys
         if (unknown == 1)
         {
             loaded_->warnings.push_back(L"Ignored unknown key \"" + first_unknown + L"\" in " + where + L".");
@@ -545,7 +545,7 @@ platform::Status SaveRunConfig(const std::wstring& path, const RunConfig& config
     {
         return platform::FormatError(L"Save config", L"The config is larger than the supported file size.").WithContext(path);
     }
-    // Open must read back every file Save writes
+    // avoid replacing a config with one the parser rejects
     auto parsed = ParseRunConfig(text);
     if (!parsed)
     {

@@ -5,6 +5,8 @@
 
 #include "ui/dialog_ids.h"
 
+#include <win32ui/dialog/message_dialog.h>
+
 namespace thread_sim::ui
 {
 

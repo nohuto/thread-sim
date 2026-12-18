@@ -107,7 +107,7 @@ class CoordinatorPriority
     bool raised_ = false;
 };
 
-// new threads take the process boost flag, the toggle also reaches existing threads, so the ones read before get their own flag back
+// changing the inherited boost flag also affects existing threads, save their individual flags for restoration
 class ProcessBoost
 {
   public:
@@ -160,7 +160,7 @@ class ProcessBoost
                     win32ui::UniqueHandle handle(OpenThread(THREAD_QUERY_LIMITED_INFORMATION | THREAD_SET_LIMITED_INFORMATION, FALSE, thread.thread_id));
                     if (!handle)
                     {
-                        // a thread that exited after the query has no flag to restore
+                        // threads that exited since the query need no restore
                         if (GetLastError() != ERROR_INVALID_PARAMETER)
                         {
                             Unread(platform::LastWin32Error(L"OpenThread (other thread)"));
@@ -173,7 +173,7 @@ class ProcessBoost
                         Unread(platform::LastWin32Error(L"GetThreadTimes (other thread)"));
                         continue;
                     }
-                    // a recycled id can name a thread of another process
+                    // recycled ids can belong to another process
                     if (win32ui::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
                     {
                         continue;
@@ -547,7 +547,7 @@ class Execution
             return false;
         }
         thread.handle.reset(reinterpret_cast<HANDLE>(created));
-        // clearing a group affinity goes back to this group, a failed read leaves an empty mask that refuses the clear
+        // clearing affinity needs the original group on single group systems, an empty mask blocks the clear
         if (!GetThreadGroupAffinity(thread.handle.get(), &thread.initial_affinity))
         {
             thread.initial_affinity = {};
@@ -782,7 +782,7 @@ class Execution
                 return false;
             }
             thread.suspended = false;
-            // the app releases only its own count
+            // other suspend counts belong to other callers
             if (previous > 1)
             {
                 Warn(thread, platform::InternalError(L"Resume thread", L"Another suspension keeps the thread suspended, suspend count " + std::to_wstring(previous - 1) + L"."));
@@ -829,7 +829,7 @@ class Execution
         {
             thread.owner->Fail(thread, platform::InternalError(L"Thread workload", L"An exception interrupted the thread."));
         }
-        // this wake follows the last access to the thread
+        // finished can precede the last access, join waits on the thread handle
         thread.finished.store(true, std::memory_order_release);
         SetEvent(thread.owner->changed_.get());
         return 0;
@@ -837,7 +837,7 @@ class Execution
 
     void State(Thread& thread, ThreadRunState state)
     {
-        // only acknowledgements wake the coordinator, short periods switch too often to sample each change
+        // short periods switch too often to sample every state change
         const ThreadRunState previous = thread.counters.state.exchange(state, std::memory_order_relaxed);
         if (previous != state && (state == ThreadRunState::kSuspending || state == ThreadRunState::kStopped || state == ThreadRunState::kFailed || previous == ThreadRunState::kSuspending))
         {
@@ -974,7 +974,7 @@ class Execution
                     signaled = signaled || (message.message == WM_APP && message.wParam == period);
                 }
             }
-            // signal left from a boundary the thread worked through ends the wait early and is not a wake
+            // events carry no period number, use the time sampled after the wait
             if (signaled && woke >= boundary)
             {
                 thread.counters.wake.Record(static_cast<uint64_t>(QpcClock::TicksToMicroseconds(woke - boundary)));
@@ -1186,7 +1186,7 @@ class Execution
             }
             if (!realign)
             {
-                // mutex waits past the work window count as missed periods
+                // for noncontinuous work a mutex wait can consume the whole work window
                 if (!continuous && !worked)
                 {
                     thread.counters.missed.fetch_add(1, std::memory_order_relaxed);
@@ -1231,7 +1231,7 @@ class Execution
         const auto system = system_query_.Query(GetCurrentProcessId());
         const int64_t queried = QpcClock::Now();
         MeasureCycleRate();
-        // cpu values move together, at least 50 ms apart, the join keeps the last live interval
+        // join keeps the last live cpu values only when both cycle reads succeed
         const auto system_cycles = system ? system_query_.system_cycles() : std::nullopt;
         const bool advance = system_cycles && !joining_ && (!cpu_system_cycles_ || started - cpu_qpc_ >= QpcClock::Frequency() / 20);
         const uint64_t system_delta = advance && cpu_system_cycles_ ? *system_cycles - *cpu_system_cycles_ : 0;
@@ -1385,7 +1385,7 @@ class Execution
                 }
                 else
                 {
-                    const auto found = std::find_if(system->begin(), system->end(), [&](const platform::SystemThread& entry) { return entry.thread_id == observed.thread_id; });
+                    const auto found = std::ranges::find(system.value(), observed.thread_id, &platform::SystemThread::thread_id);
                     if (found != system->end())
                     {
                         sample.thread_state = found->state;
@@ -1708,7 +1708,7 @@ class Execution
             const bool stop = context_.stop_requested() || (deadline && now >= *deadline) || end_.load(std::memory_order_relaxed);
             if (stop || AllExited())
             {
-                // join samples do not advance, so the final cpu interval ends here
+                // last chance to advance the cpu interval before joining
                 Sample();
                 if (stop)
                 {
