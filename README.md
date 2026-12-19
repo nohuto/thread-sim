@@ -2,6 +2,25 @@
 
 Tool for experimenting with thread scheduling, inspired by [CPUStress](https://github.com/zodiacon/CPUStress).
 
+## Verify Binaries
+
+All releases have a detached GPG sig, import the [public key](https://pgp.noverse.dev) and verify the file next to its sig:
+
+```powershell
+curl.exe -fsSL https://pgp.noverse.dev -o public.asc
+gpg --import public.asc
+
+gpg --verify thread-sim-Setup-<version>-x64.exe.sig thread-sim-Setup-<version>-x64.exe
+gpg --verify thread-sim-Portable-<version>-x64.zip.sig thread-sim-Portable-<version>-x64.zip
+gpg --verify thread-sim.exe.sig thread-sim.exe
+```
+
+It must show `Good signature from "nohuto <contact@noverse.dev>"`, made by the signing subkey `FF65 399D 1B28 95F6 CC34  BE79 1853 081F E103 04A2`.
+
+## Preview
+
+![](https://github.com/nohuto/thread-sim/blob/main/assets/images/thread-sim.png?raw=true)
+
 ## Features
 
 - Activity per thread, or a custom work, period and waitable timer (default/high resolution)
@@ -46,25 +65,6 @@ See '[Priority Separation, Duration Captures](https://noverse.dev/docs/win-confi
 ![](https://github.com/nohuto/thread-sim/blob/main/assets/images/quantum-expiration/quantum-expiration-cs.png?raw=true)
 ![](https://github.com/nohuto/thread-sim/blob/main/assets/images/quantum-expiration/quantum-expiration-core.png?raw=true)
 ![](https://github.com/nohuto/thread-sim/blob/main/assets/images/quantum-expiration/quantum-expiration-time.png?raw=true)
-
-## Verify Binaries
-
-All releases have a detached GPG sig, import the [public key](https://pgp.noverse.dev) and verify the file next to its sig:
-
-```powershell
-curl.exe -fsSL https://pgp.noverse.dev -o public.asc
-gpg --import public.asc
-
-gpg --verify thread-sim-Setup-<version>-x64.exe.sig thread-sim-Setup-<version>-x64.exe
-gpg --verify thread-sim-Portable-<version>-x64.zip.sig thread-sim-Portable-<version>-x64.zip
-gpg --verify thread-sim.exe.sig thread-sim.exe
-```
-
-It must show `Good signature from "nohuto <contact@noverse.dev>"`, made by the signing subkey `FF65 399D 1B28 95F6 CC34  BE79 1853 081F E103 04A2`.
-
-## Preview
-
-![](https://github.com/nohuto/thread-sim/blob/main/assets/images/thread-sim.png?raw=true)
 
 ## CLI
 
