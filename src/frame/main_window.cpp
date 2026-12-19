@@ -43,6 +43,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -232,7 +233,7 @@ bool MainWindow::InModalLoop() const
 
 bool MainWindow::InputBlocked() const
 {
-    return InModalLoop() || !IsWindowEnabled(hwnd_);
+    return close_pending_ || InModalLoop() || !IsWindowEnabled(hwnd_);
 }
 
 void MainWindow::OnEnable(HWND owner, bool enabled)
@@ -528,6 +529,8 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case kSnapshotMessage:
         OnSnapshotReady();
         return 0;
+    case WM_QUERYENDSESSION:
+        return close_pending_ || config_ == saved_config_;
     case WM_ENDSESSION:
         if (wparam)
         {
@@ -734,6 +737,10 @@ LRESULT MainWindow::OnNotify(WPARAM wparam, LPARAM lparam)
 
 bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) const
 {
+    if (close_pending_)
+    {
+        return false;
+    }
     const bool busy = run_.controller().busy();
     const bool active = run_.live();
     auto any_state = [&](std::initializer_list<engine::ThreadRunState> states) {
@@ -742,7 +749,8 @@ bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) c
             return false;
         }
         return std::ranges::any_of(selected, [&](uint32_t thread) {
-            return thread < run_.snapshot()->threads.size() && std::ranges::find(states, run_.snapshot()->threads[thread].state) != states.end();
+            return thread < run_.snapshot()->threads.size() && run_.snapshot()->threads[thread].active &&
+                   std::ranges::find(states, run_.snapshot()->threads[thread].state) != states.end();
         });
     };
     switch (id)
@@ -1032,10 +1040,11 @@ void MainWindow::Revalidate()
     }
 }
 
-void MainWindow::OnConfigChanged(bool structural)
+void MainWindow::OnConfigChanged(bool structural, std::span<const uint32_t> policy_threads)
 {
     Revalidate();
-    table_.SetData(&config_, run_.ConfigEdited());
+    run_.ConfigEdited(config_, policy_threads);
+    table_.SetData(&config_, run_.table_snapshot());
     if (structural)
     {
         table_.RefreshAll();
@@ -1397,6 +1406,9 @@ void MainWindow::StartRun()
         ShowError(hwnd_, L"Start run", L"The run could not be started.", generation.error());
         return;
     }
+    table_.SetData(&config_, nullptr);
+    table_.RefreshVisible();
+    UpdateDetails();
     // mailbox keeps the newest snapshot if notification is lost
     SetTimer(hwnd_, kPollTimer, 250, nullptr);
     // pauses idle sampling, its handles and cpu history would span the run
@@ -1431,7 +1443,7 @@ void MainWindow::OnSnapshot()
 #endif
         return;
     }
-    table_.SetData(&config_, run_.snapshot());
+    table_.SetData(&config_, run_.table_snapshot());
     if (settings_.show_all_threads && run_.snapshot()->other_threads)
     {
         table_.SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>>(run_.snapshot(), &*run_.snapshot()->other_threads));
@@ -1619,30 +1631,13 @@ bool MainWindow::ThreadPolicyEditable(const std::vector<uint32_t>& selected) con
     return run_.LivePolicyEditable(config_.threads.size(), selected);
 }
 
-void MainWindow::ApplyLivePolicy(const std::vector<uint32_t>& threads)
-{
-    if (!run_.live())
-    {
-        return;
-    }
-    for (uint32_t thread : threads)
-    {
-        if (thread < config_.threads.size())
-        {
-            run_.controller().ApplyThreadPolicy(thread, config_.threads[thread].scheduling, config_.threads[thread].affinity);
-        }
-    }
-    run_.controller().RequestSample();
-}
-
 void MainWindow::SetThreadRelativePriority(const std::vector<uint32_t>& selected, engine::RelativeThreadPriority relative_priority)
 {
     for (uint32_t thread : selected)
     {
         config_.threads[thread].scheduling.relative_priority = relative_priority;
     }
-    OnConfigChanged(false);
-    ApplyLivePolicy(selected);
+    OnConfigChanged(false, selected);
 }
 
 void MainWindow::ToggleThreadPriorityBoost(const std::vector<uint32_t>& selected)
@@ -1653,8 +1648,7 @@ void MainWindow::ToggleThreadPriorityBoost(const std::vector<uint32_t>& selected
     {
         config_.threads[thread].scheduling.priority_boost_enabled = enable;
     }
-    OnConfigChanged(false);
-    ApplyLivePolicy(selected);
+    OnConfigChanged(false, selected);
 }
 
 void MainWindow::ToggleThreadSharedMutex(const std::vector<uint32_t>& selected)
@@ -1718,7 +1712,7 @@ void MainWindow::RenameThread(int thread, std::wstring name)
         return;
     }
     config_.threads[static_cast<size_t>(thread)].name = std::move(name);
-    OnConfigChanged(false);
+    OnConfigChanged(true);
 }
 
 void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int command)
@@ -1777,10 +1771,7 @@ void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int c
             else
             {
                 affinity_config.ideal_processor_enabled = picked.has_processor;
-                if (picked.has_processor)
-                {
-                    affinity_config.ideal_processor = picked.processor;
-                }
+                affinity_config.ideal_processor = picked.has_processor ? picked.processor : platform::ProcessorNumber{};
             }
         }
     };
@@ -1819,8 +1810,7 @@ void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int c
         return;
     }
     apply(config_, *picked);
-    OnConfigChanged(false);
-    ApplyLivePolicy(selected);
+    OnConfigChanged(false, selected);
 }
 
 void MainWindow::FocusFirstIssue()
@@ -2041,6 +2031,23 @@ void MainWindow::FollowSampleInterval()
     {
         SampleOtherThreads();
     }
+}
+
+bool MainWindow::CheckDocumentPath(const std::wstring& path) const
+{
+    if (environment_.data_dir.empty() || !win32ui::EqualsInsensitive(win32ui::FileName(path), kSettingsFile))
+    {
+        return true;
+    }
+    const std::wstring folder = win32ui::ParentDirectory(win32ui::ExtendedPath(path.c_str()));
+    const std::wstring data = win32ui::ExtendedPath(environment_.data_dir.c_str());
+    std::error_code error;
+    if (!win32ui::EqualsInsensitive(folder, data) && !std::filesystem::equivalent(folder, data, error))
+    {
+        return true;
+    }
+    ShowError(hwnd_, L"ThreadSim", L"Choose a different file.", platform::ValidationError({}, L"This file is reserved for application settings.").WithContext(path));
+    return false;
 }
 
 void MainWindow::SaveSettings(bool report_failure)

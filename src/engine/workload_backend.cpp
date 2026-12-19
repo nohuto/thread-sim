@@ -945,11 +945,14 @@ class Execution
             bool signaled = source == WakeSource::kEvent && wait == WAIT_OBJECT_0;
             if (source == WakeSource::kWindowMessage && wait == WAIT_OBJECT_0 + 3)
             {
-                thread.wake_posted.store(false, std::memory_order_release);
                 MSG message{};
                 while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
                 {
-                    signaled = signaled || (message.message == WM_APP && message.wParam == period);
+                    if (message.message == WM_APP)
+                    {
+                        thread.wake_posted.store(false, std::memory_order_release);
+                        signaled = signaled || message.wParam == period;
+                    }
                 }
             }
             // events carry no period number, use the time sampled after the wait
@@ -1087,7 +1090,7 @@ class Execution
             int64_t now = win32ui::QpcClock::Now();
             if (resumed)
             {
-                expected = schedule.Containing(now);
+                expected = std::max(expected, schedule.Containing(now));
             }
             uint64_t period = 0;
             if (!continuous || config.uses_shared_mutex)
@@ -1480,9 +1483,7 @@ class Execution
                 unavailable = platform::LastWin32Error(L"WaitForSingleObject (live thread policy)");
             }
         }
-        bool attempted = false;
         auto set = [&](const wchar_t* setting, const std::wstring& value, SettingOutcome* outcome, auto setter) {
-            attempted = true;
             const platform::Status status = unavailable ? platform::Status(*unavailable) : setter();
             LiveChange change;
             change.thread_index = request.thread;
@@ -1554,8 +1555,17 @@ class Execution
             placed = set_cpu_sets({}) ? AffinityMode::kDefault : placed;
             placement_failed = placed != AffinityMode::kDefault;
         }
+        const bool reapply_group = !unavailable && affinity.mode == AffinityMode::kGroupAffinity && previous_affinity == affinity && previous_scheduling == request.scheduling;
+        if (reapply_group)
+        {
+            ReadThreadPolicy(thread->handle.get(), *applied);
+            if (applied->group_affinity_readback == affinity.group_affinity)
+            {
+                return;
+            }
+        }
         if (!placement_failed && affinity.mode == AffinityMode::kGroupAffinity &&
-            (previous_affinity.mode != affinity.mode || previous_affinity.group_affinity != affinity.group_affinity))
+            (previous_affinity.mode != affinity.mode || previous_affinity.group_affinity != affinity.group_affinity || reapply_group))
         {
             placement_failed = !set(L"group_affinity", group_value(affinity.group_affinity), applied ? &applied->group_affinity : nullptr, [&] {
                 GROUP_AFFINITY group{};
@@ -1592,10 +1602,6 @@ class Execution
             boost_failed = !set(L"priority_boost", request.scheduling.priority_boost_enabled ? L"on" : L"off", applied ? &applied->priority_boost : nullptr, [&] {
                 return status(SetThreadPriorityBoost(thread->handle.get(), !request.scheduling.priority_boost_enabled), L"SetThreadPriorityBoost");
             });
-        }
-        if (unavailable && !attempted)
-        {
-            set(L"relative_priority", RelativeThreadPriorityKey(request.scheduling.relative_priority), applied ? &applied->relative_priority : nullptr, [] { return platform::Status::Ok(); });
         }
         if (thread)
         {

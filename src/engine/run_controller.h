@@ -141,7 +141,7 @@ class RunContext
 
     void RequestStopAll();
     void RequestThreads(std::span<const uint32_t> threads, ThreadRequest request);
-    void QueueThreadPolicy(ThreadPolicyRequest request);
+    bool QueueThreadPolicy(ThreadPolicyRequest request);
     std::vector<ThreadPolicyRequest> TakeThreadPolicies(bool close);
     void RecordLiveChange(LiveChange change);
     // setter runs under the log lock, so a change is either logged or made after the log closed, value is read after it to name what Windows applied
@@ -192,7 +192,7 @@ class RunController
     void RequestThreads(std::span<const uint32_t> threads, ThreadRequest request);
     void RequestStopAll();
 
-    void ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity);
+    bool ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity);
     platform::Status ApplyProcessChange(std::wstring setting, const std::function<std::wstring()>& value, const std::function<platform::Status()>& apply);
 
     void SetSampleOtherThreads(bool enabled) noexcept;

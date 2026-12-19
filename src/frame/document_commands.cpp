@@ -161,6 +161,10 @@ bool MainWindow::SaveDocument(bool save_as)
         }
         path = *chosen;
     }
+    if (!CheckDocumentPath(path))
+    {
+        return false;
+    }
     const platform::Status status = engine::SaveRunConfig(path, config_, environment_.topology);
     if (!status)
     {
@@ -193,26 +197,39 @@ void MainWindow::ExportResults()
     {
         base.resize(base.size() - 4);
     }
+    if (!CheckDocumentPath(base + L".json"))
+    {
+        return;
+    }
     std::wstring existing;
-    int existing_count = 0;
+    std::wstring missing;
     for (const std::wstring& path : {base + L".csv", base + L".json"})
     {
-        if (!win32ui::EqualsInsensitive(path, *chosen) && !win32ui::IsMissing(path.c_str()))
+        if (win32ui::IsMissing(path.c_str()))
         {
-            existing += (existing.empty() ? L"" : L" and ") + win32ui::FileName(path);
-            ++existing_count;
+            missing = path;
+        }
+        else if (!win32ui::EqualsInsensitive(path, *chosen))
+        {
+            existing += (existing.empty() ? L"" : L"\n") + path;
         }
     }
-    if (existing_count > 0)
+    if (!existing.empty())
     {
         win32ui::MessageSpec spec;
         spec.title = L"Export results";
-        spec.message = existing + (existing_count == 1 ? L" already exists. Replace it?" : L" already exist. Replace them?");
+        spec.message = L"Replace existing results?";
+        spec.details = existing;
         spec.buttons = {{IDYES, L"&Replace"}, {IDCANCEL, L"Cancel"}};
         spec.default_id = IDCANCEL;
         spec.cancel_id = IDCANCEL;
         if (win32ui::ShowMessage(hwnd_, spec) != IDYES || !hwnd_)
         {
+            return;
+        }
+        if (!missing.empty() && !win32ui::IsMissing(missing.c_str()))
+        {
+            ShowError(hwnd_, L"Export results", L"A file appeared while confirming the export. Try again.", platform::Win32Error(ERROR_FILE_EXISTS, L"Write file").WithContext(missing));
             return;
         }
     }

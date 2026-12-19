@@ -36,7 +36,7 @@ class ActivityDialog final : public win32ui::DialogWindow
 {
   public:
     ActivityDialog(const engine::RunConfig& config, int focused, bool any_shared_mutex, engine::Field focus, std::wstring title)
-        : activity_(config.threads[static_cast<size_t>(focused)].activity), uses_shared_mutex_(any_shared_mutex), focus_(focus), title_(std::move(title))
+        : original_(config.threads[static_cast<size_t>(focused)].activity), activity_(original_), uses_shared_mutex_(any_shared_mutex), focus_(focus), title_(std::move(title))
     {
     }
 
@@ -113,11 +113,11 @@ class ActivityDialog final : public win32ui::DialogWindow
         switch (id)
         {
         case IDC_ACTIVITY_WORK_EDIT:
-            return Number(code, control, &activity_.work_percent, engine::kMinWorkPercent, engine::kMaxWorkPercent);
+            return Number(code, control, &engine::ActivityConfig::work_percent, engine::kMinWorkPercent, engine::kMaxWorkPercent);
         case IDC_ACTIVITY_PERIOD_EDIT:
-            return Number(code, control, &activity_.period_ms, engine::kMinPeriodMs, engine::kMaxPeriodMs);
+            return Number(code, control, &engine::ActivityConfig::period_ms, engine::kMinPeriodMs, engine::kMaxPeriodMs);
         case IDC_ACTIVITY_DELAY_EDIT:
-            return Number(code, control, &activity_.start_delay_ms, 0, engine::kMaxStartDelayMs);
+            return Number(code, control, &engine::ActivityConfig::start_delay_ms, 0, engine::kMaxStartDelayMs);
         case IDC_ACTIVITY_TIMER_COMBO:
             if (code == CBN_SELCHANGE && ComboBox_GetCurSel(control) >= 0)
             {
@@ -137,9 +137,9 @@ class ActivityDialog final : public win32ui::DialogWindow
             if (code == BN_CLICKED)
             {
                 // enter leaves focus in the field, so clamp here too
-                Number(EN_KILLFOCUS, work_, &activity_.work_percent, engine::kMinWorkPercent, engine::kMaxWorkPercent);
-                Number(EN_KILLFOCUS, period_, &activity_.period_ms, engine::kMinPeriodMs, engine::kMaxPeriodMs);
-                Number(EN_KILLFOCUS, delay_, &activity_.start_delay_ms, 0, engine::kMaxStartDelayMs);
+                OnCommand(IDC_ACTIVITY_WORK_EDIT, EN_KILLFOCUS, work_);
+                OnCommand(IDC_ACTIVITY_PERIOD_EDIT, EN_KILLFOCUS, period_);
+                OnCommand(IDC_ACTIVITY_DELAY_EDIT, EN_KILLFOCUS, delay_);
                 End(IDOK);
             }
             return true;
@@ -149,24 +149,30 @@ class ActivityDialog final : public win32ui::DialogWindow
     }
 
   private:
-    bool Number(int code, HWND control, uint32_t* target, uint32_t minimum, uint32_t maximum)
+    bool Number(int code, HWND control, uint32_t engine::ActivityConfig::* field, uint32_t minimum, uint32_t maximum)
     {
         if (code != EN_CHANGE && code != EN_KILLFOCUS)
         {
             return true;
         }
+        uint32_t& target = activity_.*field;
         if (const auto value = ParseClamped(win32ui::WindowText(control), minimum, maximum))
         {
-            *target = *value;
-            if (code == EN_CHANGE)
+            if (code == EN_CHANGE || (focus_ == engine::Field::kPeriod && control == period_ && target != *value))
             {
                 edited_.insert(control);
             }
+            target = *value;
+        }
+        else
+        {
+            edited_.erase(control);
+            target = original_.*field;
         }
         if (code == EN_KILLFOCUS)
         {
             loading_ = true;
-            win32ui::SetTextIfChanged(control, std::to_wstring(*target).c_str());
+            win32ui::SetTextIfChanged(control, std::to_wstring(target).c_str());
             loading_ = false;
         }
         UpdateRelevance();
@@ -175,7 +181,8 @@ class ActivityDialog final : public win32ui::DialogWindow
 
     void UpdateRelevance()
     {
-        const engine::ActivityRelevance relevance = engine::RelevanceOf(activity_, uses_shared_mutex_);
+        auto relevance = engine::RelevanceOf(activity_, uses_shared_mutex_);
+        relevance.period = relevance.period || focus_ == engine::Field::kPeriod;
         for (auto [label, field, relevant] : {std::tuple{period_label_, period_, relevance.period}, std::tuple{wake_label_, wake_, relevance.wake_source}, std::tuple{timer_label_, timer_, relevance.waitable_timer_kind}})
         {
             win32ui::SetEnabled(field, relevant);
@@ -183,6 +190,7 @@ class ActivityDialog final : public win32ui::DialogWindow
         }
     }
 
+    const engine::ActivityConfig original_;
     engine::ActivityConfig activity_;
     bool uses_shared_mutex_ = false;
     engine::Field focus_;

@@ -19,8 +19,8 @@ namespace
 {
 
 constexpr wchar_t kFormat[] = L"thread-sim.ui-settings";
-// dont save oversized preset names so other settings remain readable
-constexpr size_t kMaxThemePreset = 256;
+// a four megabyte preset file can double in size when quotes and backslashes are escaped
+constexpr size_t kMaxSettingsBytes = 9 * 1024 * 1024;
 constexpr size_t kMaxLastDirectory = 4096;
 constexpr int kMaxColumnWidthDip = 4000;
 
@@ -43,7 +43,7 @@ bool ReadInt(win32ui::JsonReader& reader, int* out, int64_t low, int64_t high)
 
 platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
 {
-    auto text = platform::ReadUtf8File(path, 1024 * 1024);
+    auto text = platform::ReadUtf8File(path, kMaxSettingsBytes);
     if (!text)
     {
         const platform::Error& failure = text.error();
@@ -83,7 +83,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         }
         if (key == L"theme_preset")
         {
-            return reader.String(&settings.theme_preset, kMaxThemePreset);
+            return reader.String(&settings.theme_preset);
         }
         if (key == L"window")
         {
@@ -182,7 +182,7 @@ platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& sett
     writer.BeginObject();
     writer.String(L"format", kFormat);
     writer.String(L"theme", win32ui::ThemeModeName(settings.theme));
-    writer.String(L"theme_preset", settings.theme_preset.size() <= kMaxThemePreset ? settings.theme_preset : std::wstring_view());
+    writer.String(L"theme_preset", settings.theme_preset);
     if (settings.has_window)
     {
         writer.BeginObject(L"window");

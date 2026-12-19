@@ -104,13 +104,22 @@ bool RunSession::ApplyLatest(int64_t start, bool& was_final, bool& wrong_generat
     return true;
 }
 
-std::shared_ptr<const engine::RunSnapshot> RunSession::ConfigEdited()
+void RunSession::ConfigEdited(const engine::RunConfig& config, std::span<const uint32_t> policy_threads)
 {
-    if (snapshot_ && !controller_->busy())
+    if (!live() || policy_threads.empty())
     {
-        results_stale_ = true;
+        results_stale_ = snapshot_ != nullptr;
+        return;
     }
-    return results_stale_ ? nullptr : snapshot_;
+    for (uint32_t index : policy_threads)
+    {
+        const auto& thread = config.threads[index];
+        if (!controller_->ApplyThreadPolicy(index, thread.scheduling, thread.affinity))
+        {
+            results_stale_ = true;
+            break;
+        }
+    }
 }
 
 bool RunSession::live() const

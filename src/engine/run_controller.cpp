@@ -134,11 +134,18 @@ void RunContext::Publish(RunSnapshot snapshot)
     snapshot.generation = plan_.generation;
     snapshot.sequence = ++sequence_;
     snapshot.threads.resize(plan_.config.threads.size());
+    const bool final = IsTerminal(snapshot.state);
     {
         std::lock_guard lock(policy_mutex_);
-        if (!published_changes_)
+        if (final)
         {
-            published_changes_ = std::make_shared<const std::vector<LiveChange>>(live_changes_);
+            published_changes_ = std::make_shared<const std::vector<LiveChange>>(std::move(live_changes_));
+        }
+        else if (!published_changes_)
+        {
+            // only the final export needs the whole log
+            const auto recent = std::span(live_changes_).last(std::min(live_changes_.size(), kMaxThreads));
+            published_changes_ = std::make_shared<const std::vector<LiveChange>>(recent.begin(), recent.end());
         }
         snapshot.live_changes = published_changes_;
         for (size_t index = 0; index < snapshot.threads.size(); ++index)
@@ -159,7 +166,6 @@ void RunContext::Publish(RunSnapshot snapshot)
     {
         snapshot.origin_qpc = origin_qpc_.load(std::memory_order_acquire);
     }
-    const bool final = IsTerminal(snapshot.state);
     if (final && snapshot.end_qpc == 0)
     {
         snapshot.end_qpc = win32ui::QpcClock::Now();
@@ -206,17 +212,18 @@ void RunContext::RequestThreads(std::span<const uint32_t> threads, ThreadRequest
     }
 }
 
-void RunContext::QueueThreadPolicy(ThreadPolicyRequest request)
+bool RunContext::QueueThreadPolicy(ThreadPolicyRequest request)
 {
     {
         std::lock_guard lock(policy_mutex_);
         if (live_changes_closed_)
         {
-            return;
+            return false;
         }
         policy_requests_.push_back(std::move(request));
     }
     SetEvent(request_event_.get());
+    return true;
 }
 
 std::vector<ThreadPolicyRequest> RunContext::TakeThreadPolicies(bool close)
@@ -467,12 +474,9 @@ void RunController::RequestStopAll()
     }
 }
 
-void RunController::ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity)
+bool RunController::ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity)
 {
-    if (state_)
-    {
-        state_->context.QueueThreadPolicy({thread, scheduling, affinity});
-    }
+    return state_ && state_->context.QueueThreadPolicy({thread, scheduling, affinity});
 }
 
 platform::Status RunController::ApplyProcessChange(std::wstring setting, const std::function<std::wstring()>& value, const std::function<platform::Status()>& apply)

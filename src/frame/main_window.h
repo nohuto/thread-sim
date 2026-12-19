@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <deque>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -95,7 +96,7 @@ class MainWindow final
     void UpdateCommandStates();
     void UpdateStatus();
     void UpdateTitle();
-    void OnConfigChanged(bool structural);
+    void OnConfigChanged(bool structural, std::span<const uint32_t> policy_threads = {});
     void Revalidate();
     void OnSelectionChanged();
     void ResetThreadKeys();
@@ -107,6 +108,7 @@ class MainWindow final
     void StartRun();
     void RequestClose();
     bool ConfirmDiscard();
+    bool CheckDocumentPath(const std::wstring& path) const;
     bool SaveDocument(bool save_as);
     void OpenDocument(const std::wstring& path);
     void NewDocument();
@@ -124,7 +126,6 @@ class MainWindow final
     void RenameThread(int thread, std::wstring name);
     bool ThreadSettingEditable(const std::vector<uint32_t>& selected) const;
     bool ThreadPolicyEditable(const std::vector<uint32_t>& selected) const;
-    void ApplyLivePolicy(const std::vector<uint32_t>& threads);
     void FocusFirstIssue();
     void ShowContextMenu(POINT screen);
     void ShowDurationMenu(const RECT& button);
