@@ -7,6 +7,7 @@ thread_sim_add_library(thread_sim_frame
     main_menu.cpp
     main_window.cpp
     processor_picker.cpp
+    run_session.cpp
     run_value_dialog.cpp
     theme_presets.cpp
     thread_table.cpp

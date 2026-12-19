@@ -5,6 +5,7 @@
 
 #include "engine/config_io.h"
 #include "engine/results_export.h"
+#include "engine/run_controller.h"
 #include "engine/snapshot.h"
 #include "frame/window_detail.h"
 #include "platform/error.h"
@@ -79,12 +80,12 @@ void MainWindow::RequestClose()
     {
         return;
     }
-    if (controller_->busy())
+    if (run_.controller().busy())
     {
         if (!close_pending_)
         {
             close_pending_ = true;
-            controller_->RequestStopAll();
+            run_.controller().RequestStopAll();
             UpdateStatus();
             SetTimer(hwnd_, kReapTimer, 20, nullptr);
         }

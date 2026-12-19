@@ -25,6 +25,7 @@ inline constexpr UINT_PTR kApplyTimer = 5;
 inline constexpr UINT_PTR kOtherThreadsTimer = 6;
 inline constexpr uint32_t kIdleOtherThreadsMs = 1000;
 inline constexpr double kMinSnapshotApplyMs = 100.0;
+inline constexpr UINT kSnapshotMessage = WM_APP + 1;
 inline constexpr UINT kRunFailedMessage = WM_APP + 3;
 inline constexpr UINT kSelectionMessage = WM_APP + 4;
 

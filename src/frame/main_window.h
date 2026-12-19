@@ -5,10 +5,10 @@
 
 #include "engine/config.h"
 #include "engine/process_threads.h"
-#include "engine/run_controller.h"
 #include "engine/validation.h"
 #include "frame/details_window.h"
 #include "frame/main_menu.h"
+#include "frame/run_session.h"
 #include "frame/theme_presets.h"
 #include "frame/thread_table.h"
 #include "frame/window_settings.h"
@@ -20,7 +20,6 @@
 
 #include <windows.h>
 
-#include <atomic>
 #include <cstdio>
 #include <deque>
 #include <memory>
@@ -60,7 +59,7 @@ struct ApplicationEnvironment
     std::wstring topology_warning;
 };
 
-class MainWindow final : public engine::NotificationSink
+class MainWindow final
 {
   public:
     MainWindow(HINSTANCE instance, ApplicationEnvironment environment);
@@ -71,8 +70,6 @@ class MainWindow final : public engine::NotificationSink
     bool Create(const AppOptions& options, int show_command);
     bool TakeDeferred(MSG* message);
     bool PreTranslate(MSG* message);
-
-    bool NotifySnapshotReady() noexcept override;
 
   private:
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
@@ -184,14 +181,12 @@ class MainWindow final : public engine::NotificationSink
     std::wstring document_path_;
     engine::ValidationResult validation_;
 
-    std::unique_ptr<engine::RunController> controller_;
+    RunSession run_;
     engine::ProcessThreadSampler other_sampler_;
     engine::RunConfig run_config_;
     std::shared_ptr<const engine::RunSnapshot> snapshot_;
-    uint64_t ui_generation_ = 0;
     int64_t last_apply_qpc_ = 0;
     bool apply_timer_armed_ = false;
-    std::atomic<HWND> post_target_{nullptr};
     bool results_stale_ = false;
     bool close_retry_ = false;
     bool close_pending_ = false;

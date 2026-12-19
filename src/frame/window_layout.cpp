@@ -102,7 +102,7 @@ bool MainWindow::CreateChildren()
     ApplyFontsAndMetrics();
     table_.SetColumnWidths(settings_.column_widths_dip, dpi_);
     ApplyTheme();
-    post_target_.store(hwnd_, std::memory_order_release);
+    run_.SetPostTarget(hwnd_);
 
     Revalidate();
     ResetThreadKeys();
