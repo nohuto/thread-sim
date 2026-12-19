@@ -58,6 +58,14 @@ std::wstring Error::Describe() const
     if (domain == ErrorDomain::kWin32 || domain == ErrorDomain::kHResult)
     {
         system = win32ui::FormatWin32Error(static_cast<DWORD>(code));
+        if (domain == ErrorDomain::kHResult)
+        {
+            const std::wstring suffix = L"\n" + win32ui::FormatHex(static_cast<DWORD>(code), 8);
+            if (system.ends_with(suffix))
+            {
+                system.erase(system.size() - suffix.size());
+            }
+        }
     }
     else if (domain == ErrorDomain::kNtStatus)
     {
