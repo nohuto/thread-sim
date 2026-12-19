@@ -15,7 +15,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -44,7 +43,11 @@ class RunSession final : public engine::NotificationSink
     bool ApplyDue(HWND hwnd);
     void EndApplyTimer(HWND hwnd);
     bool ApplyLatest(int64_t start, bool& was_final, bool& wrong_generation);
-    void ConfigEdited(const engine::RunConfig& config, std::span<const uint32_t> policy_threads);
+    void InvalidateResults()
+    {
+        results_stale_ = snapshot_ != nullptr;
+    }
+    void ApplyThreadPolicy(uint32_t index, const engine::ThreadConfig& thread, bool changed, bool apply_group_affinity = false);
     std::shared_ptr<const engine::RunSnapshot> table_snapshot() const
     {
         return results_stale_ ? nullptr : snapshot_;

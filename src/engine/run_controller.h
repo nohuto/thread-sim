@@ -90,6 +90,7 @@ struct ThreadPolicyRequest
     uint32_t thread = 0;
     SchedulingConfig scheduling;
     ThreadAffinityConfig affinity;
+    bool apply_group_affinity = false;
 };
 
 // shared by ui, coordinator and workers
@@ -149,6 +150,8 @@ class RunContext
     platform::Status Initialize();
 
   private:
+    void AppendLiveChange(LiveChange change);
+
     const RunPlan& plan_;
     SnapshotMailbox* mailbox_;
     std::shared_ptr<const std::atomic<bool>> sample_other_threads_;
@@ -164,6 +167,7 @@ class RunContext
     std::mutex policy_mutex_;
     std::vector<ThreadPolicyRequest> policy_requests_;
     std::vector<LiveChange> live_changes_;
+    std::shared_ptr<LiveChangeLog> older_changes_;
     std::shared_ptr<const std::vector<LiveChange>> published_changes_;
     std::vector<uint32_t> live_change_counts_;
     bool live_changes_closed_ = false;
@@ -192,7 +196,7 @@ class RunController
     void RequestThreads(std::span<const uint32_t> threads, ThreadRequest request);
     void RequestStopAll();
 
-    bool ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity);
+    bool ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity, bool apply_group_affinity = false);
     platform::Status ApplyProcessChange(std::wstring setting, const std::function<std::wstring()>& value, const std::function<platform::Status()>& apply);
 
     void SetSampleOtherThreads(bool enabled) noexcept;

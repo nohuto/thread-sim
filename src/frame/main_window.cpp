@@ -143,6 +143,7 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
         else
         {
             settings_problem = std::move(loaded).error();
+            settings_load_failed_ = true;
         }
     }
 #if defined(THREAD_SIM_DEV)
@@ -186,7 +187,7 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
     SetFocus(table_.hwnd());
     if (settings_problem)
     {
-        ShowError(hwnd_, L"Read settings", L"The settings file could not be read, the default settings are used.", *settings_problem);
+        ShowError(hwnd_, L"Read settings", L"The settings file could not be read. Default settings will be used and changes will not be saved.", *settings_problem);
     }
     presets_.ShowProblems(hwnd_);
     return true;
@@ -233,7 +234,7 @@ bool MainWindow::InModalLoop() const
 
 bool MainWindow::InputBlocked() const
 {
-    return close_pending_ || InModalLoop() || !IsWindowEnabled(hwnd_);
+    return close_pending_ || end_session_pending_ || InModalLoop() || !IsWindowEnabled(hwnd_);
 }
 
 void MainWindow::OnEnable(HWND owner, bool enabled)
@@ -530,11 +531,17 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         OnSnapshotReady();
         return 0;
     case WM_QUERYENDSESSION:
-        return close_pending_ || config_ == saved_config_;
+        end_session_pending_ = close_pending_ || config_ == saved_config_;
+        return end_session_pending_;
     case WM_ENDSESSION:
         if (wparam)
         {
             SaveSettings(false);
+        }
+        else
+        {
+            end_session_pending_ = false;
+            UpdateCommandStates();
         }
         return 0;
     case kSelectionMessage:
@@ -737,7 +744,7 @@ LRESULT MainWindow::OnNotify(WPARAM wparam, LPARAM lparam)
 
 bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) const
 {
-    if (close_pending_)
+    if (close_pending_ || end_session_pending_)
     {
         return false;
     }
@@ -1040,10 +1047,13 @@ void MainWindow::Revalidate()
     }
 }
 
-void MainWindow::OnConfigChanged(bool structural, std::span<const uint32_t> policy_threads)
+void MainWindow::OnConfigChanged(bool structural, bool policy_edit)
 {
     Revalidate();
-    run_.ConfigEdited(config_, policy_threads);
+    if (!policy_edit)
+    {
+        run_.InvalidateResults();
+    }
     table_.SetData(&config_, run_.table_snapshot());
     if (structural)
     {
@@ -1635,9 +1645,11 @@ void MainWindow::SetThreadRelativePriority(const std::vector<uint32_t>& selected
 {
     for (uint32_t thread : selected)
     {
-        config_.threads[thread].scheduling.relative_priority = relative_priority;
+        auto& current = config_.threads[thread];
+        const auto previous = std::exchange(current.scheduling.relative_priority, relative_priority);
+        run_.ApplyThreadPolicy(thread, current, previous != relative_priority);
     }
-    OnConfigChanged(false, selected);
+    OnConfigChanged(false, true);
 }
 
 void MainWindow::ToggleThreadPriorityBoost(const std::vector<uint32_t>& selected)
@@ -1646,9 +1658,11 @@ void MainWindow::ToggleThreadPriorityBoost(const std::vector<uint32_t>& selected
     const bool enable = lead < 0 || !config_.threads[static_cast<size_t>(lead)].scheduling.priority_boost_enabled;
     for (uint32_t thread : selected)
     {
-        config_.threads[thread].scheduling.priority_boost_enabled = enable;
+        auto& current = config_.threads[thread];
+        const bool previous = std::exchange(current.scheduling.priority_boost_enabled, enable);
+        run_.ApplyThreadPolicy(thread, current, previous != enable);
     }
-    OnConfigChanged(false, selected);
+    OnConfigChanged(false, true);
 }
 
 void MainWindow::ToggleThreadSharedMutex(const std::vector<uint32_t>& selected)
@@ -1739,45 +1753,43 @@ void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int c
     std::erase_if(initial.selected_cpu_set_ids, [this](uint32_t id) { return environment_.topology.FindCpuSet(id) == nullptr; });
     initial.processor = current.ideal_processor;
     initial.has_processor = current.ideal_processor_enabled;
-    auto apply = [command, selected](engine::RunConfig& config, const PickerSelection& picked) {
-        for (uint32_t thread : selected)
+    auto apply = [command](engine::ThreadAffinityConfig& affinity, const PickerSelection& picked) {
+        if (command == cmd::kThreadAffinity)
         {
-            engine::ThreadAffinityConfig& affinity_config = config.threads[thread].affinity;
-            if (command == cmd::kThreadAffinity)
+            affinity.group_affinity = {picked.group, picked.mask};
+            if (picked.mask != 0)
             {
-                affinity_config.group_affinity.group = picked.group;
-                affinity_config.group_affinity.mask = picked.mask;
-                if (picked.mask != 0)
-                {
-                    affinity_config.mode = engine::AffinityMode::kGroupAffinity;
-                }
-                else if (affinity_config.mode == engine::AffinityMode::kGroupAffinity)
-                {
-                    affinity_config.mode = engine::AffinityMode::kDefault;
-                }
+                affinity.mode = engine::AffinityMode::kGroupAffinity;
             }
-            else if (command == cmd::kThreadCpuSets)
+            else if (affinity.mode == engine::AffinityMode::kGroupAffinity)
             {
-                affinity_config.selected_cpu_set_ids = picked.selected_cpu_set_ids;
-                if (!picked.selected_cpu_set_ids.empty())
-                {
-                    affinity_config.mode = engine::AffinityMode::kCpuSets;
-                }
-                else if (affinity_config.mode == engine::AffinityMode::kCpuSets)
-                {
-                    affinity_config.mode = engine::AffinityMode::kDefault;
-                }
+                affinity.mode = engine::AffinityMode::kDefault;
             }
-            else
+        }
+        else if (command == cmd::kThreadCpuSets)
+        {
+            affinity.selected_cpu_set_ids = picked.selected_cpu_set_ids;
+            if (!picked.selected_cpu_set_ids.empty())
             {
-                affinity_config.ideal_processor_enabled = picked.has_processor;
-                affinity_config.ideal_processor = picked.has_processor ? picked.processor : platform::ProcessorNumber{};
+                affinity.mode = engine::AffinityMode::kCpuSets;
             }
+            else if (affinity.mode == engine::AffinityMode::kCpuSets)
+            {
+                affinity.mode = engine::AffinityMode::kDefault;
+            }
+        }
+        else
+        {
+            affinity.ideal_processor_enabled = picked.has_processor;
+            affinity.ideal_processor = picked.has_processor ? picked.processor : platform::ProcessorNumber{};
         }
     };
     options.validate = [this, apply, selected](const PickerSelection& picked) {
         engine::RunConfig copy = config_;
-        apply(copy, picked);
+        for (uint32_t thread : selected)
+        {
+            apply(copy.threads[thread].affinity, picked);
+        }
         std::vector<std::wstring> errors;
         const auto process = platform::QueryProcessSettings();
         for (const auto& issue : engine::Validate(copy, environment_.topology, process ? process.value() : platform::ProcessSettings{}).issues)
@@ -1809,8 +1821,14 @@ void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int c
     {
         return;
     }
-    apply(config_, *picked);
-    OnConfigChanged(false, selected);
+    for (uint32_t thread : selected)
+    {
+        auto& item = config_.threads[thread];
+        const auto previous = item.affinity;
+        apply(item.affinity, *picked);
+        run_.ApplyThreadPolicy(thread, item, previous != item.affinity, command == cmd::kThreadAffinity);
+    }
+    OnConfigChanged(false, true);
 }
 
 void MainWindow::FocusFirstIssue()
@@ -2052,7 +2070,7 @@ bool MainWindow::CheckDocumentPath(const std::wstring& path) const
 
 void MainWindow::SaveSettings(bool report_failure)
 {
-    if (environment_.data_dir.empty() || !hwnd_)
+    if (settings_load_failed_ || environment_.data_dir.empty() || !hwnd_)
     {
         return;
     }

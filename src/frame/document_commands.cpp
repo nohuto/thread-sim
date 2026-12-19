@@ -22,10 +22,10 @@ namespace thread_sim::frame
 using namespace ui;
 using namespace window_detail;
 
-std::optional<std::wstring> window_detail::FileDialog(HWND owner, bool save, const wchar_t* title, std::span<const COMDLG_FILTERSPEC> filters, std::wstring_view initial_name, std::wstring_view folder)
+std::optional<std::wstring> window_detail::FileDialog(HWND owner, bool save, const wchar_t* title, std::span<const COMDLG_FILTERSPEC> filters, std::wstring_view initial_name, std::wstring_view folder, bool overwrite_prompt)
 {
     std::wstring path;
-    const win32ui::FileDialogSpec spec = {.filters = filters, .title = title, .initial_name = initial_name, .folder = folder};
+    const win32ui::FileDialogSpec spec = {.filters = filters, .title = title, .initial_name = initial_name, .folder = folder, .overwrite_prompt = overwrite_prompt};
     const DWORD error = save ? win32ui::ChooseFileToSave(owner, spec, &path) : win32ui::ChooseFileToOpen(owner, spec, &path);
     if (error == ERROR_SUCCESS)
     {
@@ -187,7 +187,7 @@ void MainWindow::ExportResults()
     }
     const std::wstring suggested = L"thread-sim-" + run_.snapshot()->run_id + L".csv";
     static constexpr COMDLG_FILTERSPEC kResultsFilter[] = {{L"CSV results (*.csv)", L"*.csv"}, {L"All files", L"*.*"}};
-    const auto chosen = FileDialog(hwnd_, true, L"Export results", kResultsFilter, suggested, settings_.last_directory);
+    const auto chosen = FileDialog(hwnd_, true, L"Export results", kResultsFilter, suggested, settings_.last_directory, false);
     if (!chosen)
     {
         return;
@@ -197,29 +197,25 @@ void MainWindow::ExportResults()
     {
         base.resize(base.size() - 4);
     }
-    if (!CheckDocumentPath(base + L".json"))
+    const std::wstring csv = base + L".csv";
+    const std::wstring json = base + L".json";
+    if (!CheckDocumentPath(json))
     {
         return;
     }
-    std::wstring existing;
-    std::wstring missing;
-    for (const std::wstring& path : {base + L".csv", base + L".json"})
-    {
-        if (win32ui::IsMissing(path.c_str()))
-        {
-            missing = path;
-        }
-        else if (!win32ui::EqualsInsensitive(path, *chosen))
-        {
-            existing += (existing.empty() ? L"" : L"\n") + path;
-        }
-    }
-    if (!existing.empty())
+    engine::ExportInput input;
+    input.replace_csv = !win32ui::IsMissing(csv.c_str());
+    input.replace_json = !win32ui::IsMissing(json.c_str());
+    if (input.replace_csv || input.replace_json)
     {
         win32ui::MessageSpec spec;
         spec.title = L"Export results";
         spec.message = L"Replace existing results?";
-        spec.details = existing;
+        spec.details = input.replace_csv ? csv : json;
+        if (input.replace_csv && input.replace_json)
+        {
+            spec.details += L"\n" + json;
+        }
         spec.buttons = {{IDYES, L"&Replace"}, {IDCANCEL, L"Cancel"}};
         spec.default_id = IDCANCEL;
         spec.cancel_id = IDCANCEL;
@@ -227,13 +223,7 @@ void MainWindow::ExportResults()
         {
             return;
         }
-        if (!missing.empty() && !win32ui::IsMissing(missing.c_str()))
-        {
-            ShowError(hwnd_, L"Export results", L"A file appeared while confirming the export. Try again.", platform::Win32Error(ERROR_FILE_EXISTS, L"Write file").WithContext(missing));
-            return;
-        }
     }
-    engine::ExportInput input;
     input.config = &run_.run_config();
     input.snapshot = run_.snapshot().get();
     input.app_version = THREAD_SIM_VERSION_TEXT;

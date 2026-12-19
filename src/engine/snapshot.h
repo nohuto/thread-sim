@@ -156,6 +156,8 @@ struct LiveChange
     std::optional<platform::Error> error;
 };
 
+struct LiveChangeLog;
+
 struct RunSnapshot
 {
     uint64_t generation = 0;
@@ -180,6 +182,7 @@ struct RunSnapshot
     std::optional<std::vector<OtherThreadSnapshot>> other_threads;
     std::optional<platform::Error> other_threads_error;
     std::shared_ptr<const std::vector<LiveChange>> live_changes;
+    std::shared_ptr<const LiveChangeLog> older_changes;
     std::vector<std::wstring> notices;
     std::optional<ProcessSnapshot> process;
     std::shared_ptr<const platform::Topology> topology;

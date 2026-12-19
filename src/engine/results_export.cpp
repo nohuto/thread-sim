@@ -16,8 +16,11 @@
 #include <win32ui/system/paths.h>
 #include <win32ui/system/strings.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <type_traits>
+#include <vector>
 
 namespace thread_sim::engine
 {
@@ -230,6 +233,65 @@ void WriteError(win32ui::JsonWriter& writer, std::wstring_view key, const std::o
     writer.End();
 }
 
+void WriteLiveChange(win32ui::JsonWriter& writer, const LiveChange& change)
+{
+    writer.BeginObject();
+    writer.Number(L"elapsed_s", static_cast<double>(change.elapsed_us) / 1e6, 6);
+    WriteOptional(writer, L"thread_index", change.thread_index);
+    writer.String(L"setting", change.setting);
+    writer.String(L"value", change.value);
+    writer.Bool(L"succeeded", change.succeeded);
+    WriteError(writer, L"error", change.error);
+    writer.End();
+}
+
+}
+
+void LiveChangeLog::Append(std::span<const LiveChange> changes)
+{
+    if (error)
+    {
+        return;
+    }
+    if (!file)
+    {
+        std::wstring folder;
+        error = win32ui::TempDirectory(&folder);
+        if (error)
+        {
+            return;
+        }
+        const auto path = win32ui::JoinPath(win32ui::ExtendedPath(folder.c_str()), win32ui::RandomFileSuffix(L".tmp"));
+        file.reset(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
+        if (!file)
+        {
+            error = GetLastError();
+            return;
+        }
+    }
+    std::wstring block;
+    for (const auto& change : changes)
+    {
+        win32ui::JsonWriter writer;
+        WriteLiveChange(writer, change);
+        block += writer.Take();
+        block += L',';
+    }
+    const size_t bytes = block.size() * sizeof(wchar_t);
+    DWORD written = 0;
+    if (bytes > MAXDWORD)
+    {
+        error = ERROR_FILE_TOO_LARGE;
+    }
+    else if (!WriteFile(file.get(), block.data(), static_cast<DWORD>(bytes), &written, nullptr))
+    {
+        error = GetLastError();
+    }
+    else if (written != bytes)
+    {
+        error = ERROR_WRITE_FAULT;
+    }
+    length += block.size();
 }
 
 std::wstring BuildThreadResultsCsv(const ExportInput& input)
@@ -350,14 +412,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     {
         for (const auto& change : *input.snapshot->live_changes)
         {
-            writer.BeginObject();
-            writer.Number(L"elapsed_s", static_cast<double>(change.elapsed_us) / 1e6, 6);
-            WriteOptional(writer, L"thread_index", change.thread_index);
-            writer.String(L"setting", change.setting);
-            writer.String(L"value", change.value);
-            writer.Bool(L"succeeded", change.succeeded);
-            WriteError(writer, L"error", change.error);
-            writer.End();
+            WriteLiveChange(writer, change);
         }
     }
     writer.End();
@@ -557,12 +612,51 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
         WriteRunConfigObject(writer, L"configuration", *input.config, *run_topology);
     }
     writer.End();
-    return writer.Take();
+    std::wstring json = writer.Take();
+    if (input.snapshot && input.snapshot->older_changes)
+    {
+        const auto& log = *input.snapshot->older_changes;
+        if (log.error)
+        {
+            SetLastError(log.error);
+            return {};
+        }
+        // each saved block ends with a comma, the recent entries always follow
+        const size_t start = json.find(L'[', json.find(L"\"live_changes\"")) + 1;
+        json.insert(start, log.length, L' ');
+        auto bytes = std::as_writable_bytes(std::span(json).subspan(start, log.length));
+        OVERLAPPED offset{};
+        while (!bytes.empty())
+        {
+            DWORD read = 0;
+            if (!ReadFile(log.file.get(), bytes.data(), static_cast<DWORD>(std::min<size_t>(bytes.size(), MAXDWORD)), &read, &offset))
+            {
+                return {};
+            }
+            if (!read)
+            {
+                SetLastError(ERROR_HANDLE_EOF);
+                return {};
+            }
+            bytes = bytes.subspan(read);
+            const uint64_t position = log.length * sizeof(wchar_t) - bytes.size();
+            offset.Offset = static_cast<DWORD>(position);
+            offset.OffsetHigh = static_cast<DWORD>(position >> 32);
+        }
+    }
+    return json;
 }
 
 platform::Result<std::optional<platform::Error>> ExportResults(const std::wstring& base_path, const ExportInput& input)
 {
     const std::wstring csv_path = win32ui::ExtendedPath((base_path + L".csv").c_str());
+    const std::wstring json_path = win32ui::ExtendedPath((base_path + L".json").c_str());
+    const std::wstring lock_path = win32ui::ExtendedPath((base_path + L".lck").c_str());
+    win32ui::UniqueFile lock(CreateFileW(lock_path.c_str(), DELETE, 0, nullptr, CREATE_NEW, FILE_FLAG_DELETE_ON_CLOSE, nullptr));
+    if (!lock)
+    {
+        return platform::LastWin32Error(L"Lock results").WithContext(lock_path);
+    }
     const DWORD attributes = GetFileAttributesW(csv_path.c_str());
     const bool replace = attributes != INVALID_FILE_ATTRIBUTES;
     if (!replace && GetLastError() != ERROR_FILE_NOT_FOUND)
@@ -573,6 +667,15 @@ platform::Result<std::optional<platform::Error>> ExportResults(const std::wstrin
     {
         return platform::Win32Error(ERROR_ACCESS_DENIED, L"Write file").WithContext(csv_path);
     }
+    if (replace && !input.replace_csv)
+    {
+        return platform::Win32Error(ERROR_FILE_EXISTS, L"Write file").WithContext(csv_path);
+    }
+    const std::wstring metadata = BuildRunMetadataJson(input);
+    if (metadata.empty())
+    {
+        return platform::LastWin32Error(L"Read live changes");
+    }
     const std::wstring folder = win32ui::ParentDirectory(csv_path);
     const std::wstring staged = win32ui::JoinPath(folder, win32ui::RandomFileSuffix(L".tmp"));
     const std::wstring aside = win32ui::JoinPath(folder, win32ui::RandomFileSuffix(L".bak"));
@@ -581,77 +684,74 @@ platform::Result<std::optional<platform::Error>> ExportResults(const std::wstrin
     {
         return status.error();
     }
-    win32ui::UniqueFile original(CreateFileW(staged.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
-    FILE_ID_INFO id{};
-    if (!original || !GetFileInformationByHandleEx(original.get(), FileIdInfo, &id, sizeof(id)))
-    {
-        const auto error = platform::LastWin32Error(L"Identify CSV").WithContext(staged);
-        DeleteFileW(staged.c_str());
-        return error;
-    }
-    // pin the published csv during the json write, check ownership again when reopening for deletion
-    win32ui::UniqueFile csv;
-    const auto open_csv = [&](DWORD access) {
-        csv.reset(CreateFileW(csv_path.c_str(), access, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-        FILE_ID_INFO current{};
-        if (!csv || !GetFileInformationByHandleEx(csv.get(), FileIdInfo, &current, sizeof(current)))
-        {
-            return false;
-        }
-        if (std::memcmp(&id, &current, sizeof(id)) != 0)
-        {
-            SetLastError(ERROR_FILE_INVALID);
-            return false;
-        }
-        return true;
+    const auto cleanup_failed = [&](std::wstring_view operation, const std::wstring& path) {
+        const platform::Error cleanup = platform::LastWin32Error(operation).WithContext(path);
+        platform::Error error = status.error();
+        error.detail += (error.detail.empty() ? L"" : L"\n") + cleanup.Describe();
+        status = std::move(error);
     };
-    if (replace && !MoveFileExW(csv_path.c_str(), aside.c_str(), 0))
+    win32ui::UniqueFile csv(CreateFileW(staged.c_str(), DELETE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    const auto rename_csv = [&](const std::wstring& path) {
+        const DWORD bytes = static_cast<DWORD>(path.size() * sizeof(wchar_t));
+        std::vector<std::byte> buffer(sizeof(FILE_RENAME_INFO) + bytes);
+        auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+        info->FileNameLength = bytes;
+        std::memcpy(info->FileName, path.data(), bytes);
+        return SetFileInformationByHandle(csv.get(), FileRenameInfo, info, static_cast<DWORD>(buffer.size()));
+    };
+    bool backed_up = false;
+    if (!csv)
     {
-        const auto error = platform::LastWin32Error(L"Write file").WithContext(csv_path);
-        DeleteFileW(staged.c_str());
-        return error;
+        status = platform::LastWin32Error(L"Open temporary CSV").WithContext(staged);
     }
-    const bool published = MoveFileExW(staged.c_str(), csv_path.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
-    if (!published || !open_csv(GENERIC_READ))
+    else if (replace && !MoveFileExW(csv_path.c_str(), aside.c_str(), 0))
     {
         status = platform::LastWin32Error(L"Write file").WithContext(csv_path);
     }
     else
     {
-        status = platform::WriteUtf8FileAtomic(base_path + L".json", BuildRunMetadataJson(input));
+        backed_up = replace;
+        if (!rename_csv(csv_path))
+        {
+            status = platform::LastWin32Error(L"Write file").WithContext(csv_path);
+        }
     }
     if (status)
     {
-        if (replace && !DeleteFileW(aside.c_str()))
+        const std::wstring target = input.replace_json ? json_path : win32ui::JoinPath(folder, win32ui::RandomFileSuffix(L".tmp"));
+        status = platform::WriteUtf8FileAtomic(target, metadata);
+        if (status && !input.replace_json && !MoveFileExW(target.c_str(), json_path.c_str(), MOVEFILE_WRITE_THROUGH))
         {
-            return std::optional(platform::LastWin32Error(L"Delete the previous CSV").WithContext(aside));
+            status = platform::LastWin32Error(L"Write file").WithContext(json_path);
+            if (!DeleteFileW(target.c_str()))
+            {
+                cleanup_failed(L"Delete the temporary JSON", target);
+            }
         }
-        return std::optional<platform::Error>();
-    }
-    const auto cleanup_failed = [&](std::wstring_view operation, const std::wstring& path) {
-        const platform::Error cleanup = platform::LastWin32Error(operation).WithContext(path);
-        platform::Error error = status.error();
-        error.detail += (error.detail.empty() ? L"" : L"\n") + cleanup.Describe();
-        return error;
-    };
-    csv.reset();
-    if (published)
-    {
-        FILE_DISPOSITION_INFO dispose{TRUE};
-        if (!open_csv(DELETE | FILE_READ_ATTRIBUTES) || !SetFileInformationByHandle(csv.get(), FileDispositionInfo, &dispose, sizeof(dispose)))
+        if (status)
         {
-            return replace ? cleanup_failed(L"Restore the previous CSV", aside) : cleanup_failed(L"Delete the new CSV", csv_path);
+            if (backed_up && !DeleteFileW(aside.c_str()))
+            {
+                return std::optional(platform::LastWin32Error(L"Delete the previous CSV").WithContext(aside));
+            }
+            return std::optional<platform::Error>();
         }
-        csv.reset();
+        // a reader sharing delete can keep the name occupied until its handle closes
+        if (!rename_csv(staged))
+        {
+            cleanup_failed(backed_up ? L"Restore the previous CSV" : L"Remove the new CSV", backed_up ? aside : csv_path);
+            return status.error();
+        }
     }
-    else if (!DeleteFileW(staged.c_str()))
+    if (backed_up && !MoveFileExW(aside.c_str(), csv_path.c_str(), 0))
     {
-        status = cleanup_failed(L"Delete the temporary CSV", staged);
+        cleanup_failed(L"Restore the previous CSV", aside);
     }
-    original.reset();
-    if (replace && !MoveFileExW(aside.c_str(), csv_path.c_str(), 0))
+    FILE_DISPOSITION_INFO dispose{TRUE};
+    const BOOL deleted = csv ? SetFileInformationByHandle(csv.get(), FileDispositionInfo, &dispose, sizeof(dispose)) : DeleteFileW(staged.c_str());
+    if (!deleted)
     {
-        return cleanup_failed(L"Restore the previous CSV", aside);
+        cleanup_failed(L"Delete the temporary CSV", staged);
     }
     return status.error();
 }

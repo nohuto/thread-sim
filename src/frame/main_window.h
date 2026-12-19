@@ -23,7 +23,6 @@
 #include <cstdio>
 #include <deque>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -96,7 +95,7 @@ class MainWindow final
     void UpdateCommandStates();
     void UpdateStatus();
     void UpdateTitle();
-    void OnConfigChanged(bool structural, std::span<const uint32_t> policy_threads = {});
+    void OnConfigChanged(bool structural, bool policy_edit = false);
     void Revalidate();
     void OnSelectionChanged();
     void ResetThreadKeys();
@@ -152,6 +151,7 @@ class MainWindow final
     HWND menu_owner_ = nullptr;
     bool popup_menu_ = false;
     UiSettings settings_;
+    bool settings_load_failed_ = false;
 
     // library retains a pointer to these hooks
     win32ui::ToolbarHooks toolbar_hooks_;
@@ -177,6 +177,7 @@ class MainWindow final
     engine::ProcessThreadSampler other_sampler_;
     bool close_retry_ = false;
     bool close_pending_ = false;
+    bool end_session_pending_ = false;
     bool selection_update_pending_ = false;
     bool children_ready_ = false;
     bool laid_out_ = false;

@@ -3,6 +3,7 @@
 
 #include "engine/run_controller.h"
 
+#include "engine/results_export.h"
 #include "engine/validation.h"
 #include "platform/process_settings.h"
 #include "platform/topology.h"
@@ -140,6 +141,7 @@ void RunContext::Publish(RunSnapshot snapshot)
         if (final)
         {
             published_changes_ = std::make_shared<const std::vector<LiveChange>>(std::move(live_changes_));
+            snapshot.older_changes = std::move(older_changes_);
         }
         else if (!published_changes_)
         {
@@ -238,12 +240,26 @@ std::vector<ThreadPolicyRequest> RunContext::TakeThreadPolicies(bool close)
 void RunContext::RecordLiveChange(LiveChange change)
 {
     std::lock_guard lock(policy_mutex_);
+    AppendLiveChange(std::move(change));
+}
+
+void RunContext::AppendLiveChange(LiveChange change)
+{
     change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(win32ui::QpcClock::Now()) : 0;
     if (change.thread_index && *change.thread_index < live_change_counts_.size() && live_change_counts_[*change.thread_index] < UINT32_MAX)
     {
         ++live_change_counts_[*change.thread_index];
     }
     live_changes_.push_back(std::move(change));
+    if (live_changes_.size() == 2 * kMaxThreads)
+    {
+        if (!older_changes_)
+        {
+            older_changes_ = std::make_shared<LiveChangeLog>();
+        }
+        older_changes_->Append(std::span(live_changes_).first(kMaxThreads));
+        live_changes_.erase(live_changes_.begin(), live_changes_.begin() + kMaxThreads);
+    }
     published_changes_.reset();
 }
 
@@ -258,7 +274,6 @@ platform::Status RunContext::ApplyProcessChange(std::wstring setting, const std:
             return status;
         }
         LiveChange change;
-        change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(win32ui::QpcClock::Now()) : 0;
         change.setting = std::move(setting);
         change.value = value();
         change.succeeded = status.ok();
@@ -266,8 +281,7 @@ platform::Status RunContext::ApplyProcessChange(std::wstring setting, const std:
         {
             change.error = status.error();
         }
-        live_changes_.push_back(std::move(change));
-        published_changes_.reset();
+        AppendLiveChange(std::move(change));
     }
     SetEvent(request_event_.get());
     return status;
@@ -474,9 +488,9 @@ void RunController::RequestStopAll()
     }
 }
 
-bool RunController::ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity)
+bool RunController::ApplyThreadPolicy(uint32_t thread, const SchedulingConfig& scheduling, const ThreadAffinityConfig& affinity, bool apply_group_affinity)
 {
-    return state_ && state_->context.QueueThreadPolicy({thread, scheduling, affinity});
+    return state_ && state_->context.QueueThreadPolicy({thread, scheduling, affinity, apply_group_affinity});
 }
 
 platform::Status RunController::ApplyProcessChange(std::wstring setting, const std::function<std::wstring()>& value, const std::function<platform::Status()>& apply)

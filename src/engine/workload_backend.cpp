@@ -1140,6 +1140,10 @@ class Execution
                 if (inner_resumed)
                 {
                     expected = schedule.Containing(now);
+                    if (worked && work_end && now >= *work_end)
+                    {
+                        expected = std::max(expected, period + 1);
+                    }
                     realign = true;
                     break;
                 }
@@ -1555,17 +1559,17 @@ class Execution
             placed = set_cpu_sets({}) ? AffinityMode::kDefault : placed;
             placement_failed = placed != AffinityMode::kDefault;
         }
-        const bool reapply_group = !unavailable && affinity.mode == AffinityMode::kGroupAffinity && previous_affinity == affinity && previous_scheduling == request.scheduling;
-        if (reapply_group)
+        bool set_group = previous_affinity.mode != affinity.mode || previous_affinity.group_affinity != affinity.group_affinity;
+        if (request.apply_group_affinity && affinity.mode == AffinityMode::kGroupAffinity && !set_group && !unavailable)
         {
             ReadThreadPolicy(thread->handle.get(), *applied);
-            if (applied->group_affinity_readback == affinity.group_affinity)
+            set_group = applied->group_affinity_readback != affinity.group_affinity;
+            if (!set_group && previous_affinity == affinity && previous_scheduling == request.scheduling)
             {
                 return;
             }
         }
-        if (!placement_failed && affinity.mode == AffinityMode::kGroupAffinity &&
-            (previous_affinity.mode != affinity.mode || previous_affinity.group_affinity != affinity.group_affinity || reapply_group))
+        if (!placement_failed && affinity.mode == AffinityMode::kGroupAffinity && set_group)
         {
             placement_failed = !set(L"group_affinity", group_value(affinity.group_affinity), applied ? &applied->group_affinity : nullptr, [&] {
                 GROUP_AFFINITY group{};

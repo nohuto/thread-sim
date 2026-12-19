@@ -104,21 +104,12 @@ bool RunSession::ApplyLatest(int64_t start, bool& was_final, bool& wrong_generat
     return true;
 }
 
-void RunSession::ConfigEdited(const engine::RunConfig& config, std::span<const uint32_t> policy_threads)
+void RunSession::ApplyThreadPolicy(uint32_t index, const engine::ThreadConfig& thread, bool changed, bool apply_group_affinity)
 {
-    if (!live() || policy_threads.empty())
+    const bool accepted = live() && controller_->ApplyThreadPolicy(index, thread.scheduling, thread.affinity, apply_group_affinity);
+    if (changed && !accepted)
     {
-        results_stale_ = snapshot_ != nullptr;
-        return;
-    }
-    for (uint32_t index : policy_threads)
-    {
-        const auto& thread = config.threads[index];
-        if (!controller_->ApplyThreadPolicy(index, thread.scheduling, thread.affinity))
-        {
-            results_stale_ = true;
-            break;
-        }
+        InvalidateResults();
     }
 }
 
