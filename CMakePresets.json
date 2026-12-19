@@ -28,13 +28,14 @@
       "name": "asan",
       "hidden": true,
       "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "Release",
         "CMAKE_CXX_FLAGS_INIT": "/fsanitize=address"
       }
     },
     {
       "name": "x64-asan",
       "displayName": "x64 AddressSanitizer",
-      "inherits": ["x64-dev", "asan"]
+      "inherits": ["asan", "x64-dev"]
     }
   ],
   "buildPresets": [

@@ -30,13 +30,25 @@ win32ui_app_settings(thread_sim_compile_settings
 include(cmake/ThreadSimTarget.cmake)
 include(cmake/VerifyTargetGraph.cmake)
 
+set(THREAD_SIM_LAYERS platform engine ui frame app)
 add_subdirectory(src)
 
 add_executable(thread-sim WIN32
     src/app/main.cpp
     resources/app.rc
 )
-thread_sim_configure_executable(thread-sim)
+if (MSVC)
+    target_link_options(thread-sim PRIVATE "/MANIFEST:NO")
+    if (NOT CMAKE_CXX_FLAGS MATCHES "/fsanitize=address")
+        target_link_options(thread-sim PRIVATE "/DEPENDENTLOADFLAG:0x800")
+    else()
+        cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH msvc_bin)
+        file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/run-asan.bat"
+            CONTENT "@echo off\nsetlocal\nset \"PATH=$<SHELL_PATH:${msvc_bin}>;%PATH%\"\n%*\n"
+            NEWLINE_STYLE CRLF
+        )
+    endif()
+endif()
 target_compile_definitions(thread-sim PRIVATE
     THREAD_SIM_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
     THREAD_SIM_VERSION_MINOR=${PROJECT_VERSION_MINOR}
@@ -44,21 +56,14 @@ target_compile_definitions(thread-sim PRIVATE
     THREAD_SIM_VERSION_STRING="${PROJECT_VERSION}"
 )
 target_include_directories(thread-sim PRIVATE "${PROJECT_SOURCE_DIR}/resources")
-target_link_libraries(thread-sim PRIVATE thread_sim_frame)
-target_link_options(thread-sim PRIVATE /MANIFEST:NO)
-if (NOT CMAKE_CXX_FLAGS MATCHES "/fsanitize=address")
-    target_link_options(thread-sim PRIVATE /DEPENDENTLOADFLAG:0x800)
-endif()
+target_link_libraries(thread-sim PRIVATE
+    thread_sim_compile_settings
+    thread_sim_frame
+)
 set_property(TARGET thread-sim PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 
 if (THREAD_SIM_DEV AND EXISTS "${PROJECT_SOURCE_DIR}/tests/unit/CMakeLists.txt")
     add_subdirectory(tests/unit)
 endif()
 
-thread_sim_verify_layers(
-    "platform:"
-    "engine:platform"
-    "ui:platform"
-    "frame:ui,engine,platform"
-    "app:frame"
-)
+thread_sim_verify_layers(${THREAD_SIM_LAYERS})

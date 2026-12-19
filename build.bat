@@ -1,11 +1,7 @@
 @echo off
 cd /d "%~dp0"
 
-if /I "%~1"=="dev" (
-    cmake --preset x64-dev || exit /b 1
-    cmake --build --preset x64-dev
-    exit /b
-)
+if /I "%~1"=="dev" goto :dev
 
 cmake --preset x64-release || exit /b 1
 cmake --build --preset x64-release || exit /b 1
@@ -21,6 +17,11 @@ xcopy /i /q /y assets\examples\*.jsonc "%OUT%\examples\" >nul || exit /b 1
 set "FILES=thread-sim.exe examples"
 if exist "%OUT%\thread-sim.exe.sig" set "FILES=thread-sim.exe thread-sim.exe.sig examples"
 if not exist build\dist mkdir build\dist
-tar -a -cf "%ZIP%" -C "%OUT%" %FILES% || exit /b 1
+"%SystemRoot%\System32\tar.exe" -a -cf "%ZIP%" -C "%OUT%" %FILES% || exit /b 1
 powershell -NoProfile -ExecutionPolicy Bypass -File sign.ps1 "%ZIP%"
+exit /b %errorlevel%
+
+:dev
+cmake --preset x64-dev || exit /b 1
+cmake --build --preset x64-dev
 exit /b %errorlevel%
