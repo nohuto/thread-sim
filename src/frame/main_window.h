@@ -9,13 +9,13 @@
 #include "engine/validation.h"
 #include "frame/details_window.h"
 #include "frame/main_menu.h"
+#include "frame/theme_presets.h"
 #include "frame/thread_table.h"
 #include "frame/window_settings.h"
 #include "platform/topology.h"
 
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/status_bar/status_bar.h>
-#include <win32ui/theme/theme_presets.h>
 #include <win32ui/toolbar/toolbar.h>
 
 #include <windows.h>
@@ -24,7 +24,6 @@
 #include <cstdio>
 #include <deque>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -147,10 +146,6 @@ class MainWindow final : public engine::NotificationSink
     void SetProcessPriorityClass(DWORD priority_class);
     void EditProcessPlacement(int command);
     void SaveSettings(bool report_failure = true);
-    std::wstring ThemePresetsPath() const;
-    void LoadThemePresets();
-    void ShowThemePresetsProblem();
-    bool SaveThemePresets(const std::vector<win32ui::ThemePreset>& presets);
     void ApplyThemePreset(const std::wstring& name);
     void ShowThemePresets();
     void RestorePlacement(int show_command);
@@ -158,6 +153,7 @@ class MainWindow final : public engine::NotificationSink
     void SetStatusMessage(std::wstring_view text);
 
     ApplicationEnvironment environment_;
+    ThemePresets presets_;
     HWND hwnd_ = nullptr;
     win32ui::FontSet fonts_;
     UINT dpi_ = 96;
@@ -165,10 +161,6 @@ class MainWindow final : public engine::NotificationSink
     HWND menu_owner_ = nullptr;
     bool popup_menu_ = false;
     UiSettings settings_;
-    std::vector<win32ui::ThemePreset> theme_presets_;
-    bool presets_loaded_ = false;
-    std::optional<win32ui::ThemePresetResult> presets_problem_;
-    std::optional<win32ui::ThemePresetResult> presets_save_problem_;
 
     // library retains a pointer to these hooks
     win32ui::ToolbarHooks toolbar_hooks_;

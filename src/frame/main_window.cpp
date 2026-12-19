@@ -31,6 +31,7 @@
 #include <win32ui/system/process_token.h>
 #include <win32ui/system/strings.h>
 #include <win32ui/theme/theme.h>
+#include <win32ui/theme/theme_presets.h>
 #include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
 #include <win32ui/window_placement.h>
@@ -40,6 +41,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <optional>
 #include <ranges>
 #include <utility>
 
@@ -112,7 +114,7 @@ void PerfLog::Raw(const std::string& line)
 #endif
 
 MainWindow::MainWindow(HINSTANCE instance, ApplicationEnvironment environment)
-    : environment_(std::move(environment)), config_(engine::MakeDefaultRun()), saved_config_(config_)
+    : environment_(std::move(environment)), presets_(environment_.data_dir), config_(engine::MakeDefaultRun()), saved_config_(config_)
 {
     win32ui::RegisterWindowClass(instance, kMainWindowClass, &MainWindow::WindowProc, IDI_APPICON);
 }
@@ -154,8 +156,8 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
     const win32ui::ThemePreset* preset = nullptr;
     if (settings_.theme == win32ui::ThemeMode::kCustom)
     {
-        LoadThemePresets();
-        preset = win32ui::FindThemePreset(theme_presets_, settings_.theme_preset);
+        presets_.Load(hwnd_, &settings_.theme_preset);
+        preset = win32ui::FindThemePreset(presets_.list(), settings_.theme_preset);
     }
     win32ui::SetThemeMode(settings_.theme, preset ? &preset->colors : nullptr);
     CreateWindowExW(WS_EX_CONTROLPARENT, kMainWindowClass, L"ThreadSim", style, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, GetModuleHandleW(nullptr), this);
@@ -186,7 +188,7 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
     {
         ShowError(hwnd_, L"Read settings", L"The settings file could not be read, the default settings are used.", *settings_problem);
     }
-    ShowThemePresetsProblem();
+    presets_.ShowProblems(hwnd_);
     return true;
 }
 
