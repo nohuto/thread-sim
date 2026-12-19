@@ -37,10 +37,10 @@ bool RunSession::NotifySnapshotReady() noexcept
 
 platform::Result<uint64_t> RunSession::Start(engine::RunConfig&& config, const std::vector<uint64_t>& thread_keys, const platform::Topology& topology, platform::Environment&& environment)
 {
-    const platform::Status status = controller_->Start(config, topology, std::move(environment));
+    platform::Status status = controller_->Start(config, topology, std::move(environment));
     if (!status)
     {
-        return status.error();
+        return std::move(status).error();
     }
     run_config_ = std::move(config);
     run_keys_ = thread_keys;
@@ -52,7 +52,7 @@ platform::Result<uint64_t> RunSession::Start(engine::RunConfig&& config, const s
 
 bool RunSession::ApplyDue(HWND hwnd)
 {
-    // leaving the snapshot untaken suppresses notifications
+    // taking the snapshot would clear the mailbox pending flag
     const double since = ElapsedMs(last_apply_qpc_);
     if (since >= kMinSnapshotApplyMs)
     {

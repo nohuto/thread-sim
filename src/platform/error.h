@@ -127,9 +127,13 @@ class [[nodiscard]] Status
     {
         return ok();
     }
-    const Error& error() const
+    const Error& error() const&
     {
         return *error_;
+    }
+    Error&& error() &&
+    {
+        return *std::move(error_);
     }
 
   private:
