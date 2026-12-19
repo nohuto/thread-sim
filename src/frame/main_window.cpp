@@ -541,9 +541,9 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         return 0;
     case kRunFailedMessage:
-        if (!close_pending_ && snapshot_ && snapshot_->generation == static_cast<uint64_t>(lparam) && snapshot_->failure)
+        if (!close_pending_ && run_.snapshot() && run_.snapshot()->generation == static_cast<uint64_t>(lparam) && run_.snapshot()->failure)
         {
-            const platform::Error failure = *snapshot_->failure;
+            const platform::Error failure = *run_.snapshot()->failure;
             ShowError(hwnd_, L"Run failed", L"The run failed.", failure);
         }
         return 0;
@@ -558,7 +558,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
                 KillTimer(hwnd_, kPollTimer);
                 return 0;
             }
-            if (run_.controller().busy() && (!snapshot_ || !engine::IsTerminal(snapshot_->state)))
+            if (run_.controller().busy() && (!run_.snapshot() || !engine::IsTerminal(run_.snapshot()->state)))
             {
                 return 0;
             }
@@ -585,8 +585,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             }
             return 0;
         case kApplyTimer:
-            KillTimer(hwnd_, kApplyTimer);
-            apply_timer_armed_ = false;
+            run_.EndApplyTimer(hwnd_);
             OnSnapshot();
             return 0;
         case kOtherThreadsTimer:
@@ -736,14 +735,14 @@ LRESULT MainWindow::OnNotify(WPARAM wparam, LPARAM lparam)
 bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) const
 {
     const bool busy = run_.controller().busy();
-    const bool active = RunLive();
+    const bool active = run_.live();
     auto any_state = [&](std::initializer_list<engine::ThreadRunState> states) {
-        if (!snapshot_)
+        if (!run_.snapshot())
         {
             return false;
         }
         return std::ranges::any_of(selected, [&](uint32_t thread) {
-            return thread < snapshot_->threads.size() && std::ranges::find(states, snapshot_->threads[thread].state) != states.end();
+            return thread < run_.snapshot()->threads.size() && std::ranges::find(states, run_.snapshot()->threads[thread].state) != states.end();
         });
     };
     switch (id)
@@ -755,7 +754,7 @@ bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) c
     case cmd::kFileSaveAs:
         return true;
     case cmd::kFileExport:
-        return snapshot_ && engine::IsTerminal(snapshot_->state);
+        return run_.snapshot() && engine::IsTerminal(run_.snapshot()->state);
     case cmd::kEditCopy:
         return table_.SelectedCount() > 0;
     case cmd::kEditCopyIds:
@@ -801,7 +800,7 @@ bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) c
     case cmd::kRunStopSelected:
         return active && any_state({engine::ThreadRunState::kWorking, engine::ThreadRunState::kResting, engine::ThreadRunState::kSuspended, engine::ThreadRunState::kSuspending, engine::ThreadRunState::kPending});
     case cmd::kRunStopAll:
-        return busy && !(snapshot_ && snapshot_->state == engine::RunState::kStopping);
+        return busy && !(run_.snapshot() && run_.snapshot()->state == engine::RunState::kStopping);
     default:
         if (id >= cmd::kThreadPriorityFirst && id <= cmd::kThreadPriorityLast)
         {
@@ -935,21 +934,21 @@ void MainWindow::UpdateStatus()
 {
     std::wstring state = L"Idle";
     std::wstring process_cpu;
-    if (snapshot_)
+    if (const auto& snapshot = run_.snapshot())
     {
-        state = engine::RunStateLabel(snapshot_->state);
-        const std::wstring elapsed = win32ui::FormatFixed(static_cast<double>(snapshot_->elapsed_us) / 1e6, 1);
-        if (snapshot_->state == engine::RunState::kActive || snapshot_->state == engine::RunState::kStopping)
+        state = engine::RunStateLabel(snapshot->state);
+        const std::wstring elapsed = win32ui::FormatFixed(static_cast<double>(snapshot->elapsed_us) / 1e6, 1);
+        if (snapshot->state == engine::RunState::kActive || snapshot->state == engine::RunState::kStopping)
         {
-            state += L" " + elapsed + (snapshot_->requested_duration_s ? L" of " + std::to_wstring(*snapshot_->requested_duration_s) : std::wstring()) + L" s";
-            const uint32_t processors = snapshot_->topology ? snapshot_->topology->ActiveProcessorCount() : 0;
-            if (snapshot_->process && snapshot_->process->cpu_percent_one_logical_processor && processors > 0)
+            state += L" " + elapsed + (snapshot->requested_duration_s ? L" of " + std::to_wstring(*snapshot->requested_duration_s) : std::wstring()) + L" s";
+            const uint32_t processors = snapshot->topology ? snapshot->topology->ActiveProcessorCount() : 0;
+            if (snapshot->process && snapshot->process->cpu_percent_one_logical_processor && processors > 0)
             {
-                process_cpu = L", CPU " + win32ui::FormatFixed(*snapshot_->process->cpu_percent_one_logical_processor / processors, 1) + L" %";
+                process_cpu = L", CPU " + win32ui::FormatFixed(*snapshot->process->cpu_percent_one_logical_processor / processors, 1) + L" %";
             }
         }
         // waker setup can fail after timing starts
-        else if (engine::IsTerminal(snapshot_->state) && snapshot_->origin_qpc != 0 && snapshot_->elapsed_us > 0)
+        else if (engine::IsTerminal(snapshot->state) && snapshot->origin_qpc != 0 && snapshot->elapsed_us > 0)
         {
             state += L" after " + elapsed + L" s";
         }
@@ -1036,11 +1035,7 @@ void MainWindow::Revalidate()
 void MainWindow::OnConfigChanged(bool structural)
 {
     Revalidate();
-    if (snapshot_ && !run_.controller().busy())
-    {
-        results_stale_ = true;
-    }
-    table_.SetData(&config_, results_stale_ ? nullptr : snapshot_);
+    table_.SetData(&config_, run_.ConfigEdited());
     if (structural)
     {
         table_.RefreshAll();
@@ -1086,7 +1081,7 @@ void MainWindow::ShowDetails(int row)
         return;
     }
     auto window = std::make_unique<DetailsWindow>(key);
-    if (!window->Open(hwnd_, DetailsContentOf(static_cast<size_t>(row))))
+    if (!window->Open(hwnd_, run_.DetailsOf(config_.threads[static_cast<size_t>(row)], key)))
     {
         ShowError(hwnd_, L"Details", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
         return;
@@ -1101,17 +1096,6 @@ void MainWindow::ShowDetails(int row)
     details_.push_back(std::move(window));
 }
 
-DetailsContent MainWindow::DetailsContentOf(size_t index) const
-{
-    const auto found = std::ranges::find(run_keys_, thread_keys_[index]);
-    const size_t run_index = static_cast<size_t>(found - run_keys_.begin());
-    if (!snapshot_ || found == run_keys_.end() || run_index >= snapshot_->threads.size() || run_index >= run_config_.threads.size())
-    {
-        return {&config_.threads[index]};
-    }
-    return {results_stale_ ? &run_config_.threads[run_index] : &config_.threads[index], snapshot_.get(), &snapshot_->threads[run_index]};
-}
-
 void MainWindow::UpdateDetails()
 {
     std::erase_if(details_, [](const auto& window) { return !window->hwnd(); });
@@ -1123,37 +1107,9 @@ void MainWindow::UpdateDetails()
             DestroyWindow(window->hwnd());
             continue;
         }
-        window->Show(DetailsContentOf(static_cast<size_t>(row - thread_keys_.begin())));
+        window->Show(run_.DetailsOf(config_.threads[static_cast<size_t>(row - thread_keys_.begin())], *row));
     }
     std::erase_if(details_, [](const auto& window) { return !window->hwnd(); });
-}
-
-std::wstring MainWindow::RunTipText() const
-{
-    if (!snapshot_ || snapshot_->run_id.empty())
-    {
-        return {};
-    }
-    const engine::RunSnapshot& run = *snapshot_;
-    std::wstring text = L"Run " + run.run_id;
-    if (!run.started_utc.empty())
-    {
-        text += L"\nStarted " + run.started_utc + (run.ended_utc.empty() ? L"" : L", ended " + run.ended_utc) + L" (UTC)";
-    }
-    text += L"\nSample interval " + std::to_wstring(run.sample_interval_ms) + L" ms";
-    if (run.last_sample_interval_us)
-    {
-        text += L", last " + win32ui::FormatFixed(static_cast<double>(*run.last_sample_interval_us) / 1000.0, 1) + L" ms";
-    }
-    if (run.failure)
-    {
-        text += L"\nFailed: " + run.failure->Describe();
-    }
-    if (results_stale_)
-    {
-        text += L"\nThe config changed after this run, the table shows no results, Details keep the run's values";
-    }
-    return text;
 }
 
 bool MainWindow::PreTranslate(MSG* message)
@@ -1435,23 +1391,18 @@ void MainWindow::StartRun()
     RefreshEnvironment();
     platform::Environment environment = platform::QueryEnvironment();
     engine::RunConfig config = config_;
-    const platform::Status status = run_.controller().Start(config, environment_.topology, std::move(environment));
-    if (!status)
+    const auto generation = run_.Start(std::move(config), thread_keys_, environment_.topology, std::move(environment));
+    if (!generation)
     {
-        ShowError(hwnd_, L"Start run", L"The run could not be started.", status.error());
+        ShowError(hwnd_, L"Start run", L"The run could not be started.", generation.error());
         return;
     }
-    run_config_ = std::move(config);
-    run_keys_ = thread_keys_;
-    [[maybe_unused]] const uint64_t generation = run_.CommitGeneration();
-    results_stale_ = false;
-    snapshot_.reset();
     // mailbox keeps the newest snapshot if notification is lost
     SetTimer(hwnd_, kPollTimer, 250, nullptr);
     // pauses idle sampling, its handles and cpu history would span the run
     SampleOtherThreads();
 #if defined(THREAD_SIM_DEV)
-    perf_.Event("start_request", ElapsedMs(start), "generation", static_cast<long long>(generation));
+    perf_.Event("start_request", ElapsedMs(start), "generation", static_cast<long long>(generation.value()));
 #endif
     UpdateCommandStates();
     UpdateStatus();
@@ -1459,25 +1410,18 @@ void MainWindow::StartRun()
 
 void MainWindow::OnSnapshotReady()
 {
-    // leaving the snapshot untaken suppresses notifications
-    const double since = ElapsedMs(last_apply_qpc_);
-    if (since >= kMinSnapshotApplyMs)
+    if (run_.ApplyDue(hwnd_))
     {
         OnSnapshot();
-    }
-    else if (!apply_timer_armed_)
-    {
-        apply_timer_armed_ = SetTimer(hwnd_, kApplyTimer, static_cast<UINT>(kMinSnapshotApplyMs - since) + 1, nullptr) != 0;
     }
 }
 
 void MainWindow::OnSnapshot()
 {
     const int64_t start = win32ui::QpcClock::Now();
-    last_apply_qpc_ = start;
+    bool was_final;
     bool wrong_generation;
-    std::shared_ptr<const engine::RunSnapshot> snapshot = run_.TakeLatest(wrong_generation);
-    if (!snapshot)
+    if (!run_.ApplyLatest(start, was_final, wrong_generation))
     {
 #if defined(THREAD_SIM_DEV)
         if (wrong_generation)
@@ -1487,24 +1431,18 @@ void MainWindow::OnSnapshot()
 #endif
         return;
     }
-    if (snapshot->sequence <= (snapshot_ ? snapshot_->sequence : 0))
+    table_.SetData(&config_, run_.snapshot());
+    if (settings_.show_all_threads && run_.snapshot()->other_threads)
     {
-        return;
+        table_.SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>>(run_.snapshot(), &*run_.snapshot()->other_threads));
     }
-    const bool was_final = snapshot_ && engine::IsTerminal(snapshot_->state);
-    snapshot_ = std::move(snapshot);
-    table_.SetData(&config_, snapshot_);
-    if (settings_.show_all_threads && snapshot_->other_threads)
+    if (settings_.show_all_threads && run_.snapshot()->other_threads_error)
     {
-        table_.SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>>(snapshot_, &*snapshot_->other_threads));
-    }
-    if (settings_.show_all_threads && snapshot_->other_threads_error)
-    {
-        SetStatusMessage(L"The other threads could not be sampled: " + snapshot_->other_threads_error->Describe());
+        SetStatusMessage(L"The other threads could not be sampled: " + run_.snapshot()->other_threads_error->Describe());
     }
     table_.RefreshVisible();
     UpdateDetails();
-    if (engine::IsTerminal(snapshot_->state) && !was_final)
+    if (engine::IsTerminal(run_.snapshot()->state) && !was_final)
     {
         OnRunFinished();
     }
@@ -1514,7 +1452,7 @@ void MainWindow::OnSnapshot()
     ++snapshots_applied_;
     const double elapsed = ElapsedMs(start);
     snapshot_apply_max_ms_ = std::max(snapshot_apply_max_ms_, elapsed);
-    perf_.Event("snapshot_apply", elapsed, "rows", static_cast<long long>(snapshot_->threads.size()));
+    perf_.Event("snapshot_apply", elapsed, "rows", static_cast<long long>(run_.snapshot()->threads.size()));
 #endif
 }
 
@@ -1533,9 +1471,9 @@ void MainWindow::OnRunFinished()
     {
         SampleOtherThreads();
     }
-    if (!close_pending_ && snapshot_->state == engine::RunState::kFailed && snapshot_->failure)
+    if (!close_pending_ && run_.snapshot()->state == engine::RunState::kFailed && run_.snapshot()->failure)
     {
-        SetStatusMessage(L"Run failed: " + snapshot_->failure->Describe());
+        SetStatusMessage(L"Run failed: " + run_.snapshot()->failure->Describe());
         // avoid running a modal loop while applying the snapshot
         const auto generation = static_cast<LPARAM>(run_.generation());
         if (!PostMessageW(hwnd_, kRunFailedMessage, 0, generation))
@@ -1545,7 +1483,7 @@ void MainWindow::OnRunFinished()
     }
     else if (!close_pending_)
     {
-        SetStatusMessage(L"Run " + snapshot_->run_id + L" completed");
+        SetStatusMessage(L"Run " + run_.snapshot()->run_id + L" completed");
     }
 }
 
@@ -1672,30 +1610,18 @@ bool MainWindow::ThreadSettingEditable(const std::vector<uint32_t>& selected) co
     return std::ranges::all_of(selected, [&](uint32_t thread) { return thread < config_.threads.size(); });
 }
 
-bool MainWindow::RunLive() const
-{
-    return snapshot_ && (snapshot_->state == engine::RunState::kStarting || snapshot_->state == engine::RunState::kActive);
-}
-
 bool MainWindow::ThreadPolicyEditable(const std::vector<uint32_t>& selected) const
 {
     if (!run_.controller().busy())
     {
         return ThreadSettingEditable(selected);
     }
-    // live changes use config order at start, independent of table sorting
-    if (selected.empty() || !RunLive() || config_.threads.size() != run_config_.threads.size())
-    {
-        return false;
-    }
-    return std::ranges::all_of(selected, [&](uint32_t thread) {
-        return thread < run_config_.threads.size() && run_config_.threads[thread].active;
-    });
+    return run_.LivePolicyEditable(config_.threads.size(), selected);
 }
 
 void MainWindow::ApplyLivePolicy(const std::vector<uint32_t>& threads)
 {
-    if (!RunLive())
+    if (!run_.live())
     {
         return;
     }
@@ -1810,7 +1736,7 @@ void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int c
     options.title = (command == cmd::kThreadAffinity ? L"Affinity of " : command == cmd::kThreadCpuSets ? L"CPU Sets of "
                                                                                                         : L"Ideal processor of ") +
                     scope;
-    options.run_live = [this] { return RunLive(); };
+    options.run_live = [this] { return run_.live(); };
     PickerSelection initial;
     initial.group = current.group_affinity.group;
     initial.mask = current.mode == engine::AffinityMode::kGroupAffinity ? current.group_affinity.mask : 0;
@@ -1970,7 +1896,7 @@ void MainWindow::SetProcessPriorityClass(DWORD priority_class)
     platform::Result<DWORD> applied = priority_class;
     const auto apply = [&] { return platform::SetProcessPriorityClassValue(priority_class, &applied); };
     const auto value = [&] { return applied ? platform::PriorityClassLabel(applied.value()) : L"Unknown, " + applied.error().Describe(); };
-    const platform::Status status = RunLive() ? run_.controller().ApplyProcessChange(L"priority_class", value, apply) : apply();
+    const platform::Status status = run_.live() ? run_.controller().ApplyProcessChange(L"priority_class", value, apply) : apply();
     if (!status)
     {
         ShowError(hwnd_, L"Priority Class", L"The priority class could not be set.", status.error());
@@ -2023,7 +1949,7 @@ void MainWindow::EditProcessPlacement(int command)
             return;
         }
         const auto apply = [&] { return platform::SetProcessAffinity(mask); };
-        status = RunLive() ? run_.controller().ApplyProcessChange(L"process_affinity", [&] { return platform::DescribeGroupAffinity(current->group, mask); }, apply) : apply();
+        status = run_.live() ? run_.controller().ApplyProcessChange(L"process_affinity", [&] { return platform::DescribeGroupAffinity(current->group, mask); }, apply) : apply();
     }
     else
     {
@@ -2035,7 +1961,7 @@ void MainWindow::EditProcessPlacement(int command)
             return;
         }
         const auto apply = [&] { return platform::SetProcessDefaultCpuSetIds(ids); };
-        status = RunLive() ? run_.controller().ApplyProcessChange(L"process_default_cpu_sets", [&] { return DescribeCpuSetIds(ids); }, apply) : apply();
+        status = run_.live() ? run_.controller().ApplyProcessChange(L"process_default_cpu_sets", [&] { return DescribeCpuSetIds(ids); }, apply) : apply();
     }
     if (!status)
     {

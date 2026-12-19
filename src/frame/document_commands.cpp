@@ -177,11 +177,11 @@ bool MainWindow::SaveDocument(bool save_as)
 
 void MainWindow::ExportResults()
 {
-    if (!snapshot_ || !engine::IsTerminal(snapshot_->state))
+    if (!run_.snapshot() || !engine::IsTerminal(run_.snapshot()->state))
     {
         return;
     }
-    const std::wstring suggested = L"thread-sim-" + snapshot_->run_id + L".csv";
+    const std::wstring suggested = L"thread-sim-" + run_.snapshot()->run_id + L".csv";
     static constexpr COMDLG_FILTERSPEC kResultsFilter[] = {{L"CSV results (*.csv)", L"*.csv"}, {L"All files", L"*.*"}};
     const auto chosen = FileDialog(hwnd_, true, L"Export results", kResultsFilter, suggested, settings_.last_directory);
     if (!chosen)
@@ -217,8 +217,8 @@ void MainWindow::ExportResults()
         }
     }
     engine::ExportInput input;
-    input.config = &run_config_;
-    input.snapshot = snapshot_.get();
+    input.config = &run_.run_config();
+    input.snapshot = run_.snapshot().get();
     input.app_version = THREAD_SIM_VERSION_TEXT;
     const auto exported = engine::ExportResults(base, input);
     if (!exported)

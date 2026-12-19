@@ -27,11 +27,6 @@
 #include <string_view>
 #include <vector>
 
-namespace thread_sim::engine
-{
-struct RunSnapshot;
-}
-
 namespace thread_sim::frame
 {
 
@@ -106,8 +101,6 @@ class MainWindow final
     void ResetThreadKeys();
     void ShowDetails(int row);
     void UpdateDetails();
-    DetailsContent DetailsContentOf(size_t index) const;
-    std::wstring RunTipText() const;
     void OnSnapshotReady();
     void OnSnapshot();
     void OnRunFinished();
@@ -131,7 +124,6 @@ class MainWindow final
     void RenameThread(int thread, std::wstring name);
     bool ThreadSettingEditable(const std::vector<uint32_t>& selected) const;
     bool ThreadPolicyEditable(const std::vector<uint32_t>& selected) const;
-    bool RunLive() const;
     void ApplyLivePolicy(const std::vector<uint32_t>& threads);
     void FocusFirstIssue();
     void ShowContextMenu(POINT screen);
@@ -175,7 +167,6 @@ class MainWindow final
     engine::RunConfig config_;
     // keys follow config_ threads through reorders so earlier results stay with their thread
     std::vector<uint64_t> thread_keys_;
-    std::vector<uint64_t> run_keys_;
     uint64_t next_thread_key_ = 1;
     engine::RunConfig saved_config_;
     std::wstring document_path_;
@@ -183,11 +174,6 @@ class MainWindow final
 
     RunSession run_;
     engine::ProcessThreadSampler other_sampler_;
-    engine::RunConfig run_config_;
-    std::shared_ptr<const engine::RunSnapshot> snapshot_;
-    int64_t last_apply_qpc_ = 0;
-    bool apply_timer_armed_ = false;
-    bool results_stale_ = false;
     bool close_retry_ = false;
     bool close_pending_ = false;
     bool selection_update_pending_ = false;
