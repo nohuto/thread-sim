@@ -38,6 +38,7 @@
 
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <shtypes.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -523,80 +524,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             return 0;
         }
     case WM_NOTIFY:
-        {
-            auto* header = reinterpret_cast<NMHDR*>(lparam);
-            LRESULT result = 0;
-            if (table_.OnNotify(header, &result))
-            {
-                return result;
-            }
-            if (header->hwndFrom == table_.hwnd() && (header->code == LVN_ITEMCHANGED || header->code == LVN_ODSTATECHANGED))
-            {
-                UINT changed = 0;
-                if (header->code == LVN_ITEMCHANGED)
-                {
-                    const auto* change = reinterpret_cast<NMLISTVIEW*>(lparam);
-                    changed = (change->uChanged & LVIF_STATE) ? change->uOldState ^ change->uNewState : 0;
-                }
-                else
-                {
-                    const auto* change = reinterpret_cast<NMLVODSTATECHANGE*>(lparam);
-                    changed = change->uOldState ^ change->uNewState;
-                }
-                if ((changed & (LVIS_SELECTED | LVIS_FOCUSED)) && !selection_update_pending_ && PostMessageW(hwnd_, kSelectionMessage, 0, 0))
-                {
-                    selection_update_pending_ = true;
-                }
-                return 0;
-            }
-            if (header->hwndFrom == table_.hwnd() && header->code == NM_DBLCLK)
-            {
-                if (const int thread = table_.ThreadAt(reinterpret_cast<NMITEMACTIVATE*>(lparam)->iItem); thread >= 0)
-                {
-                    ShowDetails(thread);
-                }
-                return 0;
-            }
-            if (header->hwndFrom == table_.hwnd() && header->code == LVN_BEGINLABELEDITW)
-            {
-                const int thread = table_.ThreadAt(reinterpret_cast<NMLVDISPINFOW*>(lparam)->item.iItem);
-                const bool allowed = thread >= 0 && !controller_->busy();
-                if (allowed)
-                {
-                    if (HWND edit = ListView_GetEditControl(table_.hwnd()))
-                    {
-                        SetWindowTextW(edit, config_.threads[static_cast<size_t>(thread)].name.c_str());
-                        SendMessageW(edit, EM_SETSEL, 0, -1);
-                        SendMessageW(edit, EM_LIMITTEXT, engine::kMaxNameLength, 0);
-                        win32ui::AddSelectAllShortcut(edit);
-                    }
-                }
-                return allowed ? FALSE : TRUE;
-            }
-            if (header->hwndFrom == table_.hwnd() && header->code == LVN_ENDLABELEDITW)
-            {
-                const auto* edit = reinterpret_cast<NMLVDISPINFOW*>(lparam);
-                if (edit->item.pszText)
-                {
-                    RenameThread(table_.ThreadAt(edit->item.iItem), edit->item.pszText);
-                }
-                return FALSE;
-            }
-            if (LRESULT toolbar_result = 0; win32ui::ToolbarNotify(header, &toolbar_result))
-            {
-                return toolbar_result;
-            }
-            if (header->hwndFrom == status_ && header->code == NM_DBLCLK)
-            {
-                const auto* click = reinterpret_cast<NMMOUSE*>(lparam);
-                if (click->dwItemSpec == 3)
-                {
-                    FocusFirstIssue();
-                }
-                return 0;
-            }
-            break;
-        }
+        return OnNotify(wparam, lparam);
     case WM_CONTEXTMENU:
         if (reinterpret_cast<HWND>(wparam) == table_.hwnd())
         {
@@ -736,6 +664,82 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         break;
     }
     return DefWindowProcW(hwnd_, message, wparam, lparam);
+}
+
+LRESULT MainWindow::OnNotify(WPARAM wparam, LPARAM lparam)
+{
+    auto* header = reinterpret_cast<NMHDR*>(lparam);
+    LRESULT result = 0;
+    if (table_.OnNotify(header, &result))
+    {
+        return result;
+    }
+    if (header->hwndFrom == table_.hwnd() && (header->code == LVN_ITEMCHANGED || header->code == LVN_ODSTATECHANGED))
+    {
+        UINT changed = 0;
+        if (header->code == LVN_ITEMCHANGED)
+        {
+            const auto* change = reinterpret_cast<NMLISTVIEW*>(lparam);
+            changed = (change->uChanged & LVIF_STATE) ? change->uOldState ^ change->uNewState : 0;
+        }
+        else
+        {
+            const auto* change = reinterpret_cast<NMLVODSTATECHANGE*>(lparam);
+            changed = change->uOldState ^ change->uNewState;
+        }
+        if ((changed & (LVIS_SELECTED | LVIS_FOCUSED)) && !selection_update_pending_ && PostMessageW(hwnd_, kSelectionMessage, 0, 0))
+        {
+            selection_update_pending_ = true;
+        }
+        return 0;
+    }
+    if (header->hwndFrom == table_.hwnd() && header->code == NM_DBLCLK)
+    {
+        if (const int thread = table_.ThreadAt(reinterpret_cast<NMITEMACTIVATE*>(lparam)->iItem); thread >= 0)
+        {
+            ShowDetails(thread);
+        }
+        return 0;
+    }
+    if (header->hwndFrom == table_.hwnd() && header->code == LVN_BEGINLABELEDITW)
+    {
+        const int thread = table_.ThreadAt(reinterpret_cast<NMLVDISPINFOW*>(lparam)->item.iItem);
+        const bool allowed = thread >= 0 && !controller_->busy();
+        if (allowed)
+        {
+            if (HWND edit = ListView_GetEditControl(table_.hwnd()))
+            {
+                SetWindowTextW(edit, config_.threads[static_cast<size_t>(thread)].name.c_str());
+                SendMessageW(edit, EM_SETSEL, 0, -1);
+                SendMessageW(edit, EM_LIMITTEXT, engine::kMaxNameLength, 0);
+                win32ui::AddSelectAllShortcut(edit);
+            }
+        }
+        return allowed ? FALSE : TRUE;
+    }
+    if (header->hwndFrom == table_.hwnd() && header->code == LVN_ENDLABELEDITW)
+    {
+        const auto* edit = reinterpret_cast<NMLVDISPINFOW*>(lparam);
+        if (edit->item.pszText)
+        {
+            RenameThread(table_.ThreadAt(edit->item.iItem), edit->item.pszText);
+        }
+        return FALSE;
+    }
+    if (LRESULT toolbar_result = 0; win32ui::ToolbarNotify(header, &toolbar_result))
+    {
+        return toolbar_result;
+    }
+    if (header->hwndFrom == status_ && header->code == NM_DBLCLK)
+    {
+        const auto* click = reinterpret_cast<NMMOUSE*>(lparam);
+        if (click->dwItemSpec == 3)
+        {
+            FocusFirstIssue();
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd_, WM_NOTIFY, wparam, lparam);
 }
 
 bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) const

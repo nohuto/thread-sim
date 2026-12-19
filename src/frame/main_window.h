@@ -78,6 +78,7 @@ class MainWindow final : public engine::NotificationSink
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
     static LRESULT CALLBACK TableProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data);
     LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
+    LRESULT OnNotify(WPARAM wparam, LPARAM lparam);
     bool AttachTable(HWND list);
     bool InModalLoop() const;
     bool InputBlocked() const;

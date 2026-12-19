@@ -13,6 +13,8 @@
 #include <win32ui/system/paths.h>
 #include <win32ui/theme/preset_editor.h>
 
+#include <shtypes.h>
+
 namespace thread_sim::frame
 {
 
