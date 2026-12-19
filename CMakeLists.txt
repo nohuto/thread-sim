@@ -45,7 +45,10 @@ target_compile_definitions(thread-sim PRIVATE
 )
 target_include_directories(thread-sim PRIVATE "${PROJECT_SOURCE_DIR}/resources")
 target_link_libraries(thread-sim PRIVATE thread_sim_frame)
-target_link_options(thread-sim PRIVATE /MANIFEST:NO /DEPENDENTLOADFLAG:0x800)
+target_link_options(thread-sim PRIVATE /MANIFEST:NO)
+if (NOT CMAKE_CXX_FLAGS MATCHES "/fsanitize=address")
+    target_link_options(thread-sim PRIVATE /DEPENDENTLOADFLAG:0x800)
+endif()
 set_property(TARGET thread-sim PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 
 if (THREAD_SIM_DEV AND EXISTS "${PROJECT_SOURCE_DIR}/tests/unit/CMakeLists.txt")
