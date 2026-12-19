@@ -122,7 +122,6 @@ void DetailsWindow::OnLayout(int width, int height)
     // bottom margin leaves room for the size grip
     const int bottom = height - std::max(margin, win32ui::SystemMetricForDpi(SM_CYHSCROLL, dpi()));
     win32ui::Place(list_, margin, margin, std::max(0, width - 2 * margin), std::max(Px(60), bottom - margin));
-    // after a dpi change the widths were measured in the old font
     if (wanted_dpi_ && wanted_dpi_ != dpi())
     {
         MeasureColumns(false);
