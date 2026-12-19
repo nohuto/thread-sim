@@ -14,6 +14,7 @@
 #include <win32ui/list_view/sort.h>
 #include <win32ui/system/strings.h>
 #include <win32ui/system_api.h>
+#include <win32ui/theme/palette.h>
 #include <win32ui/theme/theme.h>
 #include <win32ui/window_metrics.h>
 

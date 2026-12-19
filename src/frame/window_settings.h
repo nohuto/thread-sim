@@ -5,7 +5,7 @@
 
 #include "platform/error.h"
 
-#include <win32ui/theme/theme.h>
+#include <win32ui/theme/palette.h>
 
 #include <string>
 #include <vector>
