@@ -81,7 +81,11 @@ class PickerDialog final : public win32ui::DialogWindow
         {
             SetWindowLongPtrW(list_, GWL_STYLE, GetWindowLongPtrW(list_, GWL_STYLE) | LVS_SINGLESEL);
         }
-        win32ui::SetupDialogList(list_, nullptr, multi ? LVS_EX_CHECKBOXES : 0, PickerColumns());
+        if (!win32ui::SetupDialogList(list_, nullptr, multi ? LVS_EX_CHECKBOXES : 0, PickerColumns()))
+        {
+            End(-1);
+            return;
+        }
         select_all_ = keep(IDC_PICKER_SELECT_ALL, multi);
         clear_ = keep(IDC_PICKER_CLEAR, multi || options_.mode == PickerMode::kSingleProcessor);
         ok_ = GetDlgItem(hwnd(), IDOK);

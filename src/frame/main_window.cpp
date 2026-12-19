@@ -291,7 +291,7 @@ bool MainWindow::TakeDeferred(MSG* message)
     return true;
 }
 
-bool MainWindow::FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* result)
+bool MainWindow::FilterInput(HWND target, UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result)
 {
     const bool run_failed = target == hwnd_ && message == kRunFailedMessage;
     if (!InputBlocked() && !(run_failed && close_retry_))
@@ -333,7 +333,7 @@ bool MainWindow::FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* 
     }
     if (message == WM_COMMAND)
     {
-        return !lparam || (target != table_.hwnd() && GetDlgCtrlID(target) != IDC_DETAILS_LIST);
+        return (target != table_.hwnd() && GetDlgCtrlID(target) != IDC_DETAILS_LIST) || !win32ui::IsListGridCommand(target, wparam, lparam);
     }
     const bool key = message >= WM_KEYFIRST && message <= WM_KEYLAST;
     const bool mouse = (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) || (message >= WM_NCMOUSEMOVE && message <= WM_NCXBUTTONDBLCLK);
@@ -383,7 +383,7 @@ void MainWindow::CancelModal()
 
 LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
 {
-    if (LRESULT result = 0; FilterInput(hwnd_, message, lparam, &result))
+    if (LRESULT result = 0; FilterInput(hwnd_, message, wparam, lparam, &result))
     {
         return result;
     }
@@ -1170,7 +1170,7 @@ bool MainWindow::PreTranslate(MSG* message)
     {
         return false;
     }
-    if (LRESULT result = 0; FilterInput(message->hwnd, message->message, message->lParam, &result))
+    if (LRESULT result = 0; FilterInput(message->hwnd, message->message, message->wParam, message->lParam, &result))
     {
         return true;
     }

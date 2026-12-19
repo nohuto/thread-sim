@@ -100,7 +100,11 @@ void DetailsWindow::OnCreate()
     {
         columns.push_back({title, 150, 150});
     }
-    win32ui::SetupDialogList(list_, nullptr, 0, std::move(columns));
+    if (!win32ui::SetupDialogList(list_, nullptr, 0, std::move(columns)))
+    {
+        End(-1);
+        return;
+    }
     // measure the rows before centering the dialog
     if (opening_)
     {

@@ -83,7 +83,7 @@ class MainWindow final : public engine::NotificationSink
     bool InModalLoop() const;
     bool InputBlocked() const;
     void OnEnable(HWND owner, bool enabled);
-    bool FilterInput(HWND target, UINT message, LPARAM lparam, LRESULT* result);
+    bool FilterInput(HWND target, UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result);
     void CancelModal();
 
     bool CreateChildren();

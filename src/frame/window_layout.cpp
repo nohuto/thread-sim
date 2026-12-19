@@ -51,7 +51,7 @@ LRESULT CALLBACK MainWindow::TableProc(HWND hwnd, UINT message, WPARAM wparam, L
     {
         SendMessageW(window->hwnd_, message, wparam, reinterpret_cast<LPARAM>(GetAncestor(hwnd, GA_ROOT)));
     }
-    else if (LRESULT result = 0; window->FilterInput(hwnd, message, lparam, &result))
+    else if (LRESULT result = 0; window->FilterInput(hwnd, message, wparam, lparam, &result))
     {
         return result;
     }
