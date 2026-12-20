@@ -1,0 +1,29 @@
+name: Update WinGet
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  winget:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: windows-latest
+    steps:
+      - name: Sync fork
+        run: gh repo sync nohuto/winget-pkgs -b master
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+
+      - name: Submit release to WinGet
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          NOTES: ${{ github.event.release.html_url }}
+        run: |
+          $version = $env:TAG.TrimStart('vV')
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          .\wingetcreate.exe update nohuto.ThreadSim --version $version `
+            --urls "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/thread-sim-Setup-$version-x64.exe" `
+            --release-notes-url $env:NOTES --submit --no-open
