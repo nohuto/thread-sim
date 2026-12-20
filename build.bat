@@ -10,7 +10,9 @@ set "OUT=build\x64-release\Release"
 for /f "delims=" %%v in ('powershell -NoProfile -Command "(Get-Item '%OUT%\thread-sim.exe').VersionInfo.FileVersion"') do set "VERSION=%%v"
 set "ZIP=build\dist\thread-sim-Portable-%VERSION%-x64.zip"
 if exist "%OUT%\thread-sim.exe.sig" del "%OUT%\thread-sim.exe.sig"
+if exist "%OUT%\thread-sim.exe.sig" exit /b 1
 if exist "%ZIP%.sig" del "%ZIP%.sig"
+if exist "%ZIP%.sig" exit /b 1
 powershell -NoProfile -ExecutionPolicy Bypass -File sign.ps1 "%OUT%\thread-sim.exe" || exit /b 1
 if exist "%OUT%\examples" rmdir /s /q "%OUT%\examples"
 xcopy /i /q /y assets\examples\*.jsonc "%OUT%\examples\" >nul || exit /b 1
