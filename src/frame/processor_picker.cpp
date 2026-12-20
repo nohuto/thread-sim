@@ -174,6 +174,7 @@ class PickerDialog final : public win32ui::DialogWindow
                 if (id == IDC_PICKER_CLEAR)
                 {
                     selection_.selected_cpu_set_ids.clear();
+                    cleared_ = true;
                 }
                 if (options_.mode == PickerMode::kSingleProcessor)
                 {
@@ -407,7 +408,8 @@ class PickerDialog final : public win32ui::DialogWindow
             const bool can_clear = !live_ && (count || options_.has_ideal);
             EnableWindow(list_, count != 0);
             EnableWindow(clear_, can_clear);
-            complete = selection_.has_processor || can_clear;
+            // a filtered list can open without the current ideal, ok must not clear it unasked
+            complete = selection_.has_processor || (can_clear && (cleared_ || !options_.has_ideal));
         }
         EnableWindow(ok_, complete);
         return complete;
@@ -441,6 +443,7 @@ class PickerDialog final : public win32ui::DialogWindow
     HWND cancel_ = nullptr;
     bool updating_ = false;
     bool live_ = false;
+    bool cleared_ = false;
     win32ui::TextRows cells_;
     std::vector<size_t> source_;
     int sort_column_ = -1;
