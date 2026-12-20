@@ -238,7 +238,7 @@ class ConfigParser
     }
 
     template <typename Enum>
-    bool Key(Enum* out, bool (*parse)(std::wstring_view, Enum*), const wchar_t* what)
+    bool Key(Enum* out, bool (*parse)(std::wstring_view, Enum*), std::wstring_view what)
     {
         std::wstring key;
         if (!reader_.String(&key, 64))
@@ -247,7 +247,7 @@ class ConfigParser
         }
         if (!parse(key, out))
         {
-            return reader_.Fail(L"Unknown " + std::wstring(what) + L" \"" + key + L"\".");
+            return reader_.Fail(std::wstring(L"Unknown ").append(what).append(L" \"").append(key).append(L"\"."));
         }
         return true;
     }

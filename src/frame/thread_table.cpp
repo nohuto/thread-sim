@@ -213,8 +213,8 @@ void ThreadTable::SetOtherThreads(std::shared_ptr<const std::vector<engine::Othe
 {
     if (!others_moved_)
     {
-        constexpr auto id = &engine::OtherThreadSnapshot::thread_id;
-        if ((!others_) != (!threads) || (threads && !std::ranges::equal(*threads, *others_, {}, id, id)))
+        constexpr auto kThreadId = &engine::OtherThreadSnapshot::thread_id;
+        if ((!others_) != (!threads) || (threads && !std::ranges::equal(*threads, *others_, {}, kThreadId, kThreadId)))
         {
             KeepOtherSelection();
             others_moved_ = true;

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <iterator>
 #include <set>
+#include <string_view>
 #include <unordered_map>
 
 namespace thread_sim::engine
@@ -34,7 +35,7 @@ bool RestrictedAffinity(const platform::ProcessSettings& process)
 }
 
 // listing every distinct id could put thousands of entries in one message
-void AddCpuSetIssue(ValidationResult& out, int thread, const std::set<uint32_t>& ids, const wchar_t* one, const wchar_t* many, IssueSeverity severity)
+void AddCpuSetIssue(ValidationResult& out, int thread, const std::set<uint32_t>& ids, std::wstring_view one, std::wstring_view many, IssueSeverity severity)
 {
     if (ids.empty())
     {
@@ -44,11 +45,13 @@ void AddCpuSetIssue(ValidationResult& out, int thread, const std::set<uint32_t>&
     std::wstring text;
     if (ids.size() == 1)
     {
-        text = L"CPU Set " + first + one;
+        text = L"CPU Set " + first;
+        text.append(one);
     }
     else
     {
-        text = L"CPU Sets " + first + L" and " + std::to_wstring(ids.size() - 1) + L" more" + many;
+        text = L"CPU Sets " + first + L" and " + std::to_wstring(ids.size() - 1) + L" more";
+        text.append(many);
     }
     AddIssue(out, thread, Field::kSelectedCpuSets, std::move(text), severity);
 }

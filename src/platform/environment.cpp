@@ -13,7 +13,6 @@
 #include <intrin.h>
 
 #include <algorithm>
-#include <cstdio>
 
 namespace thread_sim::platform
 {

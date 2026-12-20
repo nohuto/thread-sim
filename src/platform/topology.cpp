@@ -485,7 +485,7 @@ uint64_t RangeMask(unsigned first, unsigned last) noexcept
 template <typename T = std::byte, typename Query>
 Result<std::vector<T>> QueryRecords(std::wstring_view operation, Query query)
 {
-    constexpr bool ids = std::is_same_v<T, ULONG>;
+    constexpr bool kIsIdQuery = std::is_same_v<T, ULONG>;
     std::vector<T> buffer;
     for (int attempt = 0; attempt < kQueryAttempts; ++attempt)
     {
@@ -494,7 +494,7 @@ Result<std::vector<T>> QueryRecords(std::wstring_view operation, Query query)
         {
             if (length > buffer.size())
             {
-                return InternalError(operation, ids ? L"Returned count exceeds the buffer." : L"Returned length exceeds the buffer.");
+                return InternalError(operation, kIsIdQuery ? L"Returned count exceeds the buffer." : L"Returned length exceeds the buffer.");
             }
             buffer.resize(length);
             return buffer;
@@ -506,7 +506,7 @@ Result<std::vector<T>> QueryRecords(std::wstring_view operation, Query query)
         }
         buffer.resize(length);
     }
-    return InternalError(operation, ids ? L"Required count kept growing across retries." : L"Required size kept growing across retries.");
+    return InternalError(operation, kIsIdQuery ? L"Required count kept growing across retries." : L"Required size kept growing across retries.");
 }
 
 } // namespace

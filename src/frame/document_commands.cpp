@@ -14,7 +14,6 @@
 #include <win32ui/dialog/file_dialog.h>
 #include <win32ui/dialog/message_dialog.h>
 #include <win32ui/system/paths.h>
-#include <win32ui/system/strings.h>
 
 namespace thread_sim::frame
 {
