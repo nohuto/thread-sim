@@ -3,7 +3,6 @@
 
 #include "engine/run_controller.h"
 
-#include "engine/results_export.h"
 #include "engine/validation.h"
 #include "platform/process_settings.h"
 #include "platform/topology.h"
@@ -18,6 +17,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <exception>
+#include <iterator>
 
 namespace thread_sim::engine
 {
@@ -140,16 +140,17 @@ void RunContext::Publish(RunSnapshot snapshot)
         std::lock_guard lock(policy_mutex_);
         if (final)
         {
-            published_changes_ = std::make_shared<const std::vector<LiveChange>>(std::move(live_changes_));
-            snapshot.older_changes = std::move(older_changes_);
+            published_changes_ = std::make_shared<const std::vector<LiveChange>>(std::make_move_iterator(live_changes_.begin()), std::make_move_iterator(live_changes_.end()));
+            live_changes_.clear();
         }
         else if (!published_changes_)
         {
             // only the final export needs the whole log
-            const auto recent = std::span(live_changes_).last(std::min(live_changes_.size(), kMaxThreads));
-            published_changes_ = std::make_shared<const std::vector<LiveChange>>(recent.begin(), recent.end());
+            const auto first = live_changes_.end() - std::min(live_changes_.size(), kMaxThreads);
+            published_changes_ = std::make_shared<const std::vector<LiveChange>>(first, live_changes_.end());
         }
         snapshot.live_changes = published_changes_;
+        snapshot.live_changes_dropped = live_changes_dropped_;
         for (size_t index = 0; index < snapshot.threads.size(); ++index)
         {
             auto& thread = snapshot.threads[index];
@@ -246,20 +247,17 @@ void RunContext::RecordLiveChange(LiveChange change)
 void RunContext::AppendLiveChange(LiveChange change)
 {
     change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(win32ui::QpcClock::Now()) : 0;
-    if (change.thread_index && *change.thread_index < live_change_counts_.size() && live_change_counts_[*change.thread_index] < UINT32_MAX)
+    if (change.thread_index && *change.thread_index < live_change_counts_.size())
     {
         ++live_change_counts_[*change.thread_index];
     }
-    live_changes_.push_back(std::move(change));
-    if (live_changes_.size() == 2 * kMaxThreads)
+    constexpr size_t kMaxLiveChanges = 10'000;
+    if (live_changes_.size() == kMaxLiveChanges)
     {
-        if (!older_changes_)
-        {
-            older_changes_ = std::make_shared<LiveChangeLog>();
-        }
-        older_changes_->Append(std::span(live_changes_).first(kMaxThreads));
-        live_changes_.erase(live_changes_.begin(), live_changes_.begin() + kMaxThreads);
+        live_changes_.pop_front();
+        ++live_changes_dropped_;
     }
+    live_changes_.push_back(std::move(change));
     published_changes_.reset();
 }
 

@@ -531,7 +531,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         OnSnapshotReady();
         return 0;
     case WM_QUERYENDSESSION:
-        end_session_pending_ = close_pending_ || config_ == saved_config_;
+        end_session_pending_ = close_pending_ || (win32ui::ModalDepth() == 0 && config_ == saved_config_);
         return end_session_pending_;
     case WM_ENDSESSION:
         if (wparam)

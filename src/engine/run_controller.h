@@ -11,6 +11,7 @@
 #include <win32ui/handle_owner.h>
 
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -166,10 +167,10 @@ class RunContext
     std::shared_ptr<const RunSnapshot> last_;
     std::mutex policy_mutex_;
     std::vector<ThreadPolicyRequest> policy_requests_;
-    std::vector<LiveChange> live_changes_;
-    std::shared_ptr<LiveChangeLog> older_changes_;
+    std::deque<LiveChange> live_changes_;
+    uint64_t live_changes_dropped_ = 0;
     std::shared_ptr<const std::vector<LiveChange>> published_changes_;
-    std::vector<uint32_t> live_change_counts_;
+    std::vector<uint64_t> live_change_counts_;
     bool live_changes_closed_ = false;
 };
 

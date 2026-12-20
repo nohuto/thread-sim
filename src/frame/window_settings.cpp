@@ -178,6 +178,11 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
 
 platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& settings)
 {
+    // a run document can arrive here while another instance is open
+    if (auto current = LoadUiSettings(path); !current)
+    {
+        return std::move(current).error();
+    }
     win32ui::JsonWriter writer;
     writer.BeginObject();
     writer.String(L"format", kFormat);

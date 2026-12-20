@@ -1080,6 +1080,7 @@ class Execution
             }
         }
         uint64_t checksum = static_cast<uint64_t>(win32ui::QpcClock::Now()) ^ ((thread.index + 1) * 0x9E3779B97F4A7C15ull);
+        std::optional<uint64_t> last_worked;
         for (;;)
         {
             bool resumed = false;
@@ -1096,9 +1097,10 @@ class Execution
             if (!continuous || config.uses_shared_mutex)
             {
                 const auto decision = schedule.Next(now, expected);
-                if (!continuous)
+                if (!continuous && decision.missed)
                 {
-                    thread.counters.missed.fetch_add(decision.missed, std::memory_order_relaxed);
+                    const uint64_t missed = decision.missed - (last_worked == expected ? 1 : 0);
+                    thread.counters.missed.fetch_add(missed, std::memory_order_relaxed);
                 }
                 expected = decision.period;
                 if (!decision.work)
@@ -1128,7 +1130,6 @@ class Execution
             const std::optional<int64_t> work_end = !continuous || config.uses_shared_mutex ? std::optional(schedule.WorkEnd(period)) : std::nullopt;
             int64_t next_priority = window_start;
             bool realign = false;
-            bool worked = false;
             for (;;)
             {
                 bool inner_resumed = false;
@@ -1140,10 +1141,6 @@ class Execution
                 if (inner_resumed)
                 {
                     expected = schedule.Containing(now);
-                    if (worked && work_end && now >= *work_end)
-                    {
-                        expected = std::max(expected, period + 1);
-                    }
                     realign = true;
                     break;
                 }
@@ -1163,7 +1160,7 @@ class Execution
                 checksum = WorkloadBatch(checksum);
                 thread.counters.checksum.store(checksum, std::memory_order_relaxed);
                 thread.counters.batches.fetch_add(1, std::memory_order_relaxed);
-                worked = true;
+                last_worked = period;
             }
             if (!Release(thread, ownership))
             {
@@ -1172,7 +1169,7 @@ class Execution
             if (!realign)
             {
                 // for noncontinuous work a mutex wait can consume the whole work window
-                if (!continuous && !worked)
+                if (!continuous && last_worked != period)
                 {
                     thread.counters.missed.fetch_add(1, std::memory_order_relaxed);
                 }

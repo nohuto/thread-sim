@@ -6,10 +6,10 @@
 #include "platform/environment.h"
 #include "platform/error.h"
 
-#include <win32ui/handle_owner.h>
-
+#if defined(THREAD_SIM_DEV)
+#include <functional>
+#endif
 #include <optional>
-#include <span>
 #include <string>
 
 namespace thread_sim::platform
@@ -20,18 +20,8 @@ struct Topology;
 namespace thread_sim::engine
 {
 
-struct LiveChange;
 struct RunConfig;
 struct RunSnapshot;
-
-struct LiveChangeLog
-{
-    win32ui::UniqueFile file;
-    DWORD error = ERROR_SUCCESS;
-    size_t length = 0;
-
-    void Append(std::span<const LiveChange> changes);
-};
 
 struct ExportInput
 {
@@ -42,6 +32,9 @@ struct ExportInput
     std::wstring app_version;
     bool replace_csv = true;
     bool replace_json = true;
+#if defined(THREAD_SIM_DEV)
+    std::function<void(const std::wstring&)> before_csv_rename;
+#endif
 };
 
 std::wstring BuildThreadResultsCsv(const ExportInput& input);
