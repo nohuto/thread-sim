@@ -14,7 +14,7 @@ namespace thread_sim::engine
 struct ActivityConfig;
 struct ThreadSample;
 struct ThreadSnapshot;
-}
+} // namespace thread_sim::engine
 
 namespace thread_sim::platform
 {
@@ -33,4 +33,4 @@ std::wstring DescribeSampleValue(const engine::ThreadSample& sample, int64_t val
 std::wstring DescribeAffinityReadback(const platform::GroupAffinity& affinity);
 std::optional<uint32_t> ParseClamped(std::wstring_view text, uint32_t minimum, uint32_t maximum);
 
-}
+} // namespace thread_sim::frame

@@ -80,7 +80,7 @@ std::wstring RunningPriorityText(const engine::RunningPriority& priority, bool w
     return text;
 }
 
-}
+} // namespace
 
 bool DetailsWindow::Open(HWND owner, const DetailsContent& content)
 {
@@ -316,4 +316,4 @@ LRESULT DetailsWindow::OnNotify(NMHDR* header, bool* handled)
     return 0;
 }
 
-}
+} // namespace thread_sim::frame

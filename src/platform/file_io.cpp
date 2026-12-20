@@ -46,4 +46,4 @@ std::wstring DefaultDataDirectory()
     return local.empty() ? std::wstring() : win32ui::JoinPath(local, L"Noverse\\ThreadSim");
 }
 
-}
+} // namespace thread_sim::platform

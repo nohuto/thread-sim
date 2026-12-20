@@ -198,4 +198,4 @@ class MainWindow final
 #endif
 };
 
-}
+} // namespace thread_sim::frame

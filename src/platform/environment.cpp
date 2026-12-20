@@ -34,7 +34,7 @@ const PriorityClassInfo* FindPriorityClass(uint32_t priority_class)
     return name != std::end(kPriorityClasses) ? name : nullptr;
 }
 
-}
+} // namespace
 
 Environment QueryEnvironment()
 {
@@ -129,4 +129,4 @@ std::wstring PriorityClassLabel(uint32_t priority_class)
     return priority_class ? L"Class " + std::to_wstring(priority_class) : L"Unknown";
 }
 
-}
+} // namespace thread_sim::platform

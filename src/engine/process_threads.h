@@ -50,4 +50,4 @@ class ProcessThreadSampler
     std::vector<CachedThread> cache_;
 };
 
-}
+} // namespace thread_sim::engine

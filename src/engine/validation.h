@@ -12,7 +12,7 @@ namespace thread_sim::platform
 {
 struct ProcessSettings;
 struct Topology;
-}
+} // namespace thread_sim::platform
 
 namespace thread_sim::engine
 {
@@ -72,6 +72,7 @@ struct ActivityRelevance
     bool waitable_timer_kind = false;
     bool wake_source = false;
 };
+
 ActivityRelevance RelevanceOf(const ActivityConfig& activity, bool uses_shared_mutex);
 
-}
+} // namespace thread_sim::engine

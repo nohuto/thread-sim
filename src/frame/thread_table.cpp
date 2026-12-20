@@ -125,7 +125,7 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
     }
 }
 
-}
+} // namespace
 
 HWND ThreadTable::Create(HWND parent, int id)
 {
@@ -761,4 +761,4 @@ void ThreadTable::ResetColumns(UINT dpi)
     ApplyColumnOrder();
 }
 
-}
+} // namespace thread_sim::frame

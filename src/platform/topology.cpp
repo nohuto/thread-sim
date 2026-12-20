@@ -509,7 +509,7 @@ Result<std::vector<T>> QueryRecords(std::wstring_view operation, Query query)
     return InternalError(operation, ids ? L"Required count kept growing across retries." : L"Required size kept growing across retries.");
 }
 
-}
+} // namespace
 
 Result<std::vector<uint32_t>> QueryProcessDefaultCpuSets()
 {
@@ -715,4 +715,4 @@ Result<uint64_t> ParseMaskList(std::wstring_view text, uint8_t maximum_processor
     return mask;
 }
 
-}
+} // namespace thread_sim::platform

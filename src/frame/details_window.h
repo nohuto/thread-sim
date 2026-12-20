@@ -15,7 +15,7 @@ namespace thread_sim::engine
 struct RunSnapshot;
 struct ThreadConfig;
 struct ThreadSnapshot;
-}
+} // namespace thread_sim::engine
 
 namespace thread_sim::frame
 {
@@ -34,10 +34,12 @@ class DetailsWindow final : public win32ui::DialogWindow
         : thread_key_(thread_key)
     {
     }
+
     uint64_t thread_key() const noexcept
     {
         return thread_key_;
     }
+
     bool Open(HWND owner, const DetailsContent& content);
     void Show(const DetailsContent& content);
 
@@ -45,6 +47,7 @@ class DetailsWindow final : public win32ui::DialogWindow
     void OnCreate() override;
     void OnLayout(int width, int height) override;
     LRESULT OnNotify(NMHDR* header, bool* handled) override;
+
     HWND initial_focus() const override
     {
         return list_;
@@ -67,4 +70,4 @@ class DetailsWindow final : public win32ui::DialogWindow
     win32ui::SortKeys sort_earlier_;
 };
 
-}
+} // namespace thread_sim::frame

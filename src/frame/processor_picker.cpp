@@ -441,7 +441,7 @@ class PickerDialog final : public win32ui::DialogWindow
     win32ui::SortKeys sort_earlier_;
 };
 
-}
+} // namespace
 
 #if defined(THREAD_SIM_DEV)
 namespace
@@ -490,4 +490,4 @@ std::optional<PickerSelection> ShowProcessorPicker(HWND owner, const PickerOptio
     return dialog.selection();
 }
 
-}
+} // namespace thread_sim::frame

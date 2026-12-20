@@ -18,4 +18,4 @@ Result<std::wstring> ReadUtf8File(const std::wstring& path, uint64_t max_bytes =
 Status WriteUtf8FileAtomic(const std::wstring& path, std::wstring_view text, bool bom = false);
 std::wstring DefaultDataDirectory();
 
-}
+} // namespace thread_sim::platform

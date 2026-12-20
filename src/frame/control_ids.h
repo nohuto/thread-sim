@@ -12,7 +12,7 @@ inline constexpr int kToolbar = 1001;
 inline constexpr int kStatusBar = 1002;
 inline constexpr int kThreadTable = 1006;
 
-}
+} // namespace thread_sim::frame::ids
 
 namespace thread_sim::frame::cmd
 {
@@ -85,4 +85,4 @@ inline constexpr int kDevSimulateDpiFirst = 40621;
 inline constexpr int kDevSimulateDpiLast = 40624;
 #endif
 
-}
+} // namespace thread_sim::frame::cmd

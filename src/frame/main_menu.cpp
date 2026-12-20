@@ -58,7 +58,7 @@ constexpr win32ui::Shortcut kShortcuts[] = {
     {cmd::kRunStopAll, FSHIFT, VK_F5, L"Shift+F5"},
 };
 
-}
+} // namespace
 
 const wchar_t* ShortcutText(int command)
 {
@@ -230,4 +230,4 @@ DWORD MainMenu::Build(HWND window)
     return shortcuts_.Create(kShortcuts);
 }
 
-}
+} // namespace thread_sim::frame

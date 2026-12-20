@@ -245,7 +245,7 @@ void WriteLiveChange(win32ui::JsonWriter& writer, const LiveChange& change)
     writer.End();
 }
 
-}
+} // namespace
 
 std::wstring BuildThreadResultsCsv(const ExportInput& input)
 {
@@ -703,4 +703,4 @@ platform::Result<std::optional<platform::Error>> ExportResults(const std::wstrin
     return status.error();
 }
 
-}
+} // namespace thread_sim::engine

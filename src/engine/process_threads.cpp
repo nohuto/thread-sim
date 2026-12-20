@@ -40,7 +40,7 @@ std::wstring StartName(uintptr_t address)
     return win32ui::FormatHex(address);
 }
 
-}
+} // namespace
 
 void ReadSystemThread(const platform::SystemThread& thread, ThreadSample* sample)
 {
@@ -241,4 +241,4 @@ void ProcessThreadSampler::ReadThread(CachedThread& cached, OtherThreadSnapshot&
     snapshot.cpu_percent_one_logical_processor = cached.cpu_percent;
 }
 
-}
+} // namespace thread_sim::engine

@@ -24,4 +24,4 @@ Status SetProcessPriorityClassValue(DWORD requested, Result<DWORD>* applied);
 Status SetProcessAffinity(uint64_t mask);
 Status SetProcessDefaultCpuSetIds(std::span<const uint32_t> ids);
 
-}
+} // namespace thread_sim::platform

@@ -80,8 +80,10 @@ class CoordinatorPriority
         : previous_(GetThreadPriority(GetCurrentThread()))
     {
     }
+
     CoordinatorPriority(const CoordinatorPriority&) = delete;
     CoordinatorPriority& operator=(const CoordinatorPriority&) = delete;
+
     platform::Status Raise()
     {
         if (previous_ == THREAD_PRIORITY_ERROR_RETURN)
@@ -95,6 +97,7 @@ class CoordinatorPriority
         raised_ = true;
         return platform::Status::Ok();
     }
+
     ~CoordinatorPriority()
     {
         if (raised_)
@@ -125,16 +128,20 @@ class ProcessBoost
             error_ = platform::LastWin32Error(L"GetProcessPriorityBoost");
         }
     }
+
     ProcessBoost(const ProcessBoost&) = delete;
     ProcessBoost& operator=(const ProcessBoost&) = delete;
+
     ~ProcessBoost()
     {
         (void)Restore();
     }
+
     bool changed() const noexcept
     {
         return changed_;
     }
+
     platform::Status Prepare(bool boosts_off, platform::SystemThreadQuery& query)
     {
         if (!original_)
@@ -199,6 +206,7 @@ class ProcessBoost
         current_ = disabled;
         return platform::Status::Ok();
     }
+
     platform::Status Restore()
     {
         if (!changed_ || restored_)
@@ -670,12 +678,14 @@ class Execution
             FailWaker(platform::LastWin32Error(L"SetThreadPriorityBoost (waker)"));
             return;
         }
+
         struct WakeSchedule
         {
             Thread* thread;
             PeriodSchedule schedule;
             uint64_t next = 0;
         };
+
         std::vector<WakeSchedule> schedules;
         for (auto& thread : threads_)
         {
@@ -1855,6 +1865,7 @@ class WorkloadBackend final : public Backend
         : options_(std::move(options))
     {
     }
+
     void Run(RunContext& context) override
     {
         Execution execution(context, options_);
@@ -1872,11 +1883,11 @@ class WorkloadBackend final : public Backend
     WorkloadOptions options_;
 };
 
-}
+} // namespace
 
 std::unique_ptr<Backend> MakeWorkloadBackend(const WorkloadOptions& options)
 {
     return std::make_unique<WorkloadBackend>(options);
 }
 
-}
+} // namespace thread_sim::engine

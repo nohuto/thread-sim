@@ -62,7 +62,7 @@ const UINT kColumnsResized = RegisterWindowMessageW(L"win32ui.list_view.columns_
 constexpr wchar_t kCopyFailed[] = L"Could not copy to the clipboard";
 constexpr wchar_t kSettingsFile[] = L"settings.json";
 
-}
+} // namespace
 
 double window_detail::ElapsedMs(int64_t start)
 {
@@ -472,11 +472,13 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             {
                 break;
             }
+
             struct PopupState
             {
                 const MainWindow* window;
                 std::vector<uint32_t> selected;
             };
+
             PopupState state = {this, table_.SelectedThreads()};
             win32ui::MenuHooks hooks;
             hooks.context = &state;
@@ -2093,4 +2095,4 @@ void MainWindow::SaveSettings(bool report_failure)
     }
 }
 
-}
+} // namespace thread_sim::frame

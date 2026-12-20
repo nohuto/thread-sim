@@ -28,7 +28,7 @@ int Fail(const std::wstring& text)
     return 3;
 }
 
-}
+} // namespace
 
 int RunApplication(HINSTANCE instance, const AppOptions& options, int show_command)
 {
@@ -120,4 +120,4 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     }
 }
 
-}
+} // namespace thread_sim::frame

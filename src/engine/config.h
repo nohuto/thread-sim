@@ -161,4 +161,4 @@ ThreadConfig MakeDefaultThread(size_t index);
 RunConfig MakeDefaultRun();
 std::wstring NextThreadName(const RunConfig& run);
 
-}
+} // namespace thread_sim::engine

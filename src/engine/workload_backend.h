@@ -42,4 +42,4 @@ struct WorkloadOptions
 
 std::unique_ptr<Backend> MakeWorkloadBackend(const WorkloadOptions& options = {});
 
-}
+} // namespace thread_sim::engine

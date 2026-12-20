@@ -55,4 +55,4 @@ inline constexpr ToolButton kToolButtons[] = {
 double ElapsedMs(int64_t start);
 std::optional<std::wstring> FileDialog(HWND owner, bool save, const wchar_t* title, std::span<const COMDLG_FILTERSPEC> filters, std::wstring_view initial_name, std::wstring_view folder, bool overwrite_prompt = true);
 
-}
+} // namespace thread_sim::frame::window_detail

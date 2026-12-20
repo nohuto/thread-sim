@@ -61,6 +61,7 @@ class [[nodiscard]] Result
         : storage_(std::in_place_index<0>, std::move(value))
     {
     }
+
     Result(Error error)
         : storage_(std::in_place_index<1>, std::move(error))
     {
@@ -70,34 +71,42 @@ class [[nodiscard]] Result
     {
         return storage_.index() == 0;
     }
+
     explicit operator bool() const noexcept
     {
         return ok();
     }
+
     T& value() &
     {
         return std::get<0>(storage_);
     }
+
     const T& value() const&
     {
         return std::get<0>(storage_);
     }
+
     T&& value() &&
     {
         return std::get<0>(std::move(storage_));
     }
+
     const Error& error() const&
     {
         return std::get<1>(storage_);
     }
+
     Error&& error() &&
     {
         return std::get<1>(std::move(storage_));
     }
+
     T* operator->()
     {
         return &value();
     }
+
     const T* operator->() const
     {
         return &value();
@@ -111,26 +120,32 @@ class [[nodiscard]] Status
 {
   public:
     Status() = default;
+
     Status(Error error)
         : error_(std::move(error))
     {
     }
+
     static Status Ok()
     {
         return {};
     }
+
     bool ok() const noexcept
     {
         return !error_.has_value();
     }
+
     explicit operator bool() const noexcept
     {
         return ok();
     }
+
     const Error& error() const&
     {
         return *error_;
     }
+
     Error&& error() &&
     {
         return *std::move(error_);
@@ -140,4 +155,4 @@ class [[nodiscard]] Status
     std::optional<Error> error_;
 };
 
-}
+} // namespace thread_sim::platform

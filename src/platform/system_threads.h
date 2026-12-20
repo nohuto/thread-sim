@@ -50,15 +50,18 @@ class SystemThreadQuery
   public:
     SystemThreadQuery() = default;
     Result<std::vector<SystemThread>> Query(uint32_t process_id);
+
     const std::optional<SystemProcess>& process() const noexcept
     {
         return process_;
     }
+
     // only differences between queries are cpu time, the first query counts the lifetime cycles of every process
     std::optional<uint64_t> system_cycles() const noexcept
     {
         return system_cycles_;
     }
+
     uint32_t processor_count() const noexcept
     {
         return processor_count_;
@@ -85,14 +88,17 @@ class SystemThreadQuery
         : query_system_information_(std::move(query))
     {
     }
+
     size_t buffer_size() const noexcept
     {
         return buffer_.size();
     }
+
     size_t returned_size() const noexcept
     {
         return returned_size_;
     }
+
     int64_t last_call_ticks() const noexcept
     {
         return last_call_ticks_;
@@ -103,4 +109,4 @@ class SystemThreadQuery
 Result<int32_t> QueryRunningThreadPriority();
 Result<uintptr_t> QueryThreadStartAddress(HANDLE thread);
 
-}
+} // namespace thread_sim::platform

@@ -212,4 +212,4 @@ void MainWindow::OnDpiChanged(UINT dpi, const RECT* suggested)
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 
-}
+} // namespace thread_sim::frame

@@ -20,10 +20,12 @@ class WriteVersion
         value_.store(value_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order_release);
     }
+
     void End() noexcept
     {
         value_.store(value_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
     }
+
     template <typename Reader>
     bool Read(Reader&& read) const noexcept
     {
@@ -97,4 +99,4 @@ class PeriodSchedule
 inline constexpr uint32_t kWorkloadBatchIterations = 512;
 uint64_t WorkloadBatch(uint64_t state) noexcept;
 
-}
+} // namespace thread_sim::engine

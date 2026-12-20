@@ -24,4 +24,4 @@ inline bool InvariantTimeStampCounter() noexcept
     return invariant;
 }
 
-}
+} // namespace thread_sim::platform

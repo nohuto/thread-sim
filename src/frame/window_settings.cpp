@@ -39,7 +39,7 @@ bool ReadInt(win32ui::JsonReader& reader, int* out, int64_t low, int64_t high)
     return true;
 }
 
-}
+} // namespace
 
 platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
 {
@@ -214,4 +214,4 @@ platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& sett
     return platform::WriteUtf8FileAtomic(path, writer.Take());
 }
 
-}
+} // namespace thread_sim::frame

@@ -40,7 +40,7 @@ void ShowPresetProblem(HWND owner, std::wstring_view message, const std::wstring
     win32ui::ShowMessage(owner, spec);
 }
 
-}
+} // namespace
 
 ThemePresets::ThemePresets(std::wstring_view data_dir)
     : path_(data_dir.empty() ? std::wstring() : win32ui::JoinPath(data_dir, kPresetFile))
@@ -194,4 +194,4 @@ void MainWindow::ShowThemePresets()
     }
 }
 
-}
+} // namespace thread_sim::frame

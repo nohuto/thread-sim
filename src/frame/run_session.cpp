@@ -169,4 +169,4 @@ std::wstring RunSession::TipText() const
     return text;
 }
 
-}
+} // namespace thread_sim::frame

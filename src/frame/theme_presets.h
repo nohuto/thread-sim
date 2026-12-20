@@ -22,6 +22,7 @@ class ThemePresets
     void Load(HWND owner, std::wstring* active_name);
     void ShowProblems(HWND owner);
     bool Replace(HWND owner, const std::vector<win32ui::ThemePreset>& presets);
+
     const std::vector<win32ui::ThemePreset>& list() const noexcept
     {
         return theme_presets_;
@@ -37,4 +38,4 @@ class ThemePresets
     std::optional<win32ui::ThemePresetResult> presets_save_problem_;
 };
 
-}
+} // namespace thread_sim::frame

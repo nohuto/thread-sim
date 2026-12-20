@@ -43,4 +43,4 @@ std::wstring BuildRunMetadataJson(const ExportInput& input);
 // on success, the error of a previous CSV that could not be deleted
 platform::Result<std::optional<platform::Error>> ExportResults(const std::wstring& base_path, const ExportInput& input);
 
-}
+} // namespace thread_sim::engine

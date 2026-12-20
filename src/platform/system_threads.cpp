@@ -113,7 +113,7 @@ uint64_t FinalCycles(const ProcessCycles& process)
     return cycles - process.cycle_time;
 }
 
-}
+} // namespace
 
 Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* summary, std::vector<ProcessCycles>* cycles)
 {
@@ -316,4 +316,4 @@ Result<uintptr_t> QueryThreadStartAddress(HANDLE thread)
     return reinterpret_cast<uintptr_t>(address);
 }
 
-}
+} // namespace thread_sim::platform

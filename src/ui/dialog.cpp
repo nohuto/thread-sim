@@ -26,4 +26,4 @@ void ShowError(HWND owner, std::wstring_view title, std::wstring_view summary, c
     win32ui::ShowMessage(owner, spec);
 }
 
-}
+} // namespace thread_sim::ui

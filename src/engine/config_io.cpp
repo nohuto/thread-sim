@@ -447,7 +447,7 @@ class ConfigParser
     LoadedConfig& loaded_;
 };
 
-}
+} // namespace
 
 TopologyFingerprint FingerprintOf(const platform::Topology& topology)
 {
@@ -563,4 +563,4 @@ platform::Result<LoadedConfig> LoadRunConfig(const std::wstring& path)
     return loaded;
 }
 
-}
+} // namespace thread_sim::engine

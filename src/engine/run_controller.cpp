@@ -313,7 +313,7 @@ std::wstring MakeRunId()
     return buffer;
 }
 
-}
+} // namespace
 
 struct RunController::CoordinatorState
 {
@@ -550,4 +550,4 @@ std::wstring UtcNowIso8601()
     return buffer;
 }
 
-}
+} // namespace thread_sim::engine

@@ -85,7 +85,7 @@ class RunValueDialog final : public win32ui::DialogWindow
     HWND edit_ = nullptr;
 };
 
-}
+} // namespace
 
 bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, bool duration)
 {
@@ -107,4 +107,4 @@ bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, bool duration)
     return std::exchange(config->sample_interval_ms, value) != value;
 }
 
-}
+} // namespace thread_sim::frame

@@ -29,14 +29,17 @@ class MainMenu
 {
   public:
     DWORD Build(HWND window);
+
     win32ui::MenuBar& bar() noexcept
     {
         return bar_;
     }
+
     const win32ui::ShortcutTable& shortcuts() const noexcept
     {
         return shortcuts_;
     }
+
     // run duration popup, also opened by the start button arrow
     HMENU duration_menu() const noexcept
     {
@@ -49,4 +52,4 @@ class MainMenu
     HMENU duration_ = nullptr;
 };
 
-}
+} // namespace thread_sim::frame

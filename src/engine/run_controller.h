@@ -60,6 +60,7 @@ class SnapshotMailbox
     {
         return published_.load(std::memory_order_relaxed);
     }
+
     uint64_t notified() const noexcept
     {
         return notified_.load(std::memory_order_relaxed);
@@ -106,36 +107,46 @@ class RunContext
     {
         return plan_;
     }
+
     HANDLE stop_event() const noexcept
     {
         return stop_event_.get();
     }
+
     HANDLE request_event() const noexcept
     {
         return request_event_.get();
     }
+
     HANDLE ThreadEvent(size_t thread) const noexcept;
+
     bool stop_requested() const noexcept
     {
         return stop_all_.load(std::memory_order_acquire);
     }
+
     ThreadRequest Desired(size_t thread) const noexcept;
     void SetRunOrigin(int64_t qpc) noexcept;
+
     int64_t run_origin() const noexcept
     {
         return origin_qpc_.load(std::memory_order_acquire);
     }
+
     int64_t ElapsedSinceOriginUs(int64_t qpc) const noexcept;
+
     bool sample_other_threads() const noexcept
     {
         return sample_other_threads_ && sample_other_threads_->load(std::memory_order_relaxed);
     }
 
     void Publish(RunSnapshot snapshot);
+
     bool published_final() const noexcept
     {
         return published_final_;
     }
+
     std::shared_ptr<const RunSnapshot> last_published() const noexcept
     {
         return last_;
@@ -204,17 +215,21 @@ class RunController
     void RequestSample();
 
     std::shared_ptr<const RunSnapshot> TakeLatest();
+
     uint64_t current_generation() const noexcept
     {
         return generation_;
     }
+
     bool busy() const noexcept
     {
         return static_cast<bool>(coordinator_);
     }
+
     bool TryReap();
 #if defined(THREAD_SIM_DEV)
     bool WaitIdle(uint32_t timeout_ms);
+
     const SnapshotMailbox& mailbox() const noexcept
     {
         return *mailbox_;
@@ -236,4 +251,4 @@ class RunController
 
 std::wstring UtcNowIso8601();
 
-}
+} // namespace thread_sim::engine

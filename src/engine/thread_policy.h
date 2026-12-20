@@ -29,4 +29,4 @@ void ReadThreadPolicy(HANDLE handle, AppliedSettings& applied);
 std::wstring ThreadContext(size_t index, const ThreadConfig& thread);
 platform::Status ApplyThreadPolicy(HANDLE handle, const ThreadConfig& thread, std::wstring_view context, AppliedSettings& applied, std::optional<PolicySetting> force_failure, std::optional<platform::Error>* first_error);
 
-}
+} // namespace thread_sim::engine

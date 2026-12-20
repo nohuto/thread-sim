@@ -22,7 +22,7 @@ Error Make(ErrorDomain domain, int64_t code, std::wstring_view operation, std::w
     return error;
 }
 
-}
+} // namespace
 
 std::wstring Error::CodeText() const
 {
@@ -149,4 +149,4 @@ Error InternalError(std::wstring_view operation, std::wstring_view detail)
     return Make(ErrorDomain::kInternal, 0, operation, detail);
 }
 
-}
+} // namespace thread_sim::platform

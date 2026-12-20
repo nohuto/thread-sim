@@ -22,7 +22,7 @@ struct OtherThreadSnapshot;
 struct RunConfig;
 struct RunSnapshot;
 struct ThreadSnapshot;
-}
+} // namespace thread_sim::engine
 
 namespace thread_sim::frame
 {
@@ -52,16 +52,20 @@ class ThreadTable
 {
   public:
     HWND Create(HWND parent, int id);
+
     HWND hwnd() const noexcept
     {
         return list_;
     }
+
     void SetData(const engine::RunConfig* config, std::shared_ptr<const engine::RunSnapshot> snapshot);
     void SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>> threads);
+
     size_t OtherCount() const noexcept
     {
         return other_view_.size();
     }
+
     void RefreshAll(bool others_only = false);
     void RefreshVisible(bool others_only = false);
     bool OnNotify(NMHDR* header, LRESULT* result);
@@ -114,4 +118,4 @@ class ThreadTable
     RECT row_bounds_ = {};
 };
 
-}
+} // namespace thread_sim::frame

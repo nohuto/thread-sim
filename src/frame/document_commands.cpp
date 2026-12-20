@@ -241,4 +241,4 @@ void MainWindow::ExportResults()
     }
 }
 
-}
+} // namespace thread_sim::frame

@@ -109,7 +109,7 @@ uint32_t WaitReasonLimit(uint32_t build)
     return 39;
 }
 
-}
+} // namespace
 
 const wchar_t* RunStateLabel(RunState state)
 {
@@ -185,4 +185,4 @@ std::optional<double> CpuSecondsFromCycles(const RunSnapshot& run, const ThreadS
     return static_cast<double>(*thread.cycles_total) / *run.cycle_counter_hz;
 }
 
-}
+} // namespace thread_sim::engine

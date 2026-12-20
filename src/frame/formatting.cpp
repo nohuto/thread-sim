@@ -107,4 +107,4 @@ std::optional<uint32_t> ParseClamped(std::wstring_view text, uint32_t minimum, u
     return std::nullopt;
 }
 
-}
+} // namespace thread_sim::frame

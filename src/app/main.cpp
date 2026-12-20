@@ -124,7 +124,7 @@ ParseResult ParseCommandLine()
     return result;
 }
 
-}
+} // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command)
 {

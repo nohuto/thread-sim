@@ -204,7 +204,7 @@ class ActivityDialog final : public win32ui::DialogWindow
     bool loading_ = false;
 };
 
-}
+} // namespace
 
 bool ShowActivityDialog(HWND owner, engine::RunConfig* config, const std::vector<uint32_t>& threads, int focused, engine::Field focus)
 {
@@ -234,4 +234,4 @@ bool ShowActivityDialog(HWND owner, engine::RunConfig* config, const std::vector
     return changed;
 }
 
-}
+} // namespace thread_sim::frame

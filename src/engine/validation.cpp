@@ -237,7 +237,7 @@ void ValidateActivity(size_t index, const ActivityConfig& activity, ValidationRe
     }
 }
 
-}
+} // namespace
 
 bool ValidationResult::HasErrors() const noexcept
 {
@@ -334,4 +334,4 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
     return result;
 }
 
-}
+} // namespace thread_sim::engine

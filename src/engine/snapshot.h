@@ -199,4 +199,4 @@ std::wstring DescribeThreadState(const ThreadSample& sample, uint32_t build);
 std::wstring DescribeRelativePriority(int32_t value);
 std::optional<double> CpuSecondsFromCycles(const RunSnapshot& run, const ThreadSnapshot& thread);
 
-}
+} // namespace thread_sim::engine
