@@ -403,7 +403,7 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
             writer.Bool(L"active", thread.active);
             writer.Unsigned(L"live_change_count", thread.live_change_count);
             thread.thread_id ? writer.Unsigned(L"thread_id", thread.thread_id) : writer.Null(L"thread_id");
-            writer.String(L"final_thread_state", ThreadRunStateKey(thread.state));
+            thread.active ? writer.String(L"final_thread_state", ThreadRunStateKey(thread.state)) : writer.Null(L"final_thread_state");
             if (thread.sample)
             {
                 const ThreadSample& sample = *thread.sample;

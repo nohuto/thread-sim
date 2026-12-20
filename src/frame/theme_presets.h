@@ -15,6 +15,8 @@
 namespace thread_sim::frame
 {
 
+inline constexpr wchar_t kPresetFile[] = L"theme_presets.rktheme";
+
 class ThemePresets
 {
   public:
@@ -33,7 +35,6 @@ class ThemePresets
 
     std::wstring path_;
     std::vector<win32ui::ThemePreset> theme_presets_;
-    bool presets_loaded_ = false;
     std::optional<win32ui::ThemePresetResult> presets_problem_;
     std::optional<win32ui::ThemePresetResult> presets_save_problem_;
 };

@@ -122,8 +122,8 @@ void RunContext::SetRunOrigin(int64_t qpc) noexcept
 
 int64_t RunContext::ElapsedSinceOriginUs(int64_t qpc) const noexcept
 {
-    const int64_t origin = origin_qpc_.load(std::memory_order_acquire);
-    return win32ui::QpcClock::TicksToMicroseconds(qpc - (origin ? origin : plan_.start_qpc));
+    const int64_t origin = run_origin();
+    return origin && qpc > origin ? win32ui::QpcClock::TicksToMicroseconds(qpc - origin) : 0;
 }
 
 void RunContext::Publish(RunSnapshot snapshot)
@@ -246,7 +246,7 @@ void RunContext::RecordLiveChange(LiveChange change)
 
 void RunContext::AppendLiveChange(LiveChange change)
 {
-    change.elapsed_us = run_origin() ? ElapsedSinceOriginUs(win32ui::QpcClock::Now()) : 0;
+    change.elapsed_us = ElapsedSinceOriginUs(win32ui::QpcClock::Now());
     if (change.thread_index && *change.thread_index < live_change_counts_.size())
     {
         ++live_change_counts_[*change.thread_index];
@@ -380,7 +380,6 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
     plan.generation = generation_ + 1;
     plan.run_id = MakeRunId();
     plan.started_utc = UtcNowIso8601();
-    plan.start_qpc = win32ui::QpcClock::Now();
     plan.config = config;
     plan.topology = std::make_shared<const platform::Topology>(topology);
     plan.environment = std::make_shared<const platform::Environment>(std::move(environment));

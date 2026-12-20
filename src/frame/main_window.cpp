@@ -1057,7 +1057,7 @@ void MainWindow::OnConfigChanged(bool structural, bool policy_edit)
         run_.InvalidateResults();
     }
     table_.SetData(&config_, run_.table_snapshot());
-    if (structural)
+    if (structural || table_.sorted())
     {
         table_.RefreshAll();
     }
@@ -1876,6 +1876,7 @@ void MainWindow::FocusFirstIssue()
         return;
     case engine::Field::kWorkPercent:
     case engine::Field::kPeriod:
+    case engine::Field::kStartDelay:
     case engine::Field::kWaitableTimerKind:
         EditThreadActivity(table_.SelectedThreads(), field);
         return;
@@ -2055,7 +2056,8 @@ void MainWindow::FollowSampleInterval()
 
 bool MainWindow::CheckDocumentPath(const std::wstring& path) const
 {
-    if (environment_.data_dir.empty() || !win32ui::EqualsInsensitive(win32ui::FileName(path), kSettingsFile))
+    const std::wstring name = win32ui::FileName(path);
+    if (environment_.data_dir.empty() || (!win32ui::EqualsInsensitive(name, kSettingsFile) && !win32ui::EqualsInsensitive(name, kPresetFile)))
     {
         return true;
     }

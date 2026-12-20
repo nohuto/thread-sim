@@ -23,7 +23,6 @@ using namespace window_detail;
 namespace
 {
 
-constexpr wchar_t kPresetFile[] = L"theme_presets.rktheme";
 constexpr COMDLG_FILTERSPEC kPresetFilter[] = {{L"Theme presets", L"*.rktheme"}, {L"All files", L"*.*"}};
 
 void ShowPresetProblem(HWND owner, std::wstring_view message, const std::wstring& path, const win32ui::ThemePresetResult& result)
@@ -49,21 +48,24 @@ ThemePresets::ThemePresets(std::wstring_view data_dir)
 
 void ThemePresets::Load(HWND owner, std::wstring* active_name)
 {
-    if (presets_loaded_)
+    if (!theme_presets_.empty())
     {
         return;
     }
-    presets_loaded_ = true;
     if (path_.empty())
     {
         theme_presets_ = win32ui::BuiltInThemePresets();
         return;
     }
-    const win32ui::ThemePresetLoad load = win32ui::LoadThemePresetFile(path_, &theme_presets_, active_name);
+    auto active = *active_name;
+    const win32ui::ThemePresetLoad load = win32ui::LoadThemePresetFile(path_, &theme_presets_, &active);
     if (load.result.error != win32ui::ThemePresetError::kNone)
     {
+        theme_presets_.clear();
         presets_problem_ = load.result;
+        return;
     }
+    active_name->swap(active);
     if (load.save_needed)
     {
         Save(owner, theme_presets_);
@@ -76,7 +78,7 @@ void ThemePresets::ShowProblems(HWND owner)
     {
         const win32ui::ThemePresetResult problem = *presets_problem_;
         presets_problem_.reset();
-        ShowPresetProblem(owner, L"The theme presets file could not be read, the built-in presets are used until the presets are saved.", path_, problem);
+        ShowPresetProblem(owner, L"The theme presets file could not be read.", path_, problem);
     }
     if (owner && presets_save_problem_)
     {
@@ -137,6 +139,10 @@ void MainWindow::ShowThemePresets()
 {
     presets_.Load(hwnd_, &settings_.theme_preset);
     presets_.ShowProblems(hwnd_);
+    if (presets_.list().empty())
+    {
+        return;
+    }
     win32ui::PresetEditorHooks hooks;
     hooks.prompt_name = [](HWND owner, const wchar_t* title, const std::wstring& initial, std::wstring* name) {
         *name = initial;

@@ -81,7 +81,6 @@ struct RunPlan
     uint64_t generation = 0;
     std::wstring run_id;
     std::wstring started_utc;
-    int64_t start_qpc = 0;
     RunConfig config;
     std::shared_ptr<const platform::Topology> topology;
     std::shared_ptr<const platform::Environment> environment;

@@ -1729,7 +1729,7 @@ class Execution
             {
                 break;
             }
-            const uint64_t elapsed_us = static_cast<uint64_t>(std::max<int64_t>(0, context_.ElapsedSinceOriginUs(win32ui::QpcClock::Now())));
+            const uint64_t elapsed_us = static_cast<uint64_t>(context_.ElapsedSinceOriginUs(win32ui::QpcClock::Now()));
             sample_number = elapsed_us / interval_us + 1;
         }
         Join();

@@ -59,6 +59,8 @@ class ActivityDialog final : public win32ui::DialogWindow
             return work_;
         case engine::Field::kPeriod:
             return period_;
+        case engine::Field::kStartDelay:
+            return delay_;
         case engine::Field::kWaitableTimerKind:
             return timer_;
         default:
@@ -158,7 +160,7 @@ class ActivityDialog final : public win32ui::DialogWindow
         uint32_t& target = activity_.*field;
         if (const auto value = ParseClamped(win32ui::WindowText(control), minimum, maximum))
         {
-            if (code == EN_CHANGE || (focus_ == engine::Field::kPeriod && control == period_ && target != *value))
+            if (code == EN_CHANGE || (control == initial_focus() && target != *value))
             {
                 edited_.insert(control);
             }

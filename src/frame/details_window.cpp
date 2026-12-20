@@ -204,7 +204,7 @@ void DetailsWindow::Show(const DetailsContent& content)
     rows.push_back({L"Priority", engine::DescribeRelativePriority(static_cast<int32_t>(requested.scheduling.relative_priority)), Outcome(applied.relative_priority, applied.relative_priority_readback ? engine::DescribeRelativePriority(*applied.relative_priority_readback) : L""), priorities});
     rows.push_back({L"Priority boost", requested.scheduling.priority_boost_enabled ? L"On" : L"Off", Outcome(applied.priority_boost, applied.priority_boost_disabled_readback ? (*applied.priority_boost_disabled_readback ? L"Off" : L"On") : L""), L""});
     rows.push_back({L"Running priority", L"", L"", observed && observed->running_priority ? RunningPriorityText(*observed->running_priority, requested.activity.work_percent < 100) : std::wstring()});
-    rows.push_back({L"Shared mutex", requested.uses_shared_mutex ? L"Yes" : L"", L"", observed && observed->mutex_wait ? L"Wait " + Latency(*observed->mutex_wait) : std::wstring()});
+    rows.push_back({L"Shared mutex", requested.uses_shared_mutex ? L"Yes" : L"", L"", observed && observed->mutex_wait && observed->mutex_wait->count ? L"Wait " + Latency(*observed->mutex_wait) : std::wstring()});
     const engine::ThreadAffinityConfig& affinity_config = requested.affinity;
     const std::wstring affinity = affinity_config.mode == engine::AffinityMode::kGroupAffinity ? platform::DescribeGroupAffinity(affinity_config.group_affinity.group, affinity_config.group_affinity.mask) : L"";
     const std::wstring group_affinity_readback = applied.group_affinity_readback ? DescribeAffinityReadback(*applied.group_affinity_readback) : L"";
@@ -228,7 +228,7 @@ void DetailsWindow::Show(const DetailsContent& content)
         {
             rows.push_back({L"Missed periods", L"", L"", observed->missed_periods ? std::to_wstring(*observed->missed_periods) : std::wstring()});
             rows.push_back({L"Overruns", L"", L"", observed->overruns ? std::to_wstring(*observed->overruns) : std::wstring()});
-            rows.push_back({L"Wake lateness", L"", L"", observed->wake_lateness ? Latency(*observed->wake_lateness) : std::wstring()});
+            rows.push_back({L"Wake lateness", L"", L"", observed->wake_lateness && observed->wake_lateness->count ? Latency(*observed->wake_lateness) : std::wstring()});
         }
         if (observed->error)
         {

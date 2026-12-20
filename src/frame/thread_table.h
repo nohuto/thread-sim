@@ -66,6 +66,11 @@ class ThreadTable
         return other_view_.size();
     }
 
+    bool sorted() const noexcept
+    {
+        return sort_column_ >= 0;
+    }
+
     void RefreshAll(bool others_only = false);
     void RefreshVisible(bool others_only = false);
     bool OnNotify(NMHDR* header, LRESULT* result);
@@ -112,7 +117,6 @@ class ThreadTable
     int sort_column_ = -1;
     bool sort_ascending_ = true;
     win32ui::SortKeys sort_earlier_;
-    mutable wchar_t text_[512] = {};
     std::vector<CellTexts> shown_;
     std::array<std::pair<int, int>, static_cast<size_t>(TableColumn::kCount)> column_edges_ = {};
     RECT row_bounds_ = {};

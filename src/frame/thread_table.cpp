@@ -130,7 +130,7 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
 HWND ThreadTable::Create(HWND parent, int id)
 {
     list_ = CreateWindowExW(0, WC_LISTVIEWW, L"Threads", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_EDITLABELS, 0, 0, 10, 10, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
-    // copy and text search read row cells directly, bypassing the 512-character LVN_GETDISPINFO buffer
+    // copy and text search need the full text even when the display buffer truncates it
     hooks_ = win32ui::DialogListHooks();
     hooks_.context = this;
     hooks_.cell_text = [](void* context, HWND, int row, int subitem, std::wstring* text) {
@@ -536,11 +536,10 @@ bool ThreadTable::OnNotify(NMHDR* header, LRESULT* result)
     case LVN_GETDISPINFOW:
         {
             auto* info = reinterpret_cast<NMLVDISPINFOW*>(header);
-            if (info->item.mask & LVIF_TEXT)
+            if ((info->item.mask & LVIF_TEXT) && info->item.pszText && info->item.cchTextMax > 0)
             {
                 const std::wstring text = RowText(info->item.iItem, static_cast<TableColumn>(info->item.iSubItem));
-                wcsncpy_s(text_, text.c_str(), _TRUNCATE);
-                info->item.pszText = text_;
+                wcsncpy_s(info->item.pszText, static_cast<size_t>(info->item.cchTextMax), text.c_str(), _TRUNCATE);
             }
             if (info->item.mask & LVIF_STATE)
             {
