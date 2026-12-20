@@ -306,6 +306,10 @@ class PickerDialog final : public win32ui::DialogWindow
                 {
                     continue;
                 }
+                if (options_.include_processor && !options_.include_processor(processor.id))
+                {
+                    continue;
+                }
                 const auto core_index = processor.core_record_index;
                 const auto* core = core_index != platform::kUnknownIndex && core_index < topology_.cores.size() ? &topology_.cores[core_index] : nullptr;
                 auto& row = cells_.emplace_back(8);
@@ -397,12 +401,15 @@ class PickerDialog final : public win32ui::DialogWindow
             }
         }
         live_ = options_.run_live && options_.run_live();
-        const bool complete = options_.mode != PickerMode::kSingleProcessor || selection_.has_processor || !live_;
-        EnableWindow(ok_, complete);
+        bool complete = true;
         if (options_.mode == PickerMode::kSingleProcessor)
         {
-            EnableWindow(clear_, !live_);
+            const bool can_clear = !live_ && (count || options_.has_ideal);
+            EnableWindow(list_, count != 0);
+            EnableWindow(clear_, can_clear);
+            complete = selection_.has_processor || can_clear;
         }
+        EnableWindow(ok_, complete);
         return complete;
     }
 

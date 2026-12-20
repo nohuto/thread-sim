@@ -6,6 +6,7 @@
 #include "engine/config.h"
 #include "engine/snapshot.h"
 #include "engine/validation.h"
+#include "platform/error.h"
 #include "platform/topology.h"
 
 #include <win32ui/system/strings.h>
@@ -30,6 +31,16 @@ std::wstring ThreadStateText(const engine::ThreadSnapshot& thread, uint32_t wind
     default:
         return thread.sample && !thread.sample->previous && !thread.sample->error ? engine::DescribeThreadState(*thread.sample, windows_build) : engine::ThreadRunStateLabel(thread.state);
     }
+}
+
+std::wstring DescribeStatusError(std::wstring text, const platform::Error& error)
+{
+    const auto code = error.CodeText();
+    if (!code.empty())
+    {
+        text += L" (" + code + L")";
+    }
+    return text;
 }
 
 std::wstring DescribeActivity(const engine::ActivityConfig& activity, bool uses_shared_mutex)

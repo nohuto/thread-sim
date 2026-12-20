@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <iterator>
 #include <set>
-#include <string_view>
 #include <unordered_map>
 
 namespace thread_sim::engine
@@ -34,24 +33,23 @@ bool RestrictedAffinity(const platform::ProcessSettings& process)
     return process.affinity && process.affinity != process.system_affinity;
 }
 
+bool Contains(const platform::GroupAffinity& affinity, ProcessorNumber processor)
+{
+    return processor.group == affinity.group && processor.number < 64 && (affinity.mask & (1ull << processor.number)) != 0;
+}
+
 // listing every distinct id could put thousands of entries in one message
-void AddCpuSetIssue(ValidationResult& out, int thread, const std::set<uint32_t>& ids, std::wstring_view one, std::wstring_view many, IssueSeverity severity)
+void AddCpuSetIssue(ValidationResult& out, int thread, const std::set<uint32_t>& ids, const wchar_t* reason, IssueSeverity severity)
 {
     if (ids.empty())
     {
         return;
     }
-    const auto first = win32ui::FormatHex(*ids.begin());
-    std::wstring text;
-    if (ids.size() == 1)
+    std::wstring text = reason;
+    text += (ids.size() == 1 ? L" CPU Set " : L" CPU Sets ") + win32ui::FormatHex(*ids.begin());
+    if (ids.size() > 1)
     {
-        text = L"CPU Set " + first;
-        text.append(one);
-    }
-    else
-    {
-        text = L"CPU Sets " + first + L" and " + std::to_wstring(ids.size() - 1) + L" more";
-        text.append(many);
+        text += L" and " + std::to_wstring(ids.size() - 1) + L" more";
     }
     AddIssue(out, thread, Field::kSelectedCpuSets, std::move(text), severity);
 }
@@ -63,7 +61,7 @@ struct AffinityConflict
 };
 
 // hard affinity wins over cpu sets, an empty intersection falls back to the hard affinity
-AffinityConflict HardAffinityConflict(const std::vector<uint32_t>& ids, const CpuSetIndex& cpu_sets, const platform::GroupAffinity& hard, const wchar_t* what, const wchar_t* scope, const wchar_t* fallback)
+AffinityConflict HardAffinityConflict(const std::vector<uint32_t>& ids, const CpuSetIndex& cpu_sets, const platform::GroupAffinity& hard, const wchar_t* scope, const wchar_t* what)
 {
     uint64_t inside = 0;
     bool outside = false;
@@ -75,7 +73,7 @@ AffinityConflict HardAffinityConflict(const std::vector<uint32_t>& ids, const Cp
             continue;
         }
         const platform::CpuSetInfo& set = *found->second;
-        if (set.group == hard.group && set.logical_processor_index < 64 && ((hard.mask >> set.logical_processor_index) & 1) != 0)
+        if (Contains(hard, {set.group, set.logical_processor_index}))
         {
             inside |= 1ull << set.logical_processor_index;
         }
@@ -90,9 +88,9 @@ AffinityConflict HardAffinityConflict(const std::vector<uint32_t>& ids, const Cp
     }
     if (!inside)
     {
-        return {L"None of the " + std::wstring(what) + L" is inside the " + scope + L". " + fallback, true};
+        return {std::wstring(scope) + L" overrides " + what, true};
     }
-    return {L"Of the " + std::wstring(what) + L", only processors {" + platform::FormatMaskList(inside) + L"} in group " + std::to_wstring(hard.group) + L" are inside the " + scope + L"."};
+    return {std::wstring(scope) + L" limits " + what + L" to G" + std::to_wstring(hard.group) + L":{" + platform::FormatMaskList(inside) + L"}"};
 }
 
 void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_config, const platform::Topology& topology, const CpuSetIndex& cpu_sets, const platform::ProcessSettings& process, ValidationResult& out)
@@ -109,12 +107,12 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
             const auto* group = topology.FindGroup(affinity_config.group_affinity.group);
             if (!group)
             {
-                AddIssue(out, thread, Field::kGroupAffinityGroup, L"Processor group " + std::to_wstring(affinity_config.group_affinity.group) + L" does not exist on this machine.");
+                AddIssue(out, thread, Field::kGroupAffinityGroup, L"Unknown processor group " + std::to_wstring(affinity_config.group_affinity.group));
                 break;
             }
             if (affinity_config.group_affinity.mask == 0)
             {
-                AddIssue(out, thread, Field::kGroupAffinityMask, L"Select at least one logical processor for group affinity.");
+                AddIssue(out, thread, Field::kGroupAffinityMask, L"Select at least one processor");
                 break;
             }
             if (restricted && (affinity_config.group_affinity.group != process.group || (affinity_config.group_affinity.mask & ~process.affinity) != 0))
@@ -124,9 +122,9 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
             const uint64_t outside = affinity_config.group_affinity.mask & ~group->active_processor_mask;
             if (outside != 0)
             {
-                AddIssue(out, thread, Field::kGroupAffinityMask, L"Processors {" + platform::FormatMaskList(outside) + L"} are not active in group " + std::to_wstring(group->index) + L".");
+                AddIssue(out, thread, Field::kGroupAffinityMask, L"Inactive processors in G" + std::to_wstring(group->index) + L":{" + platform::FormatMaskList(outside) + L"}");
             }
-            AffinityConflict conflict = HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, affinity_config.group_affinity, L"process default CPU Sets", L"group affinity", L"The thread runs on its group affinity.");
+            AffinityConflict conflict = HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, affinity_config.group_affinity, L"Group mask", L"default CPU Sets");
             if (!conflict.text.empty())
             {
                 AddIssue(out, thread, Field::kGroupAffinityMask, std::move(conflict.text), IssueSeverity::kWarning);
@@ -137,12 +135,12 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
         {
             if (!topology.cpu_sets_known)
             {
-                AddIssue(out, thread, Field::kSelectedCpuSets, L"CPU Set information is unavailable on this machine.");
+                AddIssue(out, thread, Field::kSelectedCpuSets, L"CPU Set information unavailable");
                 break;
             }
             if (affinity_config.selected_cpu_set_ids.empty())
             {
-                AddIssue(out, thread, Field::kSelectedCpuSets, L"Select at least one CPU Set. To use process defaults, choose OS default.");
+                AddIssue(out, thread, Field::kSelectedCpuSets, L"Select a CPU Set or use OS default");
                 break;
             }
             std::set<uint32_t> seen, stale, repeated, reserved, parked;
@@ -169,13 +167,13 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
                     }
                 }
             }
-            AddCpuSetIssue(out, thread, stale, L" does not exist on this machine (stale selection).", L" do not exist on this machine (stale selection).", IssueSeverity::kError);
-            AddCpuSetIssue(out, thread, repeated, L" is selected more than once.", L" are selected more than once.", IssueSeverity::kError);
-            AddCpuSetIssue(out, thread, reserved, L" is reserved for another process. Actual placement may differ.", L" are reserved for another process. Actual placement may differ.", IssueSeverity::kWarning);
-            AddCpuSetIssue(out, thread, parked, L" is currently parked.", L" are currently parked.", IssueSeverity::kWarning);
+            AddCpuSetIssue(out, thread, stale, L"Missing", IssueSeverity::kError);
+            AddCpuSetIssue(out, thread, repeated, L"Duplicate", IssueSeverity::kError);
+            AddCpuSetIssue(out, thread, reserved, L"Reserved", IssueSeverity::kWarning);
+            AddCpuSetIssue(out, thread, parked, L"Parked", IssueSeverity::kWarning);
             if (restricted)
             {
-                AffinityConflict conflict = HardAffinityConflict(affinity_config.selected_cpu_set_ids, cpu_sets, {process.group, process.affinity}, L"selected CPU Sets", L"process affinity", L"The thread runs on the process affinity.");
+                AffinityConflict conflict = HardAffinityConflict(affinity_config.selected_cpu_set_ids, cpu_sets, {process.group, process.affinity}, L"Process mask", L"CPU Sets");
                 selected_ignored = conflict.none_inside;
                 if (!conflict.text.empty())
                 {
@@ -191,26 +189,19 @@ void ValidateThreadAffinity(size_t index, const ThreadAffinityConfig& affinity_c
         const ProcessorNumber ideal = affinity_config.ideal_processor;
         if (!topology.FindGroup(ideal.group))
         {
-            AddIssue(out, thread, Field::kIdealProcessor, L"Ideal processor group " + std::to_wstring(ideal.group) + L" does not exist.");
+            AddIssue(out, thread, Field::kIdealProcessor, L"Unknown ideal processor group " + std::to_wstring(ideal.group));
         }
         else if (!topology.FindProcessor(ideal))
         {
-            AddIssue(out, thread, Field::kIdealProcessor, L"Ideal processor " + platform::FormatProcessorNumber(ideal) + L" is not an active logical processor.");
+            AddIssue(out, thread, Field::kIdealProcessor, L"Inactive ideal processor " + platform::FormatProcessorNumber(ideal));
         }
-        else if (affinity_config.mode == AffinityMode::kGroupAffinity && (ideal.group != affinity_config.group_affinity.group || (affinity_config.group_affinity.mask & (1ull << ideal.number)) == 0))
+        else if (!selected_ignored && !InThreadAffinity(affinity_config, ideal, topology))
         {
-            AddIssue(out, thread, Field::kIdealProcessor, L"The ideal processor is outside the group affinity mask. This combination is contradictory.");
+            AddIssue(out, thread, Field::kIdealProcessor, affinity_config.mode == AffinityMode::kGroupAffinity ? L"Ideal processor outside the affinity mask" : L"Ideal processor outside selected CPU Sets");
         }
-        else if (affinity_config.mode == AffinityMode::kCpuSets && !selected_ignored && std::ranges::none_of(affinity_config.selected_cpu_set_ids, [&](uint32_t id) {
-                     const auto found = cpu_sets.find(id);
-                     return found != cpu_sets.end() && found->second->group == ideal.group && found->second->logical_processor_index == ideal.number;
-                 }))
+        else if (!InProcessAffinity(process, ideal))
         {
-            AddIssue(out, thread, Field::kIdealProcessor, L"The ideal processor is outside the selected CPU Sets. This combination is contradictory.");
-        }
-        else if (restricted && (ideal.group != process.group || (process.affinity & (1ull << ideal.number)) == 0))
-        {
-            AddIssue(out, thread, Field::kIdealProcessor, L"The ideal processor is outside the process affinity.");
+            AddIssue(out, thread, Field::kIdealProcessor, L"Ideal processor outside process affinity");
         }
     }
 }
@@ -220,11 +211,11 @@ void ValidateActivity(size_t index, const ActivityConfig& activity, ValidationRe
     const int thread = static_cast<int>(index);
     if (activity.work_percent < kMinWorkPercent || activity.work_percent > kMaxWorkPercent)
     {
-        AddIssue(out, thread, Field::kWorkPercent, L"Work must be between " + std::to_wstring(kMinWorkPercent) + L" and " + std::to_wstring(kMaxWorkPercent) + L" percent.");
+        AddIssue(out, thread, Field::kWorkPercent, L"Work must be " + std::to_wstring(kMinWorkPercent) + L"-" + std::to_wstring(kMaxWorkPercent) + L" %");
     }
     if (activity.period_ms < kMinPeriodMs || activity.period_ms > kMaxPeriodMs)
     {
-        AddIssue(out, thread, Field::kPeriod, L"Period must be between " + std::to_wstring(kMinPeriodMs) + L" and " + std::to_wstring(kMaxPeriodMs) + L" ms.");
+        AddIssue(out, thread, Field::kPeriod, L"Period must be " + std::to_wstring(kMinPeriodMs) + L"-" + std::to_wstring(kMaxPeriodMs) + L" ms");
     }
     if (activity.waitable_timer_kind != WaitableTimerKind::kDefault && activity.waitable_timer_kind != WaitableTimerKind::kHighResolution)
     {
@@ -232,7 +223,7 @@ void ValidateActivity(size_t index, const ActivityConfig& activity, ValidationRe
     }
     if (activity.start_delay_ms > kMaxStartDelayMs)
     {
-        AddIssue(out, thread, Field::kStartDelay, L"Start delay must be between 0 and " + std::to_wstring(kMaxStartDelayMs) + L" ms.");
+        AddIssue(out, thread, Field::kStartDelay, L"Start delay must be 0-" + std::to_wstring(kMaxStartDelayMs) + L" ms");
     }
     if (activity.wake_source != WakeSource::kTimer && activity.wake_source != WakeSource::kEvent && activity.wake_source != WakeSource::kWindowMessage)
     {
@@ -241,6 +232,27 @@ void ValidateActivity(size_t index, const ActivityConfig& activity, ValidationRe
 }
 
 } // namespace
+
+bool InProcessAffinity(const platform::ProcessSettings& process, ProcessorNumber processor)
+{
+    return !RestrictedAffinity(process) || Contains({process.group, process.affinity}, processor);
+}
+
+bool InThreadAffinity(const ThreadAffinityConfig& affinity, ProcessorNumber processor, const platform::Topology& topology)
+{
+    if (affinity.mode == AffinityMode::kGroupAffinity)
+    {
+        return Contains(affinity.group_affinity, processor);
+    }
+    if (affinity.mode == AffinityMode::kCpuSets)
+    {
+        const auto& ids = affinity.selected_cpu_set_ids;
+        return std::ranges::any_of(topology.cpu_sets, [&](const platform::CpuSetInfo& set) {
+            return set.group == processor.group && set.logical_processor_index == processor.number && std::ranges::find(ids, set.id) != ids.end();
+        });
+    }
+    return true;
+}
 
 bool ValidationResult::HasErrors() const noexcept
 {
@@ -263,11 +275,11 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
 
     if (run.duration_s && (*run.duration_s < kMinRunDurationS || *run.duration_s > kMaxRunDurationS))
     {
-        AddIssue(result, -1, Field::kRunDuration, L"Run duration must be between 1 s and 24 h.");
+        AddIssue(result, -1, Field::kRunDuration, L"Run duration must be 1 s to 24 h");
     }
     if (run.sample_interval_ms < kMinSampleIntervalMs || run.sample_interval_ms > kMaxSampleIntervalMs)
     {
-        AddIssue(result, -1, Field::kSampleInterval, L"Sample interval must be between " + std::to_wstring(kMinSampleIntervalMs) + L" and " + std::to_wstring(kMaxSampleIntervalMs) + L" ms.");
+        AddIssue(result, -1, Field::kSampleInterval, L"Sample interval must be " + std::to_wstring(kMinSampleIntervalMs) + L"-" + std::to_wstring(kMaxSampleIntervalMs) + L" ms");
     }
     if (std::none_of(run.threads.begin(), run.threads.end(), [](const ThreadConfig& thread) { return thread.active; }))
     {
@@ -284,7 +296,7 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
 
     if (std::count_if(run.threads.begin(), run.threads.end(), [](const ThreadConfig& thread) { return thread.active && thread.uses_shared_mutex; }) == 1)
     {
-        AddIssue(result, -1, Field::kSharedMutex, L"Only one active thread uses the shared mutex, so it never waits for it.", IssueSeverity::kWarning);
+        AddIssue(result, -1, Field::kSharedMutex, L"Only one active thread uses the shared mutex", IssueSeverity::kWarning);
     }
 
     CpuSetIndex cpu_sets;
@@ -295,7 +307,7 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
     }
     if (RestrictedAffinity(process))
     {
-        AffinityConflict conflict = HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, {process.group, process.affinity}, L"process default CPU Sets", L"process affinity", L"Threads on OS default run on the process affinity.");
+        AffinityConflict conflict = HardAffinityConflict(process.default_cpu_set_ids, cpu_sets, {process.group, process.affinity}, L"Process mask", L"default CPU Sets");
         if (!conflict.text.empty())
         {
             AddIssue(result, -1, Field::kProcessDefaultCpuSets, std::move(conflict.text), IssueSeverity::kWarning);
@@ -313,19 +325,19 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
         }
         else if (thread.name.size() > kMaxNameLength)
         {
-            AddIssue(result, number, Field::kThreadName, L"Thread names are limited to " + std::to_wstring(kMaxNameLength) + L" characters.");
+            AddIssue(result, number, Field::kThreadName, L"Thread name exceeds " + std::to_wstring(kMaxNameLength) + L" characters");
         }
         else if (std::any_of(thread.name.begin(), thread.name.end(), [](wchar_t ch) { return ch < 0x20; }))
         {
-            AddIssue(result, number, Field::kThreadName, L"Thread names cannot contain control characters.");
+            AddIssue(result, number, Field::kThreadName, L"Control character in thread name");
         }
         else if (!win32ui::WideToUtf8(thread.name))
         {
-            AddIssue(result, number, Field::kThreadName, L"Thread names cannot contain unpaired surrogate characters.");
+            AddIssue(result, number, Field::kThreadName, L"Unpaired surrogate in thread name");
         }
         else if (!names.insert(name).second)
         {
-            AddIssue(result, number, Field::kThreadName, L"Another thread already uses this name. Exported results would be ambiguous.", IssueSeverity::kWarning);
+            AddIssue(result, number, Field::kThreadName, L"Duplicate thread name in results", IssueSeverity::kWarning);
         }
         ValidateThreadAffinity(index, thread.affinity, topology, cpu_sets, process, result);
         if (std::ranges::find(kRelativeThreadPriorityNames, thread.scheduling.relative_priority, &Names<RelativeThreadPriority>::value) == std::end(kRelativeThreadPriorityNames))

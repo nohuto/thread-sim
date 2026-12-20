@@ -11,6 +11,7 @@
 namespace thread_sim::platform
 {
 struct ProcessSettings;
+struct ProcessorNumber;
 struct Topology;
 } // namespace thread_sim::platform
 
@@ -19,6 +20,7 @@ namespace thread_sim::engine
 
 struct ActivityConfig;
 struct RunConfig;
+struct ThreadAffinityConfig;
 
 enum class IssueSeverity : uint8_t
 {
@@ -65,6 +67,8 @@ struct ValidationResult
 };
 
 ValidationResult Validate(const RunConfig& run, const platform::Topology& topology, const platform::ProcessSettings& process);
+bool InProcessAffinity(const platform::ProcessSettings& process, platform::ProcessorNumber processor);
+bool InThreadAffinity(const ThreadAffinityConfig& affinity, platform::ProcessorNumber processor, const platform::Topology& topology);
 
 struct ActivityRelevance
 {

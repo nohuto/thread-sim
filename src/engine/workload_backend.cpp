@@ -5,8 +5,10 @@
 
 #include "engine/process_threads.h"
 #include "engine/run_controller.h"
+#include "engine/validation.h"
 #include "engine/workload_metrics.h"
 #include "platform/clock.h"
+#include "platform/process_settings.h"
 #include "platform/system_threads.h"
 
 #include <win32ui/handle_owner.h>
@@ -1576,6 +1578,7 @@ class Execution
                 return;
             }
         }
+        const bool change_cpu_sets = affinity.mode == AffinityMode::kCpuSets && (previous_affinity.mode != affinity.mode || previous_affinity.selected_cpu_set_ids != affinity.selected_cpu_set_ids);
         if (!placement_failed && affinity.mode == AffinityMode::kGroupAffinity && set_group)
         {
             placement_failed = !set(L"group_affinity", group_value(affinity.group_affinity), applied ? &applied->group_affinity : nullptr, [&] {
@@ -1585,18 +1588,48 @@ class Execution
                 return status(SetThreadGroupAffinity(thread->handle.get(), &group, nullptr), L"SetThreadGroupAffinity");
             });
         }
-        else if (!placement_failed && affinity.mode == AffinityMode::kCpuSets &&
-                 (previous_affinity.mode != affinity.mode || previous_affinity.selected_cpu_set_ids != affinity.selected_cpu_set_ids))
+        else if (!placement_failed && change_cpu_sets)
         {
             placement_failed = !set_cpu_sets(affinity.selected_cpu_set_ids);
         }
         bool ideal_failed = false;
+        std::optional<ProcessorNumber> ideal;
         if (affinity.ideal_processor_enabled &&
             (!previous_affinity.ideal_processor_enabled || previous_affinity.ideal_processor != affinity.ideal_processor))
         {
-            const std::wstring value = L"group " + std::to_wstring(affinity.ideal_processor.group) + L" processor " + std::to_wstring(affinity.ideal_processor.number);
+            ideal = affinity.ideal_processor;
+        }
+        else if (!affinity.ideal_processor_enabled && affinity.mode == AffinityMode::kCpuSets && !unavailable && !placement_failed &&
+                 (previous_affinity.ideal_processor_enabled || (change_cpu_sets && applied->ideal_processor.attempted)))
+        {
+            // cpu sets can leave the old ideal in place even when it is outside the selection
+            const auto& topology = *context_.plan().topology;
+            PROCESSOR_NUMBER current{};
+            if (!GetThreadIdealProcessorEx(thread->handle.get(), &current) || !InThreadAffinity(affinity, {current.Group, current.Number}, topology))
+            {
+                const auto process = platform::QueryProcessSettings();
+                if (!process)
+                {
+                    ideal_failed = !set(L"ideal_processor", L"automatic", &applied->ideal_processor, [&] { return platform::Status(process.error()); });
+                }
+                else
+                {
+                    for (const auto& processor : topology.processors)
+                    {
+                        if (InProcessAffinity(process.value(), processor.id) && InThreadAffinity(affinity, processor.id, topology))
+                        {
+                            ideal = processor.id;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (ideal)
+        {
+            const std::wstring value = L"group " + std::to_wstring(ideal->group) + L" processor " + std::to_wstring(ideal->number);
             ideal_failed = !set(L"ideal_processor", value, applied ? &applied->ideal_processor : nullptr, [&] {
-                PROCESSOR_NUMBER processor{affinity.ideal_processor.group, affinity.ideal_processor.number, 0};
+                PROCESSOR_NUMBER processor{ideal->group, ideal->number, 0};
                 return status(SetThreadIdealProcessorEx(thread->handle.get(), &processor, nullptr), L"SetThreadIdealProcessorEx");
             });
         }
@@ -1625,7 +1658,7 @@ class Execution
                 thread->requested_affinity.group_affinity = previous_affinity.group_affinity;
                 thread->requested_affinity.selected_cpu_set_ids = previous_affinity.selected_cpu_set_ids;
             }
-            if (ideal_failed)
+            if (ideal_failed || (placement_failed && !affinity.ideal_processor_enabled))
             {
                 thread->requested_affinity.ideal_processor_enabled = previous_affinity.ideal_processor_enabled;
                 thread->requested_affinity.ideal_processor = previous_affinity.ideal_processor;

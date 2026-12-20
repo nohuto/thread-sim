@@ -1045,7 +1045,7 @@ void MainWindow::Revalidate()
     validation_ = engine::Validate(config_, environment_.topology, process ? process.value() : platform::ProcessSettings{});
     if (!process)
     {
-        validation_.issues.push_back({engine::IssueSeverity::kError, -1, engine::Field::kNone, process.error().Describe()});
+        validation_.issues.push_back({engine::IssueSeverity::kError, -1, engine::Field::kNone, DescribeStatusError(L"Process settings unknown", process.error())});
     }
 }
 
@@ -1462,7 +1462,7 @@ void MainWindow::OnSnapshot()
     }
     if (settings_.show_all_threads && run_.snapshot()->other_threads_error)
     {
-        SetStatusMessage(L"The other threads could not be sampled: " + run_.snapshot()->other_threads_error->Describe());
+        SetStatusMessage(DescribeStatusError(L"Can't get other threads", *run_.snapshot()->other_threads_error));
     }
     table_.RefreshVisible();
     UpdateDetails();
@@ -1497,7 +1497,7 @@ void MainWindow::OnRunFinished()
     }
     if (!close_pending_ && run_.snapshot()->state == engine::RunState::kFailed && run_.snapshot()->failure)
     {
-        SetStatusMessage(L"Run failed: " + run_.snapshot()->failure->Describe());
+        SetStatusMessage(DescribeStatusError(L"Run failed", *run_.snapshot()->failure));
         // avoid running a modal loop while applying the snapshot
         const auto generation = static_cast<LPARAM>(run_.generation());
         if (!PostMessageW(hwnd_, kRunFailedMessage, 0, generation))
@@ -1747,6 +1747,25 @@ void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int c
                                                                                                         : L"Ideal processor of ") +
                     scope;
     options.run_live = [this] { return run_.live(); };
+    const auto process = platform::QueryProcessSettings();
+    if (!process)
+    {
+        ShowError(hwnd_, options.title, L"The process settings could not be read.", process.error());
+        return;
+    }
+    if (command == cmd::kThreadIdeal)
+    {
+        options.has_ideal = std::ranges::any_of(selected, [&](uint32_t thread) { return config_.threads[thread].affinity.ideal_processor_enabled; });
+        options.include_processor = [&](platform::ProcessorNumber processor) {
+            if (!engine::InProcessAffinity(process.value(), processor))
+            {
+                return false;
+            }
+            return std::ranges::all_of(selected, [&](uint32_t thread) {
+                return engine::InThreadAffinity(config_.threads[thread].affinity, processor, environment_.topology);
+            });
+        };
+    }
     PickerSelection initial;
     initial.group = current.group_affinity.group;
     initial.mask = current.mode == engine::AffinityMode::kGroupAffinity ? current.group_affinity.mask : 0;
@@ -1755,7 +1774,7 @@ void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int c
     std::erase_if(initial.selected_cpu_set_ids, [this](uint32_t id) { return environment_.topology.FindCpuSet(id) == nullptr; });
     initial.processor = current.ideal_processor;
     initial.has_processor = current.ideal_processor_enabled;
-    auto apply = [command](engine::ThreadAffinityConfig& affinity, const PickerSelection& picked) {
+    auto apply = [&](engine::ThreadAffinityConfig& affinity, const PickerSelection& picked) {
         if (command == cmd::kThreadAffinity)
         {
             affinity.group_affinity = {picked.group, picked.mask};
@@ -1784,17 +1803,23 @@ void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int c
         {
             affinity.ideal_processor_enabled = picked.has_processor;
             affinity.ideal_processor = picked.has_processor ? picked.processor : platform::ProcessorNumber{};
+            return;
+        }
+        const auto ideal = affinity.ideal_processor;
+        if (affinity.ideal_processor_enabled && (!environment_.topology.FindProcessor(ideal) || !engine::InThreadAffinity(affinity, ideal, environment_.topology) || !engine::InProcessAffinity(process.value(), ideal)))
+        {
+            affinity.ideal_processor_enabled = false;
+            affinity.ideal_processor = {};
         }
     };
-    options.validate = [this, apply, selected](const PickerSelection& picked) {
+    options.validate = [&](const PickerSelection& picked) {
         engine::RunConfig copy = config_;
         for (uint32_t thread : selected)
         {
             apply(copy.threads[thread].affinity, picked);
         }
         std::vector<std::wstring> errors;
-        const auto process = platform::QueryProcessSettings();
-        for (const auto& issue : engine::Validate(copy, environment_.topology, process ? process.value() : platform::ProcessSettings{}).issues)
+        for (const auto& issue : engine::Validate(copy, environment_.topology, process.value()).issues)
         {
             if (issue.severity != engine::IssueSeverity::kError || issue.thread < 0 || std::ranges::find(selected, static_cast<uint32_t>(issue.thread)) == selected.end())
             {
@@ -1915,17 +1940,17 @@ void MainWindow::SetProcessPriorityClass(DWORD priority_class)
     }
     if (!applied)
     {
-        SetStatusMessage(L"Priority class set, reading it back failed: " + applied.error().Describe());
+        SetStatusMessage(DescribeStatusError(L"Priority readback failed", applied.error()));
     }
     else if (applied.value() != priority_class)
     {
-        SetStatusMessage(L"Windows set " + platform::PriorityClassLabel(applied.value()) + L", " + platform::PriorityClassLabel(priority_class) + L" needs SeIncreaseBasePriorityPrivilege");
+        SetStatusMessage(platform::PriorityClassLabel(priority_class) + L" denied, using " + platform::PriorityClassLabel(applied.value()));
     }
 }
 
 void MainWindow::EditProcessPlacement(int command)
 {
-    const auto current = platform::QueryProcessSettings();
+    auto current = platform::QueryProcessSettings();
     const bool affinity = command == cmd::kProcessAffinity;
     const wchar_t* title = affinity ? L"Process affinity" : L"Process CPU Sets";
     if (!current)
@@ -1950,7 +1975,7 @@ void MainWindow::EditProcessPlacement(int command)
     {
         if (picked->group != current->group)
         {
-            SetStatusMessage(L"The process affinity applies to its primary group " + std::to_wstring(current->group));
+            SetStatusMessage(L"Process affinity requires group " + std::to_wstring(current->group));
             return;
         }
         const uint64_t mask = picked->mask ? picked->mask : current->system_affinity;
@@ -1961,6 +1986,7 @@ void MainWindow::EditProcessPlacement(int command)
         }
         const auto apply = [&] { return platform::SetProcessAffinity(mask); };
         status = run_.live() ? run_.controller().ApplyProcessChange(L"process_affinity", [&] { return platform::DescribeGroupAffinity(current->group, mask); }, apply) : apply();
+        current->affinity = mask;
     }
     else
     {
@@ -1981,7 +2007,27 @@ void MainWindow::EditProcessPlacement(int command)
     }
     if (affinity && !picked->mask)
     {
-        SetStatusMessage(L"The process affinity is set to all processors of group " + std::to_wstring(current->group));
+        SetStatusMessage(L"Process uses all processors in group " + std::to_wstring(current->group));
+    }
+    if (affinity)
+    {
+        bool changed = false;
+        for (uint32_t index = 0; index < config_.threads.size(); ++index)
+        {
+            auto& thread = config_.threads[index];
+            if (thread.affinity.ideal_processor_enabled && !engine::InProcessAffinity(current.value(), thread.affinity.ideal_processor))
+            {
+                thread.affinity.ideal_processor_enabled = false;
+                thread.affinity.ideal_processor = {};
+                run_.ApplyThreadPolicy(index, thread, true);
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            OnConfigChanged(false, true);
+            return;
+        }
     }
     RefreshEnvironment();
 }
@@ -2040,7 +2086,7 @@ void MainWindow::SampleOtherThreads()
     }
     else
     {
-        SetStatusMessage(L"The other threads could not be sampled: " + sampled.error().Describe());
+        SetStatusMessage(DescribeStatusError(L"Can't get other threads", sampled.error()));
     }
     other_threads_interval_ms_ = std::max(config_.sample_interval_ms, kIdleOtherThreadsMs);
     SetTimer(hwnd_, kOtherThreadsTimer, other_threads_interval_ms_, nullptr);

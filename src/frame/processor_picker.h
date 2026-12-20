@@ -37,6 +37,8 @@ struct PickerOptions
 {
     PickerMode mode = PickerMode::kBrowse;
     std::wstring title;
+    std::function<bool(platform::ProcessorNumber)> include_processor;
+    bool has_ideal = false;
     // while true, OK validates the selection and the single processor cannot be cleared
     std::function<bool()> run_live;
     std::function<std::vector<std::wstring>(const PickerSelection&)> validate;

@@ -3,6 +3,7 @@
 
 #include "frame/application.h"
 
+#include "frame/formatting.h"
 #include "frame/main_window.h"
 #include "frame/processor_picker.h"
 #include "platform/file_io.h"
@@ -75,7 +76,7 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     else
     {
         // without topology, affinities cannot be validated, keep the app open and report it
-        environment.topology_warning = L"Processor topology query failed: " + topology.error().Describe();
+        environment.topology_warning = DescribeStatusError(L"Topology query failed", topology.error());
         environment.topology.source_label = L"unavailable";
     }
 
