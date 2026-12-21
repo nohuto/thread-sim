@@ -11,7 +11,7 @@ PackageUrl: https://github.com/nohuto/thread-sim
 License: AGPL-3.0-or-later
 LicenseUrl: https://github.com/nohuto/thread-sim/blob/main/LICENSE
 Copyright: © 2026 nohuto
-ShortDescription: Experiment with thread schedulings
+ShortDescription: Experiment with thread scheduling
 Moniker: thread-sim
 Tags:
 - threads
