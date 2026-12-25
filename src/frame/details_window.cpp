@@ -7,7 +7,6 @@
 #include "engine/snapshot.h"
 #include "engine/validation.h"
 #include "frame/formatting.h"
-#include "platform/environment.h"
 #include "platform/topology.h"
 #include "resource.h"
 
@@ -106,23 +105,16 @@ void DetailsWindow::OnCreate()
         return;
     }
     // measure the rows before centering the dialog
-    if (opening_)
-    {
-        Show(*opening_);
-    }
+    Show(*opening_);
 }
 
 void DetailsWindow::OnLayout(int width, int height)
 {
-    if (!list_)
-    {
-        return;
-    }
     const int margin = Px(win32ui::metrics::kDialogContentMargin);
     // bottom margin leaves room for the size grip
     const int bottom = height - std::max(margin, win32ui::SystemMetricForDpi(SM_CYHSCROLL, dpi()));
     win32ui::Place(list_, margin, margin, std::max(0, width - 2 * margin), std::max(Px(60), bottom - margin));
-    if (wanted_dpi_ && wanted_dpi_ != dpi())
+    if (wanted_dpi_ != dpi())
     {
         MeasureColumns(false);
     }
@@ -169,10 +161,6 @@ void DetailsWindow::FitColumns()
 
 void DetailsWindow::Show(const DetailsContent& content)
 {
-    if (!hwnd() || !content.requested)
-    {
-        return;
-    }
     const engine::ThreadConfig& requested = *content.requested;
     const engine::RunSnapshot* run = content.run;
     const engine::ThreadSnapshot* observed = content.observed;
@@ -182,12 +170,11 @@ void DetailsWindow::Show(const DetailsContent& content)
         title_ = title;
         SetWindowTextW(hwnd(), title.c_str());
     }
-    const uint32_t build = run && run->environment ? run->environment->windows_build : 0;
     const engine::AppliedSettings applied = observed ? observed->applied : engine::AppliedSettings{};
     const engine::ThreadSample* sample = observed && observed->sample ? &*observed->sample : nullptr;
     win32ui::TextRows rows;
     rows.push_back({L"TID", L"", L"", observed && observed->thread_id ? std::to_wstring(observed->thread_id) : std::wstring()});
-    rows.push_back({L"State", L"", L"", observed ? (sample && sample->error ? L"Query failed: " + sample->error->Describe() : ThreadStateText(*observed, build)) : std::wstring()});
+    rows.push_back({L"State", L"", L"", observed ? (sample && sample->error ? L"Query failed: " + sample->error->Describe() : ThreadStateText(*observed)) : std::wstring()});
     std::wstring priorities;
     if (sample && sample->base_priority)
     {
@@ -213,8 +200,8 @@ void DetailsWindow::Show(const DetailsContent& content)
     rows.push_back({L"Ideal processor", affinity_config.ideal_processor_enabled ? platform::DescribeProcessor(affinity_config.ideal_processor) : L"", Outcome(applied.ideal_processor, applied.ideal_processor_readback ? platform::DescribeProcessor(*applied.ideal_processor_readback) : L""), L""});
     const engine::ActivityRelevance relevance = engine::RelevanceOf(requested.activity, requested.uses_shared_mutex);
     rows.push_back({L"Activity", DescribeActivity(requested.activity, requested.uses_shared_mutex), L"", L""});
-    rows.push_back({L"Wake by", relevance.wake_source ? engine::WakeSourceLabel(requested.activity.wake_source) : L"", L"", L""});
-    rows.push_back({L"Timer", relevance.waitable_timer_kind ? engine::WaitableTimerKindLabel(requested.activity.waitable_timer_kind) : L"", Outcome(applied.waitable_timer, applied.obtained_waitable_timer_kind ? engine::WaitableTimerKindLabel(*applied.obtained_waitable_timer_kind) : L""), L""});
+    rows.push_back({L"Wake by", relevance.wake_source ? engine::LabelOf(engine::kWakeSourceNames, requested.activity.wake_source) : L"", L"", L""});
+    rows.push_back({L"Timer", relevance.waitable_timer_kind ? engine::LabelOf(engine::kWaitableTimerKindNames, requested.activity.waitable_timer_kind) : L"", Outcome(applied.waitable_timer, applied.obtained_waitable_timer_kind ? engine::LabelOf(engine::kWaitableTimerKindNames, *applied.obtained_waitable_timer_kind) : L""), L""});
     if (observed)
     {
         const auto cycle_seconds = engine::CpuSecondsFromCycles(*run, *observed);

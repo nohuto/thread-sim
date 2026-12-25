@@ -7,6 +7,8 @@
 #include <win32ui/system/date_time.h>
 #include <win32ui/system_api.h>
 
+#include <winternl.h>
+
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -81,21 +83,14 @@ static_assert(offsetof(SystemThreadInformation, wait_reason) == 72);
 static_assert(sizeof(ThreadBasicInformation) == 48);
 static_assert(offsetof(ThreadBasicInformation, priority) == 40);
 
-constexpr ULONG kSystemProcessInformation = 5;
 constexpr ULONG kSystemProcessorCycleTimeInformation = 108;
-constexpr ULONG kThreadBasicInformation = 0;
-constexpr ULONG kThreadQuerySetWin32StartAddress = 9;
+constexpr auto kThreadBasicInformation = static_cast<THREADINFOCLASS>(0);
+constexpr auto kThreadQuerySetWin32StartAddress = static_cast<THREADINFOCLASS>(9);
 constexpr LONG kStatusInfoLengthMismatch = static_cast<LONG>(0xC0000004u);
 
-Status QueryThreadInformation(HANDLE thread, ULONG information_class, void* buffer, ULONG size, std::wstring_view operation)
+Status QueryThreadInformation(HANDLE thread, THREADINFOCLASS information_class, void* buffer, ULONG size, std::wstring_view operation)
 {
-    using QueryFunction = LONG(NTAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
-    static const auto query = win32ui::ImportProc<QueryFunction>(L"ntdll.dll", "NtQueryInformationThread");
-    if (!query)
-    {
-        return UnsupportedError(L"NtQueryInformationThread", L"The thread query is unavailable.");
-    }
-    const LONG status = query(thread, information_class, buffer, size, nullptr);
+    const LONG status = NtQueryInformationThread(thread, information_class, buffer, size, nullptr);
     if (status < 0)
     {
         return NtStatusError(status, operation);
@@ -136,10 +131,7 @@ Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> 
         {
             return FormatError(L"Parse system threads", L"The process offsets or thread count are invalid.");
         }
-        if (cycles)
-        {
-            cycles->push_back({static_cast<uint32_t>(reinterpret_cast<uintptr_t>(process.process_id)), process.create_time.QuadPart, process.cycle_time, process.number_of_threads});
-        }
+        cycles->push_back({static_cast<uint32_t>(reinterpret_cast<uintptr_t>(process.process_id)), process.create_time.QuadPart, process.cycle_time, process.number_of_threads});
         if (reinterpret_cast<uintptr_t>(process.process_id) == process_id)
         {
             matched = SystemProcess{process.number_of_threads, process.base_priority, process.cycle_time};
@@ -161,22 +153,13 @@ Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> 
     {
         return InternalError(L"Query system threads", L"The process was absent from the system sample.");
     }
-    if (summary)
-    {
-        *summary = *matched;
-    }
+    *summary = *matched;
     return result;
 }
 
 Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
 {
     process_.reset();
-    using QueryFunction = LONG(NTAPI*)(ULONG, PVOID, ULONG, PULONG);
-    static const auto query = win32ui::ImportProc<QueryFunction>(L"ntdll.dll", "NtQuerySystemInformation");
-    if (!query)
-    {
-        return UnsupportedError(L"NtQuerySystemInformation", L"The system query is unavailable.");
-    }
     if (buffer_.empty())
     {
         buffer_.resize(256 * 1024);
@@ -187,12 +170,12 @@ Result<std::vector<SystemThread>> SystemThreadQuery::Query(uint32_t process_id)
 #if defined(THREAD_SIM_DEV)
         const int64_t started = win32ui::QpcClock::Now();
         const LONG status = query_system_information_
-                                ? query_system_information_(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned)
-                                : query(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
+                                ? query_system_information_(::SystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned)
+                                : NtQuerySystemInformation(::SystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
         last_call_ticks_ = win32ui::QpcClock::Now() - started;
         returned_size_ = returned;
 #else
-        const LONG status = query(kSystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
+        const LONG status = NtQuerySystemInformation(::SystemProcessInformation, buffer_.data(), static_cast<ULONG>(buffer_.size()), &returned);
 #endif
         if (status == kStatusInfoLengthMismatch)
         {

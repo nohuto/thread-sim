@@ -8,9 +8,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
-#include <functional>
 #include <ranges>
-#include <type_traits>
 
 namespace thread_sim::platform
 {
@@ -33,9 +31,6 @@ constexpr wchar_t kParseOperation[] = L"ParseTopology";
 
 static_assert(kInfoHeaderSize == 8 && kProcessorFixedSize == 24 && kNumaFixedSize == 24 && kCacheFixedSize == 32 && kGroupFixedSize == 24);
 static_assert(sizeof(GROUP_AFFINITY) == 16 && sizeof(PROCESSOR_GROUP_INFO) == 48 && kCpuSetRecordSize == 32);
-// die, module and shared compute unit records share the group count and mask offsets
-static_assert(offsetof(SHARED_COMPUTE_UNIT_RELATIONSHIP, GroupCount) == offsetof(PROCESSOR_RELATIONSHIP, GroupCount));
-static_assert(offsetof(SHARED_COMPUTE_UNIT_RELATIONSHIP, GroupMasks) == kProcessorFixedSize);
 
 struct RecordLayout
 {
@@ -125,7 +120,7 @@ Result<std::vector<GroupAffinity>> ReadGroupAffinities(const RawRecord& record, 
     return masks;
 }
 
-Status ParseProcessorRecord(const RawRecord& record, Topology& topology, std::vector<std::vector<GroupAffinity>>& packages)
+Status ParseCoreRecord(const RawRecord& record, Topology& topology)
 {
     if (Status status = RequireBodySize(record, kProcessorFixedSize, L"PROCESSOR_RELATIONSHIP"); !status)
     {
@@ -139,22 +134,11 @@ Status ParseProcessorRecord(const RawRecord& record, Topology& topology, std::ve
     {
         return masks.error();
     }
-    if (record.type == RelationProcessorCore)
+    if (group_count != 1)
     {
-        if (group_count != 1)
-        {
-            return RecordError(kInfoLayout.kind, record.offset, L"a processor core must report exactly one group mask, not " + std::to_wstring(group_count) + L".");
-        }
-        topology.cores.push_back({masks->front(), efficiency_class, (flags & LTP_PC_SMT) != 0});
+        return RecordError(kInfoLayout.kind, record.offset, L"a processor core must report exactly one group mask, not " + std::to_wstring(group_count) + L".");
     }
-    else if (record.type == RelationProcessorPackage)
-    {
-        if (group_count == 0)
-        {
-            return RecordError(kInfoLayout.kind, record.offset, L"a processor package must report at least one group mask.");
-        }
-        packages.push_back(std::move(masks).value());
-    }
+    topology.cores.push_back({masks->front(), efficiency_class, (flags & LTP_PC_SMT) != 0});
     return Status::Ok();
 }
 
@@ -250,25 +234,16 @@ Status ParseGroupRecord(const RawRecord& record, Topology& topology)
         group.maximum_processor_count = Load<BYTE>(record.bytes, entry + offsetof(PROCESSOR_GROUP_INFO, MaximumProcessorCount));
         group.active_processor_count = Load<BYTE>(record.bytes, entry + offsetof(PROCESSOR_GROUP_INFO, ActiveProcessorCount));
         group.active_processor_mask = Load<uint64_t>(record.bytes, entry + offsetof(PROCESSOR_GROUP_INFO, ActiveProcessorMask));
-        const std::wstring label = L"Group " + std::to_wstring(index);
         if (group.maximum_processor_count > kMaxGroupProcessors)
         {
-            return RecordError(kInfoLayout.kind, record.offset, label + L" reports MaximumProcessorCount " + std::to_wstring(group.maximum_processor_count) + L", above 64.");
-        }
-        if (static_cast<unsigned>(std::popcount(group.active_processor_mask)) != group.active_processor_count)
-        {
-            topology.warnings.push_back(label + L" reports ActiveProcessorCount " + std::to_wstring(group.active_processor_count) + L" but its active mask has " + std::to_wstring(std::popcount(group.active_processor_mask)) + L" processors. Using the mask.");
-        }
-        if (group.maximum_processor_count < kMaxGroupProcessors && (group.active_processor_mask >> group.maximum_processor_count) != 0)
-        {
-            topology.warnings.push_back(label + L" has active processors at or above MaximumProcessorCount " + std::to_wstring(group.maximum_processor_count) + L".");
+            return RecordError(kInfoLayout.kind, record.offset, L"Group " + std::to_wstring(index) + L" reports MaximumProcessorCount " + std::to_wstring(group.maximum_processor_count) + L", above 64.");
         }
         topology.groups.push_back(group);
     }
     return Status::Ok();
 }
 
-Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology& topology, std::vector<std::vector<GroupAffinity>>& packages)
+Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology& topology)
 {
     auto records = SplitRecords(buffer, kInfoLayout);
     if (!records)
@@ -281,11 +256,7 @@ Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology&
         switch (record.type)
         {
         case RelationProcessorCore:
-        case RelationProcessorPackage:
-        case RelationProcessorDie:
-        case RelationProcessorModule:
-        case RelationProcessorSharedComputeUnit:
-            status = ParseProcessorRecord(record, topology, packages);
+            status = ParseCoreRecord(record, topology);
             break;
         case RelationNumaNode:
             status = ParseNumaRecord(record, topology);
@@ -295,9 +266,6 @@ Status ParseLogicalProcessorRecords(std::span<const std::byte> buffer, Topology&
             break;
         case RelationGroup:
             status = ParseGroupRecord(record, topology);
-            break;
-        default:
-            topology.warnings.push_back(L"Skipped logical processor record with unknown Relationship " + std::to_wstring(record.type) + L" at offset " + std::to_wstring(record.offset) + L".");
             break;
         }
         if (!status)
@@ -321,51 +289,31 @@ auto FindProcessorIn(Processors& processors, ProcessorNumber id) noexcept
 }
 
 template <typename Fn>
-bool ForEachMaskProcessor(std::vector<LogicalProcessorInfo>& processors, std::span<const GroupAffinity> masks, Fn&& apply)
+void ForEachMaskProcessor(std::vector<LogicalProcessorInfo>& processors, std::span<const GroupAffinity> masks, Fn&& apply)
 {
-    bool all_active = true;
     for (const auto& mask : masks)
     {
         for (uint64_t bits = mask.mask; bits != 0; bits &= bits - 1)
         {
-            const auto number = static_cast<uint8_t>(std::countr_zero(bits));
-            if (auto* processor = FindProcessorIn(processors, {mask.group, number}))
+            if (auto* processor = FindProcessorIn(processors, {mask.group, static_cast<uint8_t>(std::countr_zero(bits))}))
             {
                 apply(*processor);
             }
-            else
-            {
-                all_active = false;
-            }
         }
     }
-    return all_active;
 }
 
-template <typename Slot>
-void AssignIndex(Topology& topology, std::span<const GroupAffinity> masks, Slot slot, uint32_t value, const std::wstring& label)
+void AssignIndex(Topology& topology, std::span<const GroupAffinity> masks, uint32_t LogicalProcessorInfo::* field, uint32_t value)
 {
-    bool overlap = false;
-    const bool all_active = ForEachMaskProcessor(topology.processors, masks, [&](LogicalProcessorInfo& processor) {
-        uint32_t& assigned = std::invoke(slot, processor);
-        if (assigned != kUnknownIndex)
+    ForEachMaskProcessor(topology.processors, masks, [&](LogicalProcessorInfo& processor) {
+        if (processor.*field == kUnknownIndex)
         {
-            overlap = true;
-            return;
+            processor.*field = value;
         }
-        assigned = value;
     });
-    if (!all_active)
-    {
-        topology.warnings.push_back(label + L" lists processors that are not active in any group.");
-    }
-    if (overlap)
-    {
-        topology.warnings.push_back(label + L" overlaps an earlier record. The earlier assignment is kept.");
-    }
 }
 
-void BuildProcessors(Topology& topology, const std::vector<std::vector<GroupAffinity>>& packages)
+void BuildProcessors(Topology& topology)
 {
     for (const auto& group : topology.groups)
     {
@@ -378,33 +326,27 @@ void BuildProcessors(Topology& topology, const std::vector<std::vector<GroupAffi
     }
     for (uint32_t index = 0; index < topology.cores.size(); ++index)
     {
-        AssignIndex(topology, std::span(&topology.cores[index].processors, 1), &LogicalProcessorInfo::core_record_index, index, L"Core " + std::to_wstring(index));
-    }
-    std::vector<uint32_t> package_of(topology.processors.size(), kUnknownIndex);
-    for (uint32_t index = 0; index < packages.size(); ++index)
-    {
-        AssignIndex(topology, packages[index], [&](const LogicalProcessorInfo& processor) -> uint32_t& { return package_of[static_cast<size_t>(&processor - topology.processors.data())]; }, index, L"Package " + std::to_wstring(index));
+        AssignIndex(topology, std::span(&topology.cores[index].processors, 1), &LogicalProcessorInfo::core_record_index, index);
     }
     for (const auto& node : topology.numa_nodes)
     {
-        AssignIndex(topology, node.processors, &LogicalProcessorInfo::numa_node_number, node.node_number, L"NUMA node " + std::to_wstring(node.node_number));
+        AssignIndex(topology, node.processors, &LogicalProcessorInfo::numa_node_number, node.node_number);
     }
     for (uint32_t index = 0; index < topology.caches.size(); ++index)
     {
         const CacheInfo& cache = topology.caches[index];
-        const bool tracked = cache.level == 2 || cache.level == 3;
+        if (cache.level != 2 && cache.level != 3)
+        {
+            continue;
+        }
         const auto field = cache.level == 2 ? &LogicalProcessorInfo::l2_cache_record_index : &LogicalProcessorInfo::l3_cache_record_index;
-        const bool all_active = ForEachMaskProcessor(topology.processors, cache.processors, [&](LogicalProcessorInfo& processor) {
+        ForEachMaskProcessor(topology.processors, cache.processors, [&](LogicalProcessorInfo& processor) {
             uint32_t& slot = processor.*field;
-            if (tracked && (slot == kUnknownIndex || (topology.caches[slot].type == CacheInstruction && cache.type != CacheInstruction)))
+            if (slot == kUnknownIndex || (topology.caches[slot].type == CacheInstruction && cache.type != CacheInstruction))
             {
                 slot = index;
             }
         });
-        if (!all_active)
-        {
-            topology.warnings.push_back(L"Cache " + std::to_wstring(index) + L" (L" + std::to_wstring(cache.level) + L") lists processors that are not active in any group.");
-        }
     }
 }
 
@@ -419,7 +361,6 @@ Status ParseCpuSetRecords(std::span<const std::byte> buffer, Topology& topology)
     {
         if (record.type != CpuSetInformation)
         {
-            topology.warnings.push_back(L"Skipped CPU Set record with unknown Type " + std::to_wstring(record.type) + L" at offset " + std::to_wstring(record.offset) + L".");
             continue;
         }
         if (record.bytes.size() < kCpuSetRecordSize)
@@ -441,16 +382,10 @@ Status ParseCpuSetRecords(std::span<const std::byte> buffer, Topology& topology)
         set.allocated = (flags & SYSTEM_CPU_SET_INFORMATION_ALLOCATED) != 0;
         set.allocated_to_target_process = (flags & SYSTEM_CPU_SET_INFORMATION_ALLOCATED_TO_TARGET_PROCESS) != 0;
         set.realtime = (flags & SYSTEM_CPU_SET_INFORMATION_REALTIME) != 0;
-        if (topology.FindCpuSet(set.id))
+        if (!topology.FindCpuSet(set.id))
         {
-            topology.warnings.push_back(L"Skipped duplicate CPU Set ID " + win32ui::FormatHex(set.id) + L" at offset " + std::to_wstring(record.offset) + L".");
-            continue;
+            topology.cpu_sets.push_back(set);
         }
-        topology.cpu_sets.push_back(set);
-    }
-    if (topology.cpu_sets.empty())
-    {
-        topology.warnings.push_back(L"The system reported no CPU Sets.");
     }
     return Status::Ok();
 }
@@ -459,20 +394,11 @@ void MapCpuSets(Topology& topology)
 {
     for (const auto& set : topology.cpu_sets)
     {
-        const ProcessorNumber id = {set.group, set.logical_processor_index};
-        LogicalProcessorInfo* processor = FindProcessorIn(topology.processors, id);
-        if (!processor)
+        LogicalProcessorInfo* processor = FindProcessorIn(topology.processors, {set.group, set.logical_processor_index});
+        if (processor && !processor->cpu_set_id)
         {
-            topology.warnings.push_back(L"CPU Set " + win32ui::FormatHex(set.id) + L" refers to " + FormatProcessorNumber(id) + L", which is not an active processor.");
-            continue;
+            processor->cpu_set_id = set.id;
         }
-        if (processor->cpu_set_id)
-        {
-            const auto first = win32ui::FormatHex(*processor->cpu_set_id);
-            topology.warnings.push_back(L"CPU Sets " + first + L" and " + win32ui::FormatHex(set.id) + L" both claim " + FormatProcessorNumber(id) + L". Keeping " + first + L".");
-            continue;
-        }
-        processor->cpu_set_id = set.id;
     }
 }
 
@@ -485,7 +411,6 @@ uint64_t RangeMask(unsigned first, unsigned last) noexcept
 template <typename T = std::byte, typename Query>
 Result<std::vector<T>> QueryRecords(std::wstring_view operation, Query query)
 {
-    constexpr bool kIsIdQuery = std::is_same_v<T, ULONG>;
     std::vector<T> buffer;
     for (int attempt = 0; attempt < kQueryAttempts; ++attempt)
     {
@@ -494,7 +419,7 @@ Result<std::vector<T>> QueryRecords(std::wstring_view operation, Query query)
         {
             if (length > buffer.size())
             {
-                return InternalError(operation, kIsIdQuery ? L"Returned count exceeds the buffer." : L"Returned length exceeds the buffer.");
+                return InternalError(operation, L"Returned length exceeds the buffer.");
             }
             buffer.resize(length);
             return buffer;
@@ -506,7 +431,7 @@ Result<std::vector<T>> QueryRecords(std::wstring_view operation, Query query)
         }
         buffer.resize(length);
     }
-    return InternalError(operation, kIsIdQuery ? L"Required count kept growing across retries." : L"Required size kept growing across retries.");
+    return InternalError(operation, L"Required length kept growing across retries.");
 }
 
 } // namespace
@@ -542,11 +467,6 @@ const ProcessorGroupInfo* Topology::FindGroup(uint16_t group) const noexcept
     return info == groups.end() ? nullptr : &*info;
 }
 
-uint32_t Topology::ActiveProcessorCount() const noexcept
-{
-    return static_cast<uint32_t>(processors.size());
-}
-
 #if defined(THREAD_SIM_DEV)
 std::vector<uint8_t> Topology::EfficiencyClasses() const
 {
@@ -574,69 +494,41 @@ Result<Topology> QueryTopology()
     {
         return std::move(information).error();
     }
-    std::vector<std::wstring> warnings;
-    auto cpu_sets = QueryRecords(L"GetSystemCpuSetInformation", [](std::byte* data, DWORD* length) {
+    const auto cpu_sets = QueryRecords(L"GetSystemCpuSetInformation", [](std::byte* data, DWORD* length) {
         // passing the current process lets the query identify its cpu set reservations
         return GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(data), *length, length, GetCurrentProcess(), 0);
     });
-    if (!cpu_sets)
-    {
-        warnings.push_back(L"CPU Sets unavailable: " + cpu_sets.error().Describe());
-    }
-    auto defaults = QueryProcessDefaultCpuSets();
-    if (!defaults)
-    {
-        warnings.push_back(L"Process default CPU Sets unavailable: " + defaults.error().Describe());
-    }
-    const auto cpu_set_bytes = cpu_sets ? std::span<const std::byte>(cpu_sets.value()) : std::span<const std::byte>();
-    const auto default_ids = defaults ? std::span<const uint32_t>(defaults.value()) : std::span<const uint32_t>();
-    auto topology = ParseTopology(information.value(), cpu_set_bytes, default_ids, cpu_sets.ok(), defaults.ok());
+    const auto defaults = QueryProcessDefaultCpuSets();
+    auto topology = ParseTopology(information.value(), cpu_sets ? std::optional(std::span(cpu_sets.value())) : std::nullopt, defaults ? std::optional(std::span(defaults.value())) : std::nullopt);
     if (!topology)
     {
         return std::move(topology).error().WithContext(L"live topology");
     }
-    topology->warnings.insert(topology->warnings.begin(), warnings.begin(), warnings.end());
     topology->source_label = L"live";
     return topology;
 }
 
-Result<Topology> ParseTopology(std::span<const std::byte> logical_processor_information_ex, std::span<const std::byte> cpu_set_information, std::span<const uint32_t> process_default_cpu_set_ids, bool cpu_sets_known, bool process_defaults_known)
+Result<Topology> ParseTopology(std::span<const std::byte> logical_processor_information_ex, std::optional<std::span<const std::byte>> cpu_set_information, std::optional<std::span<const uint32_t>> process_default_cpu_set_ids)
 {
-    if (!cpu_sets_known && !cpu_set_information.empty())
-    {
-        return ValidationError(kParseOperation, L"CPU Set records were supplied but marked unknown.");
-    }
-    if (!process_defaults_known && !process_default_cpu_set_ids.empty())
-    {
-        return ValidationError(kParseOperation, L"Process default CPU Sets were supplied but marked unknown.");
-    }
     Topology topology;
-    topology.cpu_sets_known = cpu_sets_known;
-    topology.process_default_cpu_set_ids_known = process_defaults_known;
-    std::vector<std::vector<GroupAffinity>> packages;
-    if (Status status = ParseLogicalProcessorRecords(logical_processor_information_ex, topology, packages); !status)
+    if (Status status = ParseLogicalProcessorRecords(logical_processor_information_ex, topology); !status)
     {
         return status.error();
     }
-    BuildProcessors(topology, packages);
-    if (cpu_sets_known)
+    BuildProcessors(topology);
+    if (cpu_set_information)
     {
-        if (Status status = ParseCpuSetRecords(cpu_set_information, topology); !status)
+        topology.cpu_sets_known = true;
+        if (Status status = ParseCpuSetRecords(*cpu_set_information, topology); !status)
         {
             return status.error();
         }
         MapCpuSets(topology);
     }
-    topology.process_default_cpu_set_ids.assign(process_default_cpu_set_ids.begin(), process_default_cpu_set_ids.end());
-    if (cpu_sets_known)
+    if (process_default_cpu_set_ids)
     {
-        for (const uint32_t id : topology.process_default_cpu_set_ids)
-        {
-            if (!topology.FindCpuSet(id))
-            {
-                topology.warnings.push_back(L"Process default CPU Set " + win32ui::FormatHex(id) + L" is not in the system CPU Set list.");
-            }
-        }
+        topology.process_default_cpu_set_ids_known = true;
+        topology.process_default_cpu_set_ids.assign(process_default_cpu_set_ids->begin(), process_default_cpu_set_ids->end());
     }
     return topology;
 }
@@ -679,36 +571,22 @@ std::wstring FormatMaskList(uint64_t mask)
     return text;
 }
 
-Result<uint64_t> ParseMaskList(std::wstring_view text, uint8_t maximum_processor_count)
+std::optional<uint64_t> ParseMaskList(std::wstring_view text)
 {
-    constexpr wchar_t kOperation[] = L"ParseMaskList";
-    if (win32ui::IsBlank(text))
+    if (text.empty())
     {
-        return ValidationError(kOperation, L"The processor list is empty.");
+        return std::nullopt;
     }
-    const unsigned limit = std::min<unsigned>(maximum_processor_count, kMaxGroupProcessors);
     uint64_t mask = 0;
-    for (const auto item : std::views::split(text, L','))
+    for (const auto part : std::views::split(text, L','))
     {
-        const std::wstring trimmed = win32ui::TrimWhitespace(std::wstring_view(item.begin(), item.end()));
-        if (trimmed.empty())
+        const std::wstring_view item(part.begin(), part.end());
+        const size_t dash = item.find(L'-');
+        const auto first = win32ui::ParseUnsigned(item.substr(0, dash));
+        const auto last = dash == std::wstring_view::npos ? first : win32ui::ParseUnsigned(item.substr(dash + 1));
+        if (!first || !last || *first > *last || *last >= kMaxGroupProcessors)
         {
-            return ValidationError(kOperation, L"The processor list has an empty item.");
-        }
-        const size_t dash = trimmed.find(L'-');
-        const auto first = win32ui::ParseUnsigned(std::wstring_view(trimmed).substr(0, dash));
-        const auto last = dash == std::wstring::npos ? first : win32ui::ParseUnsigned(std::wstring_view(trimmed).substr(dash + 1));
-        if (!first || !last)
-        {
-            return ValidationError(kOperation, L"\"" + trimmed + L"\" is not a processor number or range.");
-        }
-        if (*first > *last)
-        {
-            return ValidationError(kOperation, L"Range \"" + trimmed + L"\" is reversed.");
-        }
-        if (*last >= limit)
-        {
-            return ValidationError(kOperation, L"Processor " + std::to_wstring(*last) + L" is out of range. The group has " + std::to_wstring(limit) + L" processor(s).");
+            return std::nullopt;
         }
         mask |= RangeMask(static_cast<unsigned>(*first), static_cast<unsigned>(*last));
     }

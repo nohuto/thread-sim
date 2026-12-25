@@ -5,8 +5,6 @@
 
 #include "platform/topology.h"
 
-#include <limits>
-
 namespace thread_sim::platform
 {
 
@@ -56,10 +54,6 @@ Status SetProcessPriorityClassValue(DWORD requested, Result<DWORD>* applied)
 
 Status SetProcessAffinity(uint64_t mask)
 {
-    if (!mask)
-    {
-        return ValidationError(L"SetProcessAffinityMask", L"Select at least one logical processor.");
-    }
     if (!SetProcessAffinityMask(GetCurrentProcess(), static_cast<DWORD_PTR>(mask)))
     {
         return LastWin32Error(L"SetProcessAffinityMask");
@@ -69,10 +63,6 @@ Status SetProcessAffinity(uint64_t mask)
 
 Status SetProcessDefaultCpuSetIds(std::span<const uint32_t> ids)
 {
-    if (ids.size() > std::numeric_limits<ULONG>::max())
-    {
-        return ValidationError(L"SetProcessDefaultCpuSets", L"Too many CPU Set IDs.");
-    }
     const std::vector<ULONG> values(ids.begin(), ids.end());
     if (!SetProcessDefaultCpuSets(GetCurrentProcess(), values.empty() ? nullptr : values.data(), static_cast<ULONG>(values.size())))
     {

@@ -3,6 +3,8 @@
 
 #include "engine/snapshot.h"
 
+#include <win32ui/system_api.h>
+
 #include <algorithm>
 #include <iterator>
 
@@ -92,7 +94,7 @@ uint32_t WaitReasonLimit(uint32_t build)
 {
     if (build >= 26100)
     {
-        return 43;
+        return static_cast<uint32_t>(std::size(kWaitReasons));
     }
     if (build >= 22621)
     {
@@ -147,10 +149,10 @@ const wchar_t* ThreadStateName(uint32_t state)
 
 const wchar_t* WaitReasonName(uint32_t reason, uint32_t build)
 {
-    return reason < WaitReasonLimit(build) && reason < std::size(kWaitReasons) ? kWaitReasons[reason] : nullptr;
+    return reason < WaitReasonLimit(build) ? kWaitReasons[reason] : nullptr;
 }
 
-std::wstring DescribeThreadState(const ThreadSample& sample, uint32_t build)
+std::wstring DescribeThreadState(const ThreadSample& sample)
 {
     if (!sample.thread_state)
     {
@@ -160,7 +162,7 @@ std::wstring DescribeThreadState(const ThreadSample& sample, uint32_t build)
     std::wstring text = state ? std::wstring(state) : L"Unknown state (" + std::to_wstring(*sample.thread_state) + L")";
     if (*sample.thread_state == kThreadStateWaiting && sample.wait_reason)
     {
-        const wchar_t* reason = WaitReasonName(*sample.wait_reason, build);
+        const wchar_t* reason = WaitReasonName(*sample.wait_reason, win32ui::OsVersion().dwBuildNumber);
         text += reason ? L" (" + std::wstring(reason) + L")" : L" (unknown wait reason " + std::to_wstring(*sample.wait_reason) + L")";
     }
     return text;

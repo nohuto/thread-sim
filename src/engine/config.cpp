@@ -8,100 +8,7 @@
 namespace thread_sim::engine
 {
 
-namespace
-{
-
-constexpr Names<AffinityMode> kAffinityModeNames[] = {
-    {AffinityMode::kDefault, L"os_default"},
-    {AffinityMode::kGroupAffinity, L"group_affinity"},
-    {AffinityMode::kCpuSets, L"cpu_sets"},
-};
-
-constexpr Names<WaitableTimerKind> kWaitableTimerKindNames[] = {
-    {WaitableTimerKind::kDefault, L"default", L"Default waitable timer"},
-    {WaitableTimerKind::kHighResolution, L"high_resolution", L"High-resolution waitable timer"},
-};
-
-constexpr Names<WakeSource> kWakeSourceNames[] = {
-    {WakeSource::kTimer, L"timer", L"Waitable timer"},
-    {WakeSource::kEvent, L"event", L"Event"},
-    {WakeSource::kWindowMessage, L"window_message", L"Window message"},
-};
-
-constexpr Names<ActivityLevel> kActivityLevelNames[] = {
-    {ActivityLevel::kLow, L"low", L"Low"},
-    {ActivityLevel::kMedium, L"medium", L"Medium"},
-    {ActivityLevel::kBusy, L"busy", L"Busy"},
-    {ActivityLevel::kMaximum, L"maximum", L"Maximum"},
-    {ActivityLevel::kCustom, L"custom", L"Custom"},
-};
-
 constexpr uint32_t kActivityLevelWork[] = {25, 50, 75, 100};
-
-template <typename Enum, size_t N>
-const Names<Enum>* Find(const Names<Enum> (&table)[N], Enum value)
-{
-    const auto* entry = std::ranges::find(table, value, &Names<Enum>::value);
-    return entry == std::end(table) ? nullptr : entry;
-}
-
-template <typename Enum, size_t N>
-bool ParseKey(const Names<Enum> (&table)[N], std::wstring_view key, Enum* out)
-{
-    const auto* entry = std::ranges::find(table, key, &Names<Enum>::key);
-    if (entry == std::end(table))
-    {
-        return false;
-    }
-    *out = entry->value;
-    return true;
-}
-
-template <typename Enum, size_t N>
-const wchar_t* KeyOf(const Names<Enum> (&table)[N], Enum value)
-{
-    const auto* entry = Find(table, value);
-    return entry ? entry->key : L"unknown";
-}
-
-template <typename Enum, size_t N>
-const wchar_t* LabelOf(const Names<Enum> (&table)[N], Enum value)
-{
-    const auto* entry = Find(table, value);
-    return entry ? entry->label : L"Unknown";
-}
-
-} // namespace
-
-const wchar_t* RelativeThreadPriorityKey(RelativeThreadPriority value)
-{
-    return KeyOf(kRelativeThreadPriorityNames, value);
-}
-
-const wchar_t* AffinityModeKey(AffinityMode value)
-{
-    return KeyOf(kAffinityModeNames, value);
-}
-
-const wchar_t* WaitableTimerKindLabel(WaitableTimerKind value)
-{
-    return LabelOf(kWaitableTimerKindNames, value);
-}
-
-const wchar_t* WaitableTimerKindKey(WaitableTimerKind value)
-{
-    return KeyOf(kWaitableTimerKindNames, value);
-}
-
-const wchar_t* WakeSourceLabel(WakeSource value)
-{
-    return LabelOf(kWakeSourceNames, value);
-}
-
-const wchar_t* WakeSourceKey(WakeSource value)
-{
-    return KeyOf(kWakeSourceNames, value);
-}
 
 ActivityLevel ActivityLevelOf(const ActivityConfig& activity)
 {
@@ -113,36 +20,6 @@ uint32_t ActivityLevelWork(ActivityLevel value)
 {
     const size_t index = static_cast<size_t>(value);
     return index < std::size(kActivityLevelWork) ? kActivityLevelWork[index] : 0;
-}
-
-const wchar_t* ActivityLevelLabel(ActivityLevel value)
-{
-    return LabelOf(kActivityLevelNames, value);
-}
-
-const wchar_t* ActivityLevelKey(ActivityLevel value)
-{
-    return KeyOf(kActivityLevelNames, value);
-}
-
-bool ParseRelativeThreadPriorityKey(std::wstring_view key, RelativeThreadPriority* out)
-{
-    return ParseKey(kRelativeThreadPriorityNames, key, out);
-}
-
-bool ParseAffinityModeKey(std::wstring_view key, AffinityMode* out)
-{
-    return ParseKey(kAffinityModeNames, key, out);
-}
-
-bool ParseWaitableTimerKindKey(std::wstring_view key, WaitableTimerKind* out)
-{
-    return ParseKey(kWaitableTimerKindNames, key, out);
-}
-
-bool ParseWakeSourceKey(std::wstring_view key, WakeSource* out)
-{
-    return ParseKey(kWakeSourceNames, key, out);
 }
 
 ThreadConfig MakeDefaultThread(size_t index)

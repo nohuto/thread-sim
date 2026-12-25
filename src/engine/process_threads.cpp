@@ -51,7 +51,7 @@ void ReadSystemThread(const platform::SystemThread& thread, ThreadSample* sample
     sample->context_switches = thread.context_switches;
 }
 
-platform::Result<std::vector<OtherThreadSnapshot>> ProcessThreadSampler::Sample(std::span<const uint32_t> exclude)
+platform::Result<std::vector<OtherThreadSnapshot>> ProcessThreadSampler::Sample()
 {
     const auto system = system_query_.Query(GetCurrentProcessId());
     const int64_t now = win32ui::QpcClock::Now();
@@ -59,13 +59,7 @@ platform::Result<std::vector<OtherThreadSnapshot>> ProcessThreadSampler::Sample(
     {
         return system.error();
     }
-    return SampleFromSystemThreads(exclude, system.value(), now, system_query_, true);
-}
-
-void ProcessThreadSampler::Reset()
-{
-    cache_.clear();
-    system_query_ = {};
+    return SampleFromSystemThreads({}, system.value(), now, system_query_, true);
 }
 
 #if defined(THREAD_SIM_DEV)
@@ -108,9 +102,8 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(s
         found->thread_id = thread.thread_id;
         OtherThreadSnapshot snapshot;
         snapshot.thread_id = thread.thread_id;
-        auto& sample = snapshot.sample.emplace();
-        sample.sample_qpc = sample_qpc;
-        ReadSystemThread(thread, &sample);
+        snapshot.sample.sample_qpc = sample_qpc;
+        ReadSystemThread(thread, &snapshot.sample);
         if (!found->handle)
         {
             found->handle.reset(OpenThread(THREAD_QUERY_INFORMATION | SYNCHRONIZE, FALSE, thread.thread_id));

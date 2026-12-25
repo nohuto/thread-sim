@@ -33,7 +33,6 @@ namespace
 struct alignas(64) ThreadCounters
 {
     std::atomic<ThreadRunState> state{ThreadRunState::kPending};
-    std::array<std::byte, 7> counter_padding{};
     std::atomic<uint64_t> batches{0};
     std::atomic<uint64_t> checksum{0};
     std::atomic<uint64_t> missed{0};
@@ -46,9 +45,6 @@ struct alignas(64) ThreadCounters
     std::atomic<bool> priority_measured{false};
     std::array<std::byte, 19> tail_padding{};
 };
-
-static_assert(alignof(ThreadCounters) == 64);
-static_assert(sizeof(ThreadCounters) % 64 == 0);
 
 class Execution;
 
@@ -66,51 +62,12 @@ struct Thread
     bool suspended = false;
     std::atomic<bool> parked{false};
     std::atomic<DWORD> park_error{ERROR_SUCCESS};
-    bool joined = false;
     bool final_times = false;
     std::atomic<bool> finished{false};
     std::atomic<bool> wake_posted{false};
     std::optional<platform::Error> error;
     std::optional<std::wstring> warning;
     std::optional<uint64_t> last_cycles;
-};
-
-class CoordinatorPriority
-{
-  public:
-    CoordinatorPriority()
-        : previous_(GetThreadPriority(GetCurrentThread()))
-    {
-    }
-
-    CoordinatorPriority(const CoordinatorPriority&) = delete;
-    CoordinatorPriority& operator=(const CoordinatorPriority&) = delete;
-
-    platform::Status Raise()
-    {
-        if (previous_ == THREAD_PRIORITY_ERROR_RETURN)
-        {
-            return platform::LastWin32Error(L"GetThreadPriority (coordinator)");
-        }
-        if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL))
-        {
-            return platform::LastWin32Error(L"SetThreadPriority (coordinator)");
-        }
-        raised_ = true;
-        return platform::Status::Ok();
-    }
-
-    ~CoordinatorPriority()
-    {
-        if (raised_)
-        {
-            SetThreadPriority(GetCurrentThread(), previous_);
-        }
-    }
-
-  private:
-    int previous_;
-    bool raised_ = false;
 };
 
 // changing the inherited boost flag also affects existing threads, save their individual flags for restoration
@@ -321,14 +278,6 @@ class Execution
         observer_enabled_ = false;
 #endif
         base_.failure = error;
-        End();
-        for (auto& thread : threads_)
-        {
-            if (thread->handle)
-            {
-                Resume(*thread);
-            }
-        }
         base_.state = RunState::kStopping;
         Join();
         if (context_.run_origin())
@@ -340,10 +289,9 @@ class Execution
 
     void Run()
     {
-        auto raised = priority_.Raise();
-        if (!raised)
+        if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL))
         {
-            base_.failure = raised.error();
+            base_.failure = platform::LastWin32Error(L"SetThreadPriority (coordinator)");
             Finish(RunState::kFailed);
             return;
         }
@@ -412,7 +360,6 @@ class Execution
             }
             ReadThreadPolicy(thread->handle.get(), observed.applied);
         }
-        base_.state = RunState::kStarting;
         Publish();
         for (auto& thread : threads_)
         {
@@ -430,13 +377,7 @@ class Execution
             {
                 base_.failure = platform::LastWin32Error(L"WaitForMultipleObjects (start gate)");
             }
-            {
-                std::lock_guard lock(status_mutex_);
-                if (failure_)
-                {
-                    base_.failure = failure_;
-                }
-            }
+            CollectStatus();
             AbortSetup(base_.failure.has_value());
             return;
         }
@@ -644,7 +585,6 @@ class Execution
             }
         }
         End();
-        SetEvent(changed_.get());
     }
 
     static unsigned __stdcall WakerEntry(void* parameter)
@@ -797,14 +737,6 @@ class Execution
 
     void AbortSetup(bool failed)
     {
-        End();
-        for (auto& thread : threads_)
-        {
-            if (thread->handle)
-            {
-                Resume(*thread);
-            }
-        }
         Join();
         Finish(failed ? RunState::kFailed : RunState::kCompleted);
     }
@@ -1185,7 +1117,7 @@ class Execution
                 {
                     thread.counters.missed.fetch_add(1, std::memory_order_relaxed);
                 }
-                else if (!continuous && schedule.Overran(period, now))
+                else if (!continuous && now >= schedule.Boundary(period + 1))
                 {
                     thread.counters.overruns.fetch_add(1, std::memory_order_relaxed);
                 }
@@ -1242,7 +1174,7 @@ class Execution
             }
             else if (advance)
             {
-                percent = last && system_delta ? CpuPercent(*last, *cycles, system_delta, processors) : std::nullopt;
+                percent = last ? CpuPercent(*last, *cycles, system_delta, processors) : std::nullopt;
                 if (delta)
                 {
                     *delta = last && *cycles >= *last ? std::optional(*cycles - *last) : std::nullopt;
@@ -1470,22 +1402,21 @@ class Execution
 
     void ApplyPolicyRequest(const ThreadPolicyRequest& request)
     {
-        Thread* thread = request.thread < threads_.size() ? threads_[request.thread].get() : nullptr;
-        const SchedulingConfig previous_scheduling = thread ? thread->requested_scheduling : SchedulingConfig{};
-        const ThreadAffinityConfig previous_affinity = thread ? thread->requested_affinity : ThreadAffinityConfig{};
-        AppliedSettings* applied = thread ? &base_.threads[request.thread].applied : nullptr;
+        Thread& thread = *threads_[request.thread];
+        const SchedulingConfig previous_scheduling = thread.requested_scheduling;
+        const ThreadAffinityConfig previous_affinity = thread.requested_affinity;
+        AppliedSettings& applied = base_.threads[request.thread].applied;
         std::optional<platform::Error> unavailable;
-        if (!thread || !Config(*thread).active || !thread->handle || end_.load(std::memory_order_relaxed) ||
-            context_.Desired(request.thread) == ThreadRequest::kStop || thread->finished.load(std::memory_order_acquire) ||
-            thread->counters.state.load(std::memory_order_relaxed) == ThreadRunState::kFailed ||
-            thread->counters.state.load(std::memory_order_relaxed) == ThreadRunState::kStopped)
+        if (!thread.handle || end_.load(std::memory_order_relaxed) || context_.Desired(request.thread) == ThreadRequest::kStop ||
+            thread.counters.state.load(std::memory_order_relaxed) == ThreadRunState::kFailed ||
+            thread.counters.state.load(std::memory_order_relaxed) == ThreadRunState::kStopped)
         {
             unavailable = platform::Win32Error(ERROR_INVALID_THREAD_ID, L"Apply live thread policy");
             unavailable->detail = L"The requested thread is not running. It is inactive, stopped, failed or unavailable.";
         }
         else
         {
-            const DWORD wait = WaitForSingleObject(thread->handle.get(), 0);
+            const DWORD wait = WaitForSingleObject(thread.handle.get(), 0);
             if (wait == WAIT_OBJECT_0)
             {
                 unavailable = platform::Win32Error(ERROR_INVALID_THREAD_ID, L"Apply live thread policy");
@@ -1496,26 +1427,19 @@ class Execution
                 unavailable = platform::LastWin32Error(L"WaitForSingleObject (live thread policy)");
             }
         }
-        auto set = [&](const wchar_t* setting, const std::wstring& value, SettingOutcome* outcome, auto setter) {
+        auto set = [&](const wchar_t* setting, const std::wstring& value, SettingOutcome& outcome, auto setter) {
             const platform::Status status = unavailable ? platform::Status(*unavailable) : setter();
             LiveChange change;
             change.thread_index = request.thread;
             change.setting = setting;
             change.value = value;
-            change.succeeded = status.ok();
             if (!status)
             {
                 change.error = status.error();
-                if (thread)
-                {
-                    change.error->WithContext(ThreadContext(thread->index, Config(*thread)));
-                    Warn(*thread, *change.error);
-                }
+                change.error->WithContext(ThreadContext(thread.index, Config(thread)));
+                Warn(thread, *change.error);
             }
-            if (outcome)
-            {
-                *outcome = {true, change.succeeded, change.error};
-            }
+            outcome = {true, status.ok(), change.error};
             context_.RecordLiveChange(std::move(change));
             return status.ok();
         };
@@ -1533,18 +1457,18 @@ class Execution
             {
                 value += (value.empty() ? L"" : L",") + std::to_wstring(id);
             }
-            return set(L"selected_cpu_sets", value, applied ? &applied->selected_cpu_sets : nullptr, [&] {
-                return status(SetThreadSelectedCpuSets(thread->handle.get(), ids.empty() ? nullptr : ids.data(), static_cast<ULONG>(ids.size())), L"SetThreadSelectedCpuSets");
+            return set(L"selected_cpu_sets", value, applied.selected_cpu_sets, [&] {
+                return status(SetThreadSelectedCpuSets(thread.handle.get(), ids.empty() ? nullptr : ids.data(), static_cast<ULONG>(ids.size())), L"SetThreadSelectedCpuSets");
             });
         };
         AffinityMode placed = previous_affinity.mode;
         bool placement_failed = false;
         if (previous_affinity.mode == AffinityMode::kGroupAffinity && affinity.mode != AffinityMode::kGroupAffinity)
         {
-            std::wstring value = AffinityModeKey(AffinityMode::kDefault);
-            const bool cleared = set(L"group_affinity", value, applied ? &applied->group_affinity : nullptr, [&] {
+            std::wstring value = KeyOf(kAffinityModeNames, AffinityMode::kDefault);
+            const bool cleared = set(L"group_affinity", value, applied.group_affinity, [&] {
                 // one group affinity cannot restore a thread that may run in several groups
-                if (GetActiveProcessorGroupCount() > 1 || !thread->initial_affinity.Mask)
+                if (GetActiveProcessorGroupCount() > 1 || !thread.initial_affinity.Mask)
                 {
                     platform::Error error = platform::Win32Error(ERROR_NOT_SUPPORTED, L"Clear thread group affinity");
                     error.detail = L"The thread placement before the group affinity cannot be restored. The change applies to the next run.";
@@ -1555,10 +1479,10 @@ class Execution
                 {
                     return platform::Status(platform::LastWin32Error(L"GetProcessAffinityMask"));
                 }
-                GROUP_AFFINITY group = thread->initial_affinity;
-                group.Mask = process_mask ? process_mask : group.Mask;
+                GROUP_AFFINITY group = thread.initial_affinity;
+                group.Mask = process_mask;
                 value = group_value({group.Group, group.Mask});
-                return status(SetThreadGroupAffinity(thread->handle.get(), &group, nullptr), L"SetThreadGroupAffinity");
+                return status(SetThreadGroupAffinity(thread.handle.get(), &group, nullptr), L"SetThreadGroupAffinity");
             });
             placed = cleared ? AffinityMode::kDefault : placed;
             placement_failed = !cleared;
@@ -1571,8 +1495,8 @@ class Execution
         bool set_group = previous_affinity.mode != affinity.mode || previous_affinity.group_affinity != affinity.group_affinity;
         if (request.apply_group_affinity && affinity.mode == AffinityMode::kGroupAffinity && !set_group && !unavailable)
         {
-            ReadThreadPolicy(thread->handle.get(), *applied);
-            set_group = applied->group_affinity_readback != affinity.group_affinity;
+            ReadThreadPolicy(thread.handle.get(), applied);
+            set_group = applied.group_affinity_readback != affinity.group_affinity;
             if (!set_group && previous_affinity == affinity && previous_scheduling == request.scheduling)
             {
                 return;
@@ -1581,11 +1505,11 @@ class Execution
         const bool change_cpu_sets = affinity.mode == AffinityMode::kCpuSets && (previous_affinity.mode != affinity.mode || previous_affinity.selected_cpu_set_ids != affinity.selected_cpu_set_ids);
         if (!placement_failed && affinity.mode == AffinityMode::kGroupAffinity && set_group)
         {
-            placement_failed = !set(L"group_affinity", group_value(affinity.group_affinity), applied ? &applied->group_affinity : nullptr, [&] {
+            placement_failed = !set(L"group_affinity", group_value(affinity.group_affinity), applied.group_affinity, [&] {
                 GROUP_AFFINITY group{};
                 group.Group = affinity.group_affinity.group;
                 group.Mask = affinity.group_affinity.mask;
-                return status(SetThreadGroupAffinity(thread->handle.get(), &group, nullptr), L"SetThreadGroupAffinity");
+                return status(SetThreadGroupAffinity(thread.handle.get(), &group, nullptr), L"SetThreadGroupAffinity");
             });
         }
         else if (!placement_failed && change_cpu_sets)
@@ -1600,17 +1524,17 @@ class Execution
             ideal = affinity.ideal_processor;
         }
         else if (!affinity.ideal_processor_enabled && affinity.mode == AffinityMode::kCpuSets && !unavailable && !placement_failed &&
-                 (previous_affinity.ideal_processor_enabled || (change_cpu_sets && applied->ideal_processor.attempted)))
+                 (previous_affinity.ideal_processor_enabled || (change_cpu_sets && applied.ideal_processor.attempted)))
         {
             // cpu sets can leave the old ideal in place even when it is outside the selection
             const auto& topology = *context_.plan().topology;
             PROCESSOR_NUMBER current{};
-            if (!GetThreadIdealProcessorEx(thread->handle.get(), &current) || !InThreadAffinity(affinity, {current.Group, current.Number}, topology))
+            if (!GetThreadIdealProcessorEx(thread.handle.get(), &current) || !InThreadAffinity(affinity, {current.Group, current.Number}, topology))
             {
                 const auto process = platform::QueryProcessSettings();
                 if (!process)
                 {
-                    ideal_failed = !set(L"ideal_processor", L"automatic", &applied->ideal_processor, [&] { return platform::Status(process.error()); });
+                    ideal_failed = !set(L"ideal_processor", L"automatic", applied.ideal_processor, [&] { return platform::Status(process.error()); });
                 }
                 else
                 {
@@ -1628,53 +1552,50 @@ class Execution
         if (ideal)
         {
             const std::wstring value = L"group " + std::to_wstring(ideal->group) + L" processor " + std::to_wstring(ideal->number);
-            ideal_failed = !set(L"ideal_processor", value, applied ? &applied->ideal_processor : nullptr, [&] {
+            ideal_failed = !set(L"ideal_processor", value, applied.ideal_processor, [&] {
                 PROCESSOR_NUMBER processor{ideal->group, ideal->number, 0};
-                return status(SetThreadIdealProcessorEx(thread->handle.get(), &processor, nullptr), L"SetThreadIdealProcessorEx");
+                return status(SetThreadIdealProcessorEx(thread.handle.get(), &processor, nullptr), L"SetThreadIdealProcessorEx");
             });
         }
         bool priority_failed = false;
         if (request.scheduling.relative_priority != previous_scheduling.relative_priority)
         {
-            priority_failed = !set(L"relative_priority", RelativeThreadPriorityKey(request.scheduling.relative_priority), applied ? &applied->relative_priority : nullptr, [&] {
-                return status(SetThreadPriority(thread->handle.get(), static_cast<int>(request.scheduling.relative_priority)), L"SetThreadPriority");
+            priority_failed = !set(L"relative_priority", KeyOf(kRelativeThreadPriorityNames, request.scheduling.relative_priority), applied.relative_priority, [&] {
+                return status(SetThreadPriority(thread.handle.get(), static_cast<int>(request.scheduling.relative_priority)), L"SetThreadPriority");
             });
         }
         bool boost_failed = false;
         if (request.scheduling.priority_boost_enabled != previous_scheduling.priority_boost_enabled)
         {
-            boost_failed = !set(L"priority_boost", request.scheduling.priority_boost_enabled ? L"on" : L"off", applied ? &applied->priority_boost : nullptr, [&] {
-                return status(SetThreadPriorityBoost(thread->handle.get(), !request.scheduling.priority_boost_enabled), L"SetThreadPriorityBoost");
+            boost_failed = !set(L"priority_boost", request.scheduling.priority_boost_enabled ? L"on" : L"off", applied.priority_boost, [&] {
+                return status(SetThreadPriorityBoost(thread.handle.get(), !request.scheduling.priority_boost_enabled), L"SetThreadPriorityBoost");
             });
         }
-        if (thread)
+        // failed settings revert so the same request retries them
+        thread.requested_scheduling = request.scheduling;
+        thread.requested_affinity = affinity;
+        if (placement_failed)
         {
-            // failed settings revert so the same request retries them
-            thread->requested_scheduling = request.scheduling;
-            thread->requested_affinity = affinity;
-            if (placement_failed)
-            {
-                thread->requested_affinity.mode = placed;
-                thread->requested_affinity.group_affinity = previous_affinity.group_affinity;
-                thread->requested_affinity.selected_cpu_set_ids = previous_affinity.selected_cpu_set_ids;
-            }
-            if (ideal_failed || (placement_failed && !affinity.ideal_processor_enabled))
-            {
-                thread->requested_affinity.ideal_processor_enabled = previous_affinity.ideal_processor_enabled;
-                thread->requested_affinity.ideal_processor = previous_affinity.ideal_processor;
-            }
-            if (priority_failed)
-            {
-                thread->requested_scheduling.relative_priority = previous_scheduling.relative_priority;
-            }
-            if (boost_failed)
-            {
-                thread->requested_scheduling.priority_boost_enabled = previous_scheduling.priority_boost_enabled;
-            }
-            if (!unavailable)
-            {
-                ReadThreadPolicy(thread->handle.get(), *applied);
-            }
+            thread.requested_affinity.mode = placed;
+            thread.requested_affinity.group_affinity = previous_affinity.group_affinity;
+            thread.requested_affinity.selected_cpu_set_ids = previous_affinity.selected_cpu_set_ids;
+        }
+        if (ideal_failed || (placement_failed && !affinity.ideal_processor_enabled))
+        {
+            thread.requested_affinity.ideal_processor_enabled = previous_affinity.ideal_processor_enabled;
+            thread.requested_affinity.ideal_processor = previous_affinity.ideal_processor;
+        }
+        if (priority_failed)
+        {
+            thread.requested_scheduling.relative_priority = previous_scheduling.relative_priority;
+        }
+        if (boost_failed)
+        {
+            thread.requested_scheduling.priority_boost_enabled = previous_scheduling.priority_boost_enabled;
+        }
+        if (!unavailable)
+        {
+            ReadThreadPolicy(thread.handle.get(), applied);
         }
     }
 
@@ -1780,13 +1701,6 @@ class Execution
     void Join()
     {
         End();
-        for (auto& thread : threads_)
-        {
-            if (thread->handle)
-            {
-                Resume(*thread);
-            }
-        }
         for (;;)
         {
             for (auto& thread : threads_)
@@ -1804,13 +1718,8 @@ class Execution
             }
             for (auto& thread : threads_)
             {
-                if (!thread->handle || thread->joined)
+                if (!thread->handle || WaitForSingleObject(thread->handle.get(), 0) == WAIT_OBJECT_0)
                 {
-                    continue;
-                }
-                if (WaitForSingleObject(thread->handle.get(), 0) == WAIT_OBJECT_0)
-                {
-                    thread->joined = true;
                     continue;
                 }
                 handles[count++] = thread->handle.get();
@@ -1827,7 +1736,6 @@ class Execution
             if (wait == WAIT_FAILED)
             {
                 base_.failure = platform::LastWin32Error(L"WaitForMultipleObjects (join)");
-                End();
             }
             if (context_.run_origin())
             {
@@ -1845,7 +1753,6 @@ class Execution
 
     void Finish(RunState state)
     {
-        End();
         ApplyPendingPolicies(true);
         CollectStatus();
         base_.state = state;
@@ -1862,7 +1769,6 @@ class Execution
 
     RunContext& context_;
     const WorkloadOptions& options_;
-    CoordinatorPriority priority_;
     RunSnapshot base_;
     std::vector<std::unique_ptr<Thread>> threads_;
     std::atomic<ptrdiff_t> workers_pending_;

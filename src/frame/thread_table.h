@@ -21,7 +21,6 @@ namespace thread_sim::engine
 struct OtherThreadSnapshot;
 struct RunConfig;
 struct RunSnapshot;
-struct ThreadSnapshot;
 } // namespace thread_sim::engine
 
 namespace thread_sim::frame
@@ -51,14 +50,14 @@ enum class TableColumn : int
 class ThreadTable
 {
   public:
-    HWND Create(HWND parent, int id);
+    HWND Create(HWND parent, int id, const engine::RunConfig* config);
 
     HWND hwnd() const noexcept
     {
         return list_;
     }
 
-    void SetData(const engine::RunConfig* config, std::shared_ptr<const engine::RunSnapshot> snapshot);
+    void SetSnapshot(std::shared_ptr<const engine::RunSnapshot> snapshot);
     void SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>> threads);
 
     size_t OtherCount() const noexcept
@@ -94,10 +93,8 @@ class ThreadTable
     std::wstring CellText(int thread, TableColumn column, bool sort_key) const;
     void KeepOtherSelection();
     void Resort(bool others_only);
-    const engine::ThreadSnapshot* Observed(int thread) const;
     LRESULT CustomDraw(NMLVCUSTOMDRAW* draw);
     void ReadColumnEdges();
-    void ApplyColumnOrder();
     std::vector<int> DefaultWidths(UINT dpi) const;
     void ApplyColumns(const std::vector<int>& widths, UINT dpi);
 

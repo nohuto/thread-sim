@@ -98,7 +98,6 @@ struct RunningPriority
 
 struct ThreadSnapshot
 {
-    uint32_t index = 0;
     bool active = true;
     uint32_t thread_id = 0;
     ThreadRunState state = ThreadRunState::kPending;
@@ -133,7 +132,7 @@ struct OtherThreadSnapshot
 {
     uint32_t thread_id = 0;
     std::wstring name;
-    std::optional<ThreadSample> sample;
+    ThreadSample sample;
     std::optional<int32_t> relative_priority;
     std::optional<bool> priority_boost_disabled;
     std::optional<platform::GroupAffinity> group_affinity;
@@ -152,7 +151,6 @@ struct LiveChange
     std::optional<uint32_t> thread_index;
     std::wstring setting;
     std::wstring value;
-    bool succeeded = false;
     std::optional<platform::Error> error;
 };
 
@@ -195,7 +193,7 @@ bool IsTerminal(RunState state);
 
 const wchar_t* ThreadStateName(uint32_t state);
 const wchar_t* WaitReasonName(uint32_t reason, uint32_t build);
-std::wstring DescribeThreadState(const ThreadSample& sample, uint32_t build);
+std::wstring DescribeThreadState(const ThreadSample& sample);
 std::wstring DescribeRelativePriority(int32_t value);
 std::optional<double> CpuSecondsFromCycles(const RunSnapshot& run, const ThreadSnapshot& thread);
 

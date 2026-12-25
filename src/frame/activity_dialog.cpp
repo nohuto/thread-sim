@@ -61,8 +61,6 @@ class ActivityDialog final : public win32ui::DialogWindow
             return period_;
         case engine::Field::kStartDelay:
             return delay_;
-        case engine::Field::kWaitableTimerKind:
-            return timer_;
         default:
             return nullptr;
         }
@@ -84,8 +82,8 @@ class ActivityDialog final : public win32ui::DialogWindow
         win32ui::SetAccessibleName(timer_, L"Waitable timer kind");
         win32ui::SetAccessibleName(delay_, L"Start delay milliseconds");
         win32ui::SetAccessibleName(wake_, L"Wake source");
-        win32ui::SetComboItems(wake_, {engine::WakeSourceLabel(engine::WakeSource::kTimer), engine::WakeSourceLabel(engine::WakeSource::kEvent), engine::WakeSourceLabel(engine::WakeSource::kWindowMessage)});
-        win32ui::SetComboItems(timer_, {engine::WaitableTimerKindLabel(engine::WaitableTimerKind::kDefault), engine::WaitableTimerKindLabel(engine::WaitableTimerKind::kHighResolution)});
+        win32ui::SetComboItems(wake_, {engine::kWakeSourceNames[0].label, engine::kWakeSourceNames[1].label, engine::kWakeSourceNames[2].label});
+        win32ui::SetComboItems(timer_, {engine::kWaitableTimerKindNames[0].label, engine::kWaitableTimerKindNames[1].label});
         RECT combo = {};
         GetWindowRect(timer_, &combo);
         const int width = std::max({static_cast<int>(combo.right - combo.left), win32ui::ComboFitWidth(timer_), win32ui::ComboFitWidth(wake_)});
@@ -210,7 +208,7 @@ class ActivityDialog final : public win32ui::DialogWindow
 
 bool ShowActivityDialog(HWND owner, engine::RunConfig* config, const std::vector<uint32_t>& threads, int focused, engine::Field focus)
 {
-    if (threads.empty() || focused < 0 || static_cast<size_t>(focused) >= config->threads.size())
+    if (focused < 0)
     {
         return false;
     }

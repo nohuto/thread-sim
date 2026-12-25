@@ -7,6 +7,7 @@
 #include "engine/config_io.h"
 #include "engine/snapshot.h"
 #include "engine/validation.h"
+#include "platform/environment.h"
 #include "platform/file_io.h"
 #include "platform/text.h"
 #include "platform/topology.h"
@@ -207,17 +208,6 @@ void WriteLatency(win32ui::JsonWriter& writer, const std::wstring& prefix, const
     measured ? writer.Signed(prefix + L"_max_us", latency->max_us) : writer.Null(prefix + L"_max_us");
 }
 
-void WriteError(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<platform::Error>& error);
-
-void WriteOutcome(win32ui::JsonWriter& writer, std::wstring_view key, const SettingOutcome& outcome)
-{
-    writer.BeginObject(key);
-    writer.Bool(L"attempted", outcome.attempted);
-    writer.Bool(L"succeeded", outcome.succeeded);
-    WriteError(writer, L"error", outcome.error);
-    writer.End();
-}
-
 void WriteError(win32ui::JsonWriter& writer, std::wstring_view key, const std::optional<platform::Error>& error)
 {
     if (!error)
@@ -233,6 +223,15 @@ void WriteError(win32ui::JsonWriter& writer, std::wstring_view key, const std::o
     writer.End();
 }
 
+void WriteOutcome(win32ui::JsonWriter& writer, std::wstring_view key, const SettingOutcome& outcome)
+{
+    writer.BeginObject(key);
+    writer.Bool(L"attempted", outcome.attempted);
+    writer.Bool(L"succeeded", outcome.succeeded);
+    WriteError(writer, L"error", outcome.error);
+    writer.End();
+}
+
 void WriteLiveChange(win32ui::JsonWriter& writer, const LiveChange& change)
 {
     writer.BeginObject();
@@ -240,7 +239,7 @@ void WriteLiveChange(win32ui::JsonWriter& writer, const LiveChange& change)
     WriteOptional(writer, L"thread_index", change.thread_index);
     writer.String(L"setting", change.setting);
     writer.String(L"value", change.value);
-    writer.Bool(L"succeeded", change.succeeded);
+    writer.Bool(L"succeeded", !change.error);
     WriteError(writer, L"error", change.error);
     writer.End();
 }
@@ -255,13 +254,9 @@ std::wstring BuildThreadResultsCsv(const ExportInput& input)
         csv += (index ? L"," : L"") + std::wstring(kColumns[index]);
     }
     csv += L"\r\n";
-    if (!input.config || !input.snapshot)
-    {
-        return csv;
-    }
     const RunConfig& config = *input.config;
     const RunSnapshot& snapshot = *input.snapshot;
-    const uint32_t build = snapshot.environment ? snapshot.environment->windows_build : input.environment.windows_build;
+    const uint32_t build = snapshot.environment->windows_build;
     for (size_t index = 0; index < config.threads.size(); ++index)
     {
         const ThreadConfig& thread = config.threads[index];
@@ -289,14 +284,14 @@ std::wstring BuildThreadResultsCsv(const ExportInput& input)
         row.push_back(sample ? Number(sample->context_switches) : L"");
         row.push_back(sample ? (sample->previous ? L"true" : L"false") : L"");
         row.push_back(sample && sample->error ? sample->error->Describe() : L"");
-        row.push_back(RelativeThreadPriorityKey(thread.scheduling.relative_priority));
+        row.push_back(KeyOf(kRelativeThreadPriorityNames, thread.scheduling.relative_priority));
         row.push_back(std::to_wstring(static_cast<int32_t>(thread.scheduling.relative_priority)));
         row.push_back(applied ? OkText(applied->relative_priority) : L"");
         row.push_back(applied ? Number(applied->relative_priority_readback) : L"");
         row.push_back(thread.scheduling.priority_boost_enabled ? L"true" : L"false");
         row.push_back(applied ? OkText(applied->priority_boost) : L"");
         row.push_back(applied && applied->priority_boost_disabled_readback ? (*applied->priority_boost_disabled_readback ? L"true" : L"false") : L"");
-        row.push_back(AffinityModeKey(affinity_config.mode));
+        row.push_back(KeyOf(kAffinityModeNames, affinity_config.mode));
         const bool affinity = affinity_config.mode == AffinityMode::kGroupAffinity;
         row.push_back(affinity ? std::to_wstring(affinity_config.group_affinity.group) : L"");
         row.push_back(affinity ? win32ui::FormatHex(affinity_config.group_affinity.mask, 16) : L"");
@@ -314,13 +309,13 @@ std::wstring BuildThreadResultsCsv(const ExportInput& input)
         row.push_back(applied ? OkText(applied->ideal_processor) : L"");
         row.push_back(applied && applied->ideal_processor_readback ? std::to_wstring(applied->ideal_processor_readback->group) : L"");
         row.push_back(applied && applied->ideal_processor_readback ? std::to_wstring(applied->ideal_processor_readback->number) : L"");
-        row.push_back(ActivityLevelKey(ActivityLevelOf(thread.activity)));
+        row.push_back(KeyOf(kActivityLevelNames, ActivityLevelOf(thread.activity)));
         row.push_back(std::to_wstring(thread.activity.work_percent));
         row.push_back(relevance.period ? std::to_wstring(thread.activity.period_ms) : L"");
-        row.push_back(relevance.waitable_timer_kind ? WaitableTimerKindKey(thread.activity.waitable_timer_kind) : L"");
+        row.push_back(relevance.waitable_timer_kind ? KeyOf(kWaitableTimerKindNames, thread.activity.waitable_timer_kind) : L"");
         row.push_back(std::to_wstring(thread.activity.start_delay_ms));
-        row.push_back(relevance.wake_source ? WakeSourceKey(thread.activity.wake_source) : L"");
-        row.push_back(applied && applied->obtained_waitable_timer_kind ? WaitableTimerKindKey(*applied->obtained_waitable_timer_kind) : L"");
+        row.push_back(relevance.wake_source ? KeyOf(kWakeSourceNames, thread.activity.wake_source) : L"");
+        row.push_back(applied && applied->obtained_waitable_timer_kind ? KeyOf(kWaitableTimerKindNames, *applied->obtained_waitable_timer_kind) : L"");
         row.push_back(observed ? Number(observed->user_time_100ns) : L"");
         row.push_back(observed ? Number(observed->kernel_time_100ns) : L"");
         row.push_back(observed ? Seconds100ns(observed->user_time_100ns) : L"");
@@ -360,155 +355,151 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     writer.BeginObject();
     writer.String(L"format", L"thread-sim.run-metadata");
     writer.String(L"app_version", input.app_version);
-    const uint64_t dropped = input.snapshot ? input.snapshot->live_changes_dropped : 0;
+    const RunSnapshot& snapshot = *input.snapshot;
+    const uint64_t dropped = snapshot.live_changes_dropped;
     writer.Bool(L"live_changes_truncated", dropped != 0);
     writer.Unsigned(L"live_changes_dropped", dropped);
     writer.BeginArray(L"live_changes");
-    if (input.snapshot && input.snapshot->live_changes)
+    if (snapshot.live_changes)
     {
-        for (const auto& change : *input.snapshot->live_changes)
+        for (const auto& change : *snapshot.live_changes)
         {
             WriteLiveChange(writer, change);
         }
     }
     writer.End();
-    if (input.snapshot)
+    const uint32_t build = snapshot.environment->windows_build;
+    snapshot.coordinator_time_critical ? writer.String(L"coordinator_thread_priority", L"time_critical") : writer.Null(L"coordinator_thread_priority");
+    writer.String(L"run_id", snapshot.run_id);
+    writer.String(L"state", RunStateKey(snapshot.state));
+    writer.String(L"started_utc", snapshot.started_utc);
+    writer.String(L"ended_utc", snapshot.ended_utc);
+    writer.Number(L"elapsed_s", static_cast<double>(snapshot.elapsed_us) / 1e6, 6);
+    WriteOptional(writer, L"requested_duration_s", snapshot.requested_duration_s);
+    writer.Unsigned(L"requested_sample_interval_ms", snapshot.sample_interval_ms);
+    WriteOptional(writer, L"last_sample_interval_us", snapshot.last_sample_interval_us);
+    writer.Signed(L"qpc_frequency_hz", snapshot.qpc_frequency);
+    if (snapshot.cycle_counter_hz)
     {
-        const RunSnapshot& snapshot = *input.snapshot;
-        const uint32_t build = snapshot.environment ? snapshot.environment->windows_build : input.environment.windows_build;
-        snapshot.coordinator_time_critical ? writer.String(L"coordinator_thread_priority", L"time_critical") : writer.Null(L"coordinator_thread_priority");
-        writer.String(L"run_id", snapshot.run_id);
-        writer.String(L"state", RunStateKey(snapshot.state));
-        writer.String(L"started_utc", snapshot.started_utc);
-        writer.String(L"ended_utc", snapshot.ended_utc);
-        writer.Number(L"elapsed_s", static_cast<double>(snapshot.elapsed_us) / 1e6, 6);
-        WriteOptional(writer, L"requested_duration_s", snapshot.requested_duration_s);
-        writer.Unsigned(L"requested_sample_interval_ms", snapshot.sample_interval_ms);
-        WriteOptional(writer, L"last_sample_interval_us", snapshot.last_sample_interval_us);
-        writer.Signed(L"qpc_frequency_hz", snapshot.qpc_frequency);
-        if (snapshot.cycle_counter_hz)
+        writer.Number(L"cycle_counter_hz", *snapshot.cycle_counter_hz, 0);
+    }
+    writer.Signed(L"origin_qpc", snapshot.origin_qpc);
+    writer.Signed(L"end_qpc", snapshot.end_qpc);
+    writer.String(L"clock_note", L"QPC origin is the start gate release. Elapsed times are relative to it. UTC timestamps are wall clock correlation only.");
+    writer.String(L"cpu_note", L"CPU percent is the cycle share of all processors in the last interval, 100 is one busy logical processor. cpu_s_from_cycles is an estimate, cycles divided by cycle_counter_hz.");
+    WriteError(writer, L"failure", snapshot.failure);
+    writer.BeginArray(L"threads");
+    for (size_t index = 0; index < snapshot.threads.size(); ++index)
+    {
+        const ThreadSnapshot& thread = snapshot.threads[index];
+        writer.BeginObject();
+        writer.Unsigned(L"thread_index", index);
+        writer.Bool(L"active", thread.active);
+        writer.Unsigned(L"live_change_count", thread.live_change_count);
+        thread.thread_id ? writer.Unsigned(L"thread_id", thread.thread_id) : writer.Null(L"thread_id");
+        thread.active ? writer.String(L"final_thread_state", ThreadRunStateKey(thread.state)) : writer.Null(L"final_thread_state");
+        if (thread.sample)
         {
-            writer.Number(L"cycle_counter_hz", *snapshot.cycle_counter_hz, 0);
-        }
-        writer.Signed(L"origin_qpc", snapshot.origin_qpc);
-        writer.Signed(L"end_qpc", snapshot.end_qpc);
-        writer.String(L"clock_note", L"QPC origin is the start gate release. Elapsed times are relative to it. UTC timestamps are wall clock correlation only.");
-        writer.String(L"cpu_note", L"CPU percent is the cycle share of all processors in the last interval, 100 is one busy logical processor. cpu_s_from_cycles is an estimate, cycles divided by cycle_counter_hz.");
-        WriteError(writer, L"failure", snapshot.failure);
-        writer.BeginArray(L"threads");
-        for (const auto& thread : snapshot.threads)
-        {
-            writer.BeginObject();
-            writer.Unsigned(L"thread_index", thread.index);
-            writer.Bool(L"active", thread.active);
-            writer.Unsigned(L"live_change_count", thread.live_change_count);
-            thread.thread_id ? writer.Unsigned(L"thread_id", thread.thread_id) : writer.Null(L"thread_id");
-            thread.active ? writer.String(L"final_thread_state", ThreadRunStateKey(thread.state)) : writer.Null(L"final_thread_state");
-            if (thread.sample)
-            {
-                const ThreadSample& sample = *thread.sample;
-                writer.BeginObject(L"sample");
-                writer.Signed(L"sample_qpc", sample.sample_qpc);
-                WriteOptional(writer, L"thread_state", sample.thread_state);
-                const wchar_t* state_name = sample.thread_state ? ThreadStateName(*sample.thread_state) : nullptr;
-                state_name ? writer.String(L"thread_state_name", state_name) : writer.Null(L"thread_state_name");
-                WriteOptional(writer, L"wait_reason", sample.wait_reason);
-                const wchar_t* reason_name = sample.wait_reason ? WaitReasonName(*sample.wait_reason, build) : nullptr;
-                reason_name ? writer.String(L"wait_reason_name", reason_name) : writer.Null(L"wait_reason_name");
-                WriteOptional(writer, L"base_priority", sample.base_priority);
-                WriteOptional(writer, L"current_priority", sample.current_priority);
-                WriteOptional(writer, L"context_switches", sample.context_switches);
-                writer.Bool(L"previous", sample.previous);
-                WriteError(writer, L"error", sample.error);
-                writer.End();
-            }
-            else
-            {
-                writer.Null(L"sample");
-            }
-            writer.BeginObject(L"readback");
-            WriteOptional(writer, L"relative_priority_value", thread.applied.relative_priority_readback);
-            WriteOptional(writer, L"priority_boost_disabled", thread.applied.priority_boost_disabled_readback);
-            if (thread.applied.group_affinity_readback)
-            {
-                writer.Unsigned(L"group_affinity_group", thread.applied.group_affinity_readback->group);
-                writer.String(L"group_affinity_mask", win32ui::FormatHex(thread.applied.group_affinity_readback->mask, 16));
-            }
-            if (thread.applied.selected_cpu_set_ids_readback)
-            {
-                writer.BeginArray(L"selected_cpu_set_ids");
-                for (uint32_t id : *thread.applied.selected_cpu_set_ids_readback)
-                {
-                    writer.Unsigned({}, id);
-                }
-                writer.End();
-            }
-            if (thread.applied.ideal_processor_readback)
-            {
-                writer.Unsigned(L"ideal_processor_group", thread.applied.ideal_processor_readback->group);
-                writer.Unsigned(L"ideal_processor_number", thread.applied.ideal_processor_readback->number);
-            }
-            writer.End();
-            WriteOptional(writer, L"cpu_user_100ns", thread.user_time_100ns);
-            WriteOptional(writer, L"cpu_kernel_100ns", thread.kernel_time_100ns);
-            thread.cpu_percent_one_logical_processor ? writer.Number(L"cpu_percent_one_logical_processor_last_interval", *thread.cpu_percent_one_logical_processor, 2) : writer.Null(L"cpu_percent_one_logical_processor_last_interval");
-            WriteOptional(writer, L"cycles_total", thread.cycles_total);
-            WriteOptional(writer, L"cycles_delta", thread.cycles_delta);
-            WriteOptional(writer, L"work_batches", thread.work_batches);
-            WriteOptional(writer, L"missed_periods", thread.missed_periods);
-            WriteOptional(writer, L"overruns", thread.overruns);
-            WriteLatency(writer, L"wake_lateness", thread.wake_lateness);
-            const bool configured = input.config && thread.index < input.config->threads.size();
-            const auto shared_mutex = configured ? std::optional(input.config->threads[thread.index].uses_shared_mutex) : std::nullopt;
-            WriteOptional(writer, L"requested_shared_mutex", shared_mutex);
-            WriteLatency(writer, L"mutex_wait", thread.mutex_wait);
-            const auto priority = SummarizePriority(thread.running_priority);
-            WriteOptional(writer, L"running_priority_reads", priority.reads);
-            WriteOptional(writer, L"running_priority_min", priority.min);
-            WriteOptional(writer, L"running_priority_max", priority.max);
-            priority.reads ? writer.String(L"running_priority_levels", priority.levels) : writer.Null(L"running_priority_levels");
-            writer.BeginObject(L"applied");
-            WriteOutcome(writer, L"relative_priority", thread.applied.relative_priority);
-            WriteOutcome(writer, L"priority_boost", thread.applied.priority_boost);
-            WriteOutcome(writer, L"group_affinity", thread.applied.group_affinity);
-            WriteOutcome(writer, L"selected_cpu_sets", thread.applied.selected_cpu_sets);
-            WriteOutcome(writer, L"ideal_processor", thread.applied.ideal_processor);
-            WriteOutcome(writer, L"waitable_timer", thread.applied.waitable_timer);
-            writer.End();
-            thread.applied.obtained_waitable_timer_kind ? writer.String(L"obtained_waitable_timer_kind", WaitableTimerKindKey(*thread.applied.obtained_waitable_timer_kind)) : writer.Null(L"obtained_waitable_timer_kind");
-            WriteError(writer, L"readback_error", thread.applied.readback_error);
-            thread.warning ? writer.String(L"warning", *thread.warning) : writer.Null(L"warning");
-            WriteError(writer, L"error", thread.error);
-            writer.End();
-        }
-        writer.End();
-        writer.BeginArray(L"notices");
-        for (const auto& notice : snapshot.notices)
-        {
-            writer.String({}, notice);
-        }
-        if (dropped)
-        {
-            writer.String({}, L"Live change history truncated. " + std::to_wstring(dropped) + (dropped == 1 ? L" earlier edit omitted." : L" earlier edits omitted."));
-        }
-        writer.End();
-        if (snapshot.process)
-        {
-            writer.BeginObject(L"process");
-            const auto& process = *snapshot.process;
-            process.cpu_percent_one_logical_processor ? writer.Number(L"cpu_percent_one_logical_processor", *process.cpu_percent_one_logical_processor, 2) : writer.Null(L"cpu_percent_one_logical_processor");
-            WriteOptional(writer, L"thread_count", process.thread_count);
-            WriteOptional(writer, L"base_priority", process.base_priority);
+            const ThreadSample& sample = *thread.sample;
+            writer.BeginObject(L"sample");
+            writer.Signed(L"sample_qpc", sample.sample_qpc);
+            WriteOptional(writer, L"thread_state", sample.thread_state);
+            const wchar_t* state_name = sample.thread_state ? ThreadStateName(*sample.thread_state) : nullptr;
+            state_name ? writer.String(L"thread_state_name", state_name) : writer.Null(L"thread_state_name");
+            WriteOptional(writer, L"wait_reason", sample.wait_reason);
+            const wchar_t* reason_name = sample.wait_reason ? WaitReasonName(*sample.wait_reason, build) : nullptr;
+            reason_name ? writer.String(L"wait_reason_name", reason_name) : writer.Null(L"wait_reason_name");
+            WriteOptional(writer, L"base_priority", sample.base_priority);
+            WriteOptional(writer, L"current_priority", sample.current_priority);
+            WriteOptional(writer, L"context_switches", sample.context_switches);
+            writer.Bool(L"previous", sample.previous);
+            WriteError(writer, L"error", sample.error);
             writer.End();
         }
         else
         {
-            writer.Null(L"process");
+            writer.Null(L"sample");
         }
+        writer.BeginObject(L"readback");
+        WriteOptional(writer, L"relative_priority_value", thread.applied.relative_priority_readback);
+        WriteOptional(writer, L"priority_boost_disabled", thread.applied.priority_boost_disabled_readback);
+        if (thread.applied.group_affinity_readback)
+        {
+            writer.Unsigned(L"group_affinity_group", thread.applied.group_affinity_readback->group);
+            writer.String(L"group_affinity_mask", win32ui::FormatHex(thread.applied.group_affinity_readback->mask, 16));
+        }
+        if (thread.applied.selected_cpu_set_ids_readback)
+        {
+            writer.BeginArray(L"selected_cpu_set_ids");
+            for (uint32_t id : *thread.applied.selected_cpu_set_ids_readback)
+            {
+                writer.Unsigned({}, id);
+            }
+            writer.End();
+        }
+        if (thread.applied.ideal_processor_readback)
+        {
+            writer.Unsigned(L"ideal_processor_group", thread.applied.ideal_processor_readback->group);
+            writer.Unsigned(L"ideal_processor_number", thread.applied.ideal_processor_readback->number);
+        }
+        writer.End();
+        WriteOptional(writer, L"cpu_user_100ns", thread.user_time_100ns);
+        WriteOptional(writer, L"cpu_kernel_100ns", thread.kernel_time_100ns);
+        thread.cpu_percent_one_logical_processor ? writer.Number(L"cpu_percent_one_logical_processor_last_interval", *thread.cpu_percent_one_logical_processor, 2) : writer.Null(L"cpu_percent_one_logical_processor_last_interval");
+        WriteOptional(writer, L"cycles_total", thread.cycles_total);
+        WriteOptional(writer, L"cycles_delta", thread.cycles_delta);
+        WriteOptional(writer, L"work_batches", thread.work_batches);
+        WriteOptional(writer, L"missed_periods", thread.missed_periods);
+        WriteOptional(writer, L"overruns", thread.overruns);
+        WriteLatency(writer, L"wake_lateness", thread.wake_lateness);
+        const auto shared_mutex = index < input.config->threads.size() ? std::optional(input.config->threads[index].uses_shared_mutex) : std::nullopt;
+        WriteOptional(writer, L"requested_shared_mutex", shared_mutex);
+        WriteLatency(writer, L"mutex_wait", thread.mutex_wait);
+        const auto priority = SummarizePriority(thread.running_priority);
+        WriteOptional(writer, L"running_priority_reads", priority.reads);
+        WriteOptional(writer, L"running_priority_min", priority.min);
+        WriteOptional(writer, L"running_priority_max", priority.max);
+        priority.reads ? writer.String(L"running_priority_levels", priority.levels) : writer.Null(L"running_priority_levels");
+        writer.BeginObject(L"applied");
+        WriteOutcome(writer, L"relative_priority", thread.applied.relative_priority);
+        WriteOutcome(writer, L"priority_boost", thread.applied.priority_boost);
+        WriteOutcome(writer, L"group_affinity", thread.applied.group_affinity);
+        WriteOutcome(writer, L"selected_cpu_sets", thread.applied.selected_cpu_sets);
+        WriteOutcome(writer, L"ideal_processor", thread.applied.ideal_processor);
+        WriteOutcome(writer, L"waitable_timer", thread.applied.waitable_timer);
+        writer.End();
+        thread.applied.obtained_waitable_timer_kind ? writer.String(L"obtained_waitable_timer_kind", KeyOf(kWaitableTimerKindNames, *thread.applied.obtained_waitable_timer_kind)) : writer.Null(L"obtained_waitable_timer_kind");
+        WriteError(writer, L"readback_error", thread.applied.readback_error);
+        thread.warning ? writer.String(L"warning", *thread.warning) : writer.Null(L"warning");
+        WriteError(writer, L"error", thread.error);
+        writer.End();
+    }
+    writer.End();
+    writer.BeginArray(L"notices");
+    for (const auto& notice : snapshot.notices)
+    {
+        writer.String({}, notice);
+    }
+    if (dropped)
+    {
+        writer.String({}, L"Live change history truncated. " + std::to_wstring(dropped) + (dropped == 1 ? L" earlier edit omitted." : L" earlier edits omitted."));
+    }
+    writer.End();
+    if (snapshot.process)
+    {
+        writer.BeginObject(L"process");
+        const auto& process = *snapshot.process;
+        process.cpu_percent_one_logical_processor ? writer.Number(L"cpu_percent_one_logical_processor", *process.cpu_percent_one_logical_processor, 2) : writer.Null(L"cpu_percent_one_logical_processor");
+        WriteOptional(writer, L"thread_count", process.thread_count);
+        WriteOptional(writer, L"base_priority", process.base_priority);
+        writer.End();
+    }
+    else
+    {
+        writer.Null(L"process");
     }
 
-    const platform::Environment& environment = input.snapshot && input.snapshot->environment ? *input.snapshot->environment : input.environment;
-    const platform::Topology* run_topology = input.snapshot && input.snapshot->topology ? input.snapshot->topology.get() : input.topology;
+    const platform::Environment& environment = *snapshot.environment;
     writer.BeginObject(L"environment");
     writer.String(L"windows_version", environment.windows_version);
     writer.Unsigned(L"windows_build", environment.windows_build);
@@ -528,49 +519,43 @@ std::wstring BuildRunMetadataJson(const ExportInput& input)
     environment.process_group_count ? writer.Unsigned(L"process_group_count", *environment.process_group_count) : writer.Null(L"process_group_count");
     writer.String(L"computer_name_hash", environment.computer_name_hash);
     writer.End();
-    if (run_topology)
+    const platform::Topology& topology = *snapshot.topology;
+    writer.BeginObject(L"topology");
+    writer.String(L"source", topology.source_label);
+    writer.BeginArray(L"groups");
+    for (const auto& group : topology.groups)
     {
-        const platform::Topology& topology = *run_topology;
-        writer.BeginObject(L"topology");
-        writer.String(L"source", topology.source_label);
-        writer.BeginArray(L"groups");
-        for (const auto& group : topology.groups)
-        {
-            writer.BeginObject();
-            writer.Unsigned(L"group", group.index);
-            writer.Unsigned(L"active_processor_count", group.active_processor_count);
-            writer.Unsigned(L"maximum_processor_count", group.maximum_processor_count);
-            writer.String(L"active_processor_list", platform::FormatMaskList(group.active_processor_mask));
-            writer.End();
-        }
-        writer.End();
-        writer.BeginArray(L"logical_processors");
-        for (const auto& processor : topology.processors)
-        {
-            writer.BeginObject();
-            writer.Unsigned(L"group", processor.id.group);
-            writer.Unsigned(L"number", processor.id.number);
-            processor.core_record_index == platform::kUnknownIndex ? writer.Null(L"core_record_index") : writer.Unsigned(L"core_record_index", processor.core_record_index);
-            processor.l3_cache_record_index == platform::kUnknownIndex ? writer.Null(L"l3_cache_record_index") : writer.Unsigned(L"l3_cache_record_index", processor.l3_cache_record_index);
-            processor.numa_node_number == platform::kUnknownIndex ? writer.Null(L"numa_node_number") : writer.Unsigned(L"numa_node_number", processor.numa_node_number);
-            WriteOptional(writer, L"cpu_set_id", processor.cpu_set_id);
-            writer.End();
-        }
-        writer.End();
-        writer.Bool(L"cpu_sets_known", topology.cpu_sets_known);
-        writer.BeginArray(L"process_default_cpu_set_ids");
-        for (uint32_t id : topology.process_default_cpu_set_ids)
-        {
-            writer.Unsigned({}, id);
-        }
-        writer.End();
-        writer.Bool(L"process_default_cpu_set_ids_known", topology.process_default_cpu_set_ids_known);
+        writer.BeginObject();
+        writer.Unsigned(L"group", group.index);
+        writer.Unsigned(L"active_processor_count", group.active_processor_count);
+        writer.Unsigned(L"maximum_processor_count", group.maximum_processor_count);
+        writer.String(L"active_processor_list", platform::FormatMaskList(group.active_processor_mask));
         writer.End();
     }
-    if (input.config && run_topology)
+    writer.End();
+    writer.BeginArray(L"logical_processors");
+    for (const auto& processor : topology.processors)
     {
-        WriteRunConfigObject(writer, L"configuration", *input.config, *run_topology);
+        writer.BeginObject();
+        writer.Unsigned(L"group", processor.id.group);
+        writer.Unsigned(L"number", processor.id.number);
+        processor.core_record_index == platform::kUnknownIndex ? writer.Null(L"core_record_index") : writer.Unsigned(L"core_record_index", processor.core_record_index);
+        processor.l3_cache_record_index == platform::kUnknownIndex ? writer.Null(L"l3_cache_record_index") : writer.Unsigned(L"l3_cache_record_index", processor.l3_cache_record_index);
+        processor.numa_node_number == platform::kUnknownIndex ? writer.Null(L"numa_node_number") : writer.Unsigned(L"numa_node_number", processor.numa_node_number);
+        WriteOptional(writer, L"cpu_set_id", processor.cpu_set_id);
+        writer.End();
     }
+    writer.End();
+    writer.Bool(L"cpu_sets_known", topology.cpu_sets_known);
+    writer.BeginArray(L"process_default_cpu_set_ids");
+    for (uint32_t id : topology.process_default_cpu_set_ids)
+    {
+        writer.Unsigned({}, id);
+    }
+    writer.End();
+    writer.Bool(L"process_default_cpu_set_ids_known", topology.process_default_cpu_set_ids_known);
+    writer.End();
+    WriteRunConfigObject(writer, L"configuration", *input.config, topology);
     writer.End();
     return writer.Take();
 }

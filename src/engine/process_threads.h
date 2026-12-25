@@ -20,9 +20,8 @@ void ReadSystemThread(const platform::SystemThread& thread, ThreadSample* sample
 class ProcessThreadSampler
 {
   public:
-    platform::Result<std::vector<OtherThreadSnapshot>> Sample(std::span<const uint32_t> exclude);
+    platform::Result<std::vector<OtherThreadSnapshot>> Sample();
     std::vector<OtherThreadSnapshot> SampleFromSystemThreads(std::span<const uint32_t> exclude, std::span<const platform::SystemThread> threads, int64_t sample_qpc, const platform::SystemThreadQuery& query, bool advance);
-    void Reset();
 #if defined(THREAD_SIM_DEV)
     size_t cached_handle_count() const;
     int64_t last_query_ticks() const;

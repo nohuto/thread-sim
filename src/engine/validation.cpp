@@ -10,7 +10,6 @@
 #include <win32ui/system/strings.h>
 
 #include <algorithm>
-#include <iterator>
 #include <set>
 #include <unordered_map>
 
@@ -217,17 +216,9 @@ void ValidateActivity(size_t index, const ActivityConfig& activity, ValidationRe
     {
         AddIssue(out, thread, Field::kPeriod, L"Period must be " + std::to_wstring(kMinPeriodMs) + L"-" + std::to_wstring(kMaxPeriodMs) + L" ms");
     }
-    if (activity.waitable_timer_kind != WaitableTimerKind::kDefault && activity.waitable_timer_kind != WaitableTimerKind::kHighResolution)
-    {
-        AddIssue(out, thread, Field::kWaitableTimerKind, L"Select a valid waitable timer kind.");
-    }
     if (activity.start_delay_ms > kMaxStartDelayMs)
     {
         AddIssue(out, thread, Field::kStartDelay, L"Start delay must be 0-" + std::to_wstring(kMaxStartDelayMs) + L" ms");
-    }
-    if (activity.wake_source != WakeSource::kTimer && activity.wake_source != WakeSource::kEvent && activity.wake_source != WakeSource::kWindowMessage)
-    {
-        AddIssue(out, thread, Field::kWakeSource, L"Select a valid wake source.");
     }
 }
 
@@ -289,10 +280,6 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
     {
         AddIssue(result, -1, Field::kThreadCount, L"Add at least one thread.");
     }
-    if (run.threads.size() > kMaxThreads)
-    {
-        AddIssue(result, -1, Field::kThreadCount, L"At most " + std::to_wstring(kMaxThreads) + L" threads are supported.");
-    }
 
     if (std::count_if(run.threads.begin(), run.threads.end(), [](const ThreadConfig& thread) { return thread.active && thread.uses_shared_mutex; }) == 1)
     {
@@ -314,7 +301,7 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
         }
     }
     std::set<std::wstring> names;
-    for (size_t index = 0; index < run.threads.size() && index < kMaxThreads; ++index)
+    for (size_t index = 0; index < run.threads.size(); ++index)
     {
         const auto& thread = run.threads[index];
         const int number = static_cast<int>(index);
@@ -340,10 +327,6 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
             AddIssue(result, number, Field::kThreadName, L"Duplicate thread name in results", IssueSeverity::kWarning);
         }
         ValidateThreadAffinity(index, thread.affinity, topology, cpu_sets, process, result);
-        if (std::ranges::find(kRelativeThreadPriorityNames, thread.scheduling.relative_priority, &Names<RelativeThreadPriority>::value) == std::end(kRelativeThreadPriorityNames))
-        {
-            AddIssue(result, number, Field::kRelativePriority, L"Select a valid relative thread priority.");
-        }
         ValidateActivity(index, thread.activity, result);
     }
     return result;

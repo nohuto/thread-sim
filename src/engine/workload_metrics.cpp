@@ -31,10 +31,6 @@ uint64_t LatencyHistogram::LowerBound(size_t bucket) noexcept
     {
         return bucket;
     }
-    if (bucket >= kBucketCount - 1)
-    {
-        return 1ull << 31;
-    }
     const size_t exponent = 10 + (bucket - 1024) / 64;
     return (1ull << exponent) + ((bucket - 1024) % 64 << (exponent - 6));
 }
@@ -127,11 +123,6 @@ PeriodDecision PeriodSchedule::Next(int64_t now, uint64_t expected) const noexce
     const bool work = now >= Boundary(candidate) && now < WorkEnd(candidate);
     const bool missed_current = candidate == current && !work;
     return {candidate + (missed_current ? 1 : 0), candidate - expected + (missed_current ? 1 : 0), work};
-}
-
-bool PeriodSchedule::Overran(uint64_t period, int64_t now) const noexcept
-{
-    return now >= Boundary(period + 1);
 }
 
 __declspec(noinline) uint64_t WorkloadBatch(uint64_t state) noexcept

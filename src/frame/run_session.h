@@ -20,7 +20,6 @@
 
 namespace thread_sim::engine
 {
-struct RunSnapshot;
 struct WorkloadOptions;
 } // namespace thread_sim::engine
 
@@ -41,7 +40,7 @@ class RunSession final : public engine::NotificationSink
     }
 
     bool NotifySnapshotReady() noexcept override;
-    platform::Result<uint64_t> Start(engine::RunConfig&& config, const std::vector<uint64_t>& thread_keys, const platform::Topology& topology, platform::Environment&& environment);
+    platform::Status Start(engine::RunConfig&& config, const std::vector<uint64_t>& thread_keys, const platform::Topology& topology, platform::Environment&& environment);
     bool ApplyDue(HWND hwnd);
     void EndApplyTimer(HWND hwnd);
     bool ApplyLatest(int64_t start, bool& was_final, bool& wrong_generation);
@@ -84,8 +83,6 @@ class RunSession final : public engine::NotificationSink
     }
 
   private:
-    std::shared_ptr<const engine::RunSnapshot> TakeLatest(bool& wrong_generation);
-
     std::vector<uint64_t> run_keys_;
     engine::RunConfig run_config_;
     std::shared_ptr<const engine::RunSnapshot> snapshot_;

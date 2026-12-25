@@ -39,21 +39,18 @@ Environment QueryEnvironment()
 {
     Environment environment;
     const auto& version = win32ui::OsVersion();
-    if (version.dwMajorVersion != 0)
+    DWORD ubr = 0;
+    wchar_t buffer[64] = {};
+    if (win32ui::ReadRegistryDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", &ubr) == ERROR_SUCCESS)
     {
-        DWORD ubr = 0;
-        wchar_t buffer[64] = {};
-        if (win32ui::ReadRegistryDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", &ubr) == ERROR_SUCCESS)
-        {
-            swprintf_s(buffer, L"%lu.%lu.%lu.%lu", version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber, ubr);
-        }
-        else
-        {
-            swprintf_s(buffer, L"%lu.%lu.%lu", version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber);
-        }
-        environment.windows_version = buffer;
-        environment.windows_build = version.dwBuildNumber;
+        swprintf_s(buffer, L"%lu.%lu.%lu.%lu", version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber, ubr);
     }
+    else
+    {
+        swprintf_s(buffer, L"%lu.%lu.%lu", version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber);
+    }
+    environment.windows_version = buffer;
+    environment.windows_build = version.dwBuildNumber;
     environment.windows_display = RegistryString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"DisplayVersion");
     environment.processor_name = RegistryString(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString");
 

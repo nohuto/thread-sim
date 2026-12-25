@@ -13,5 +13,4 @@ thread_sim_add_library(thread_sim_engine
 target_link_libraries(thread_sim_engine PUBLIC
     thread_sim_platform
     win32ui::win32ui
-    bcrypt
 )

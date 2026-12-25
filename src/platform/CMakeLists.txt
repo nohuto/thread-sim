@@ -8,4 +8,6 @@ thread_sim_add_library(thread_sim_platform
 )
 target_link_libraries(thread_sim_platform PUBLIC
     win32ui::win32ui
+    PRIVATE
+    ntdll
 )

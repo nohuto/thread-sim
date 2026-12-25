@@ -87,7 +87,6 @@ class PeriodSchedule
     int64_t WorkEnd(uint64_t period) const noexcept;
     uint64_t Containing(int64_t now) const noexcept;
     PeriodDecision Next(int64_t now, uint64_t expected) const noexcept;
-    bool Overran(uint64_t period, int64_t now) const noexcept;
 
   private:
     int64_t origin_;

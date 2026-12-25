@@ -35,19 +35,19 @@ bool RunSession::NotifySnapshotReady() noexcept
     return target && PostMessageW(target, kSnapshotMessage, 0, 0) != FALSE;
 }
 
-platform::Result<uint64_t> RunSession::Start(engine::RunConfig&& config, const std::vector<uint64_t>& thread_keys, const platform::Topology& topology, platform::Environment&& environment)
+platform::Status RunSession::Start(engine::RunConfig&& config, const std::vector<uint64_t>& thread_keys, const platform::Topology& topology, platform::Environment&& environment)
 {
     platform::Status status = controller_->Start(config, topology, std::move(environment));
     if (!status)
     {
-        return std::move(status).error();
+        return status;
     }
     run_config_ = std::move(config);
     run_keys_ = thread_keys;
     ui_generation_ = controller_->current_generation();
     results_stale_ = false;
     snapshot_.reset();
-    return ui_generation_;
+    return status;
 }
 
 bool RunSession::ApplyDue(HWND hwnd)
@@ -71,31 +71,12 @@ void RunSession::EndApplyTimer(HWND hwnd)
     apply_timer_armed_ = false;
 }
 
-std::shared_ptr<const engine::RunSnapshot> RunSession::TakeLatest(bool& wrong_generation)
-{
-    wrong_generation = false;
-    std::shared_ptr<const engine::RunSnapshot> snapshot = controller_->TakeLatest();
-    if (!snapshot)
-    {
-        return {};
-    }
-    if (snapshot->generation != ui_generation_)
-    {
-        wrong_generation = true;
-        return {};
-    }
-    return snapshot;
-}
-
 bool RunSession::ApplyLatest(int64_t start, bool& was_final, bool& wrong_generation)
 {
     last_apply_qpc_ = start;
-    std::shared_ptr<const engine::RunSnapshot> snapshot = TakeLatest(wrong_generation);
-    if (!snapshot)
-    {
-        return false;
-    }
-    if (snapshot->sequence <= (snapshot_ ? snapshot_->sequence : 0))
+    std::shared_ptr<const engine::RunSnapshot> snapshot = controller_->TakeLatest();
+    wrong_generation = snapshot && snapshot->generation != ui_generation_;
+    if (!snapshot || wrong_generation || snapshot->sequence <= (snapshot_ ? snapshot_->sequence : 0))
     {
         return false;
     }
@@ -125,34 +106,28 @@ bool RunSession::LivePolicyEditable(size_t thread_count, const std::vector<uint3
     {
         return false;
     }
-    return std::ranges::all_of(selected, [&](uint32_t thread) {
-        return thread < run_config_.threads.size() && run_config_.threads[thread].active;
-    });
+    return std::ranges::all_of(selected, [&](uint32_t thread) { return run_config_.threads[thread].active; });
 }
 
 DetailsContent RunSession::DetailsOf(const engine::ThreadConfig& current, uint64_t key) const
 {
     const auto found = std::ranges::find(run_keys_, key);
-    const size_t run_index = static_cast<size_t>(found - run_keys_.begin());
-    if (!snapshot_ || found == run_keys_.end() || run_index >= snapshot_->threads.size() || run_index >= run_config_.threads.size())
+    if (!snapshot_ || found == run_keys_.end())
     {
         return {&current};
     }
+    const size_t run_index = static_cast<size_t>(found - run_keys_.begin());
     return {results_stale_ ? &run_config_.threads[run_index] : &current, snapshot_.get(), &snapshot_->threads[run_index]};
 }
 
 std::wstring RunSession::TipText() const
 {
-    if (!snapshot_ || snapshot_->run_id.empty())
+    if (!snapshot_)
     {
         return {};
     }
     const engine::RunSnapshot& run = *snapshot_;
-    std::wstring text = L"Run " + run.run_id;
-    if (!run.started_utc.empty())
-    {
-        text += L"\nStarted " + run.started_utc + (run.ended_utc.empty() ? L"" : L", ended " + run.ended_utc) + L" (UTC)";
-    }
+    std::wstring text = L"Run " + run.run_id + L"\nStarted " + run.started_utc + (run.ended_utc.empty() ? L"" : L", ended " + run.ended_utc) + L" (UTC)";
     text += L"\nSample interval " + std::to_wstring(run.sample_interval_ms) + L" ms";
     if (run.last_sample_interval_us)
     {

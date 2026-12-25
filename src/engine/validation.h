@@ -36,7 +36,6 @@ enum class Field : uint16_t
     kThreadCount,
     kThreadActive,
     kThreadName,
-    kRelativePriority,
     kGroupAffinityGroup,
     kGroupAffinityMask,
     kSelectedCpuSets,
@@ -44,9 +43,7 @@ enum class Field : uint16_t
     kIdealProcessor,
     kPeriod,
     kWorkPercent,
-    kWaitableTimerKind,
     kStartDelay,
-    kWakeSource,
     kSharedMutex,
 };
 

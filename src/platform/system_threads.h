@@ -43,7 +43,7 @@ struct ProcessCycles
     win32ui::UniqueHandle handle;
 };
 
-Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* summary = nullptr, std::vector<ProcessCycles>* cycles = nullptr);
+Result<std::vector<SystemThread>> ParseSystemThreads(std::span<const std::byte> buffer, uint32_t process_id, SystemProcess* summary, std::vector<ProcessCycles>* cycles);
 
 class SystemThreadQuery
 {

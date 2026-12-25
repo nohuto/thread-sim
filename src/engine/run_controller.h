@@ -18,11 +18,6 @@
 #include <span>
 #include <vector>
 
-namespace thread_sim::platform
-{
-struct Topology;
-}
-
 namespace thread_sim::engine
 {
 
@@ -98,7 +93,7 @@ struct ThreadPolicyRequest
 class RunContext
 {
   public:
-    RunContext(const RunPlan& plan, SnapshotMailbox* mailbox, std::shared_ptr<const std::atomic<bool>> sample_other_threads = {});
+    RunContext(const RunPlan& plan, SnapshotMailbox* mailbox, std::shared_ptr<const std::atomic<bool>> sample_other_threads);
     RunContext(const RunContext&) = delete;
     RunContext& operator=(const RunContext&) = delete;
 
@@ -136,7 +131,7 @@ class RunContext
 
     bool sample_other_threads() const noexcept
     {
-        return sample_other_threads_ && sample_other_threads_->load(std::memory_order_relaxed);
+        return sample_other_threads_->load(std::memory_order_relaxed);
     }
 
     void Publish(RunSnapshot snapshot);
@@ -170,7 +165,7 @@ class RunContext
     win32ui::UniqueHandle request_event_;
     std::vector<win32ui::UniqueHandle> thread_events_;
     std::atomic<bool> stop_all_{false};
-    std::unique_ptr<std::atomic<uint8_t>[]> desired_;
+    std::unique_ptr<std::atomic<ThreadRequest>[]> desired_;
     std::atomic<int64_t> origin_qpc_{0};
     uint64_t sequence_ = 0;
     bool published_final_ = false;

@@ -21,7 +21,7 @@ class ThemePresets
 {
   public:
     explicit ThemePresets(std::wstring_view data_dir);
-    void Load(HWND owner, std::wstring* active_name);
+    void Load(std::wstring* active_name);
     void ShowProblems(HWND owner);
     bool Replace(HWND owner, const std::vector<win32ui::ThemePreset>& presets);
 
@@ -31,12 +31,17 @@ class ThemePresets
     }
 
   private:
-    bool Save(HWND owner, const std::vector<win32ui::ThemePreset>& presets);
+    struct Problem
+    {
+        const wchar_t* message;
+        win32ui::ThemePresetResult result;
+    };
+
+    bool Save(const std::vector<win32ui::ThemePreset>& presets);
 
     std::wstring path_;
     std::vector<win32ui::ThemePreset> theme_presets_;
-    std::optional<win32ui::ThemePresetResult> presets_problem_;
-    std::optional<win32ui::ThemePresetResult> presets_save_problem_;
+    std::optional<Problem> problem_;
 };
 
 } // namespace thread_sim::frame

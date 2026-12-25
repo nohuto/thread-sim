@@ -25,7 +25,7 @@ struct GroupAffinity;
 namespace thread_sim::frame
 {
 
-std::wstring ThreadStateText(const engine::ThreadSnapshot& thread, uint32_t windows_build);
+std::wstring ThreadStateText(const engine::ThreadSnapshot& thread);
 std::wstring DescribeStatusError(std::wstring text, const platform::Error& error);
 std::wstring DescribeActivity(const engine::ActivityConfig& activity, bool uses_shared_mutex);
 std::wstring DescribeDuration(uint32_t seconds);

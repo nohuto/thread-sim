@@ -5,11 +5,11 @@
 
 #include "platform/topology.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace thread_sim::engine
@@ -123,21 +123,8 @@ struct RunConfig
     bool operator==(const RunConfig&) const = default;
 };
 
-const wchar_t* RelativeThreadPriorityKey(RelativeThreadPriority value);
-const wchar_t* AffinityModeKey(AffinityMode value);
-const wchar_t* WaitableTimerKindLabel(WaitableTimerKind value);
-const wchar_t* WaitableTimerKindKey(WaitableTimerKind value);
-const wchar_t* WakeSourceLabel(WakeSource value);
-const wchar_t* WakeSourceKey(WakeSource value);
 ActivityLevel ActivityLevelOf(const ActivityConfig& activity);
 uint32_t ActivityLevelWork(ActivityLevel value);
-const wchar_t* ActivityLevelLabel(ActivityLevel value);
-const wchar_t* ActivityLevelKey(ActivityLevel value);
-
-bool ParseRelativeThreadPriorityKey(std::wstring_view key, RelativeThreadPriority* out);
-bool ParseAffinityModeKey(std::wstring_view key, AffinityMode* out);
-bool ParseWaitableTimerKindKey(std::wstring_view key, WaitableTimerKind* out);
-bool ParseWakeSourceKey(std::wstring_view key, WakeSource* out);
 
 template <typename Enum>
 struct Names
@@ -156,6 +143,44 @@ inline constexpr Names<RelativeThreadPriority> kRelativeThreadPriorityNames[] = 
     {RelativeThreadPriority::kHighest, L"highest", L"Highest"},
     {RelativeThreadPriority::kTimeCritical, L"time_critical", L"Time critical"},
 };
+
+inline constexpr Names<AffinityMode> kAffinityModeNames[] = {
+    {AffinityMode::kDefault, L"os_default"},
+    {AffinityMode::kGroupAffinity, L"group_affinity"},
+    {AffinityMode::kCpuSets, L"cpu_sets"},
+};
+
+inline constexpr Names<WaitableTimerKind> kWaitableTimerKindNames[] = {
+    {WaitableTimerKind::kDefault, L"default", L"Default waitable timer"},
+    {WaitableTimerKind::kHighResolution, L"high_resolution", L"High-resolution waitable timer"},
+};
+
+inline constexpr Names<WakeSource> kWakeSourceNames[] = {
+    {WakeSource::kTimer, L"timer", L"Waitable timer"},
+    {WakeSource::kEvent, L"event", L"Event"},
+    {WakeSource::kWindowMessage, L"window_message", L"Window message"},
+};
+
+inline constexpr Names<ActivityLevel> kActivityLevelNames[] = {
+    {ActivityLevel::kLow, L"low", L"Low"},
+    {ActivityLevel::kMedium, L"medium", L"Medium"},
+    {ActivityLevel::kBusy, L"busy", L"Busy"},
+    {ActivityLevel::kMaximum, L"maximum", L"Maximum"},
+    {ActivityLevel::kCustom, L"custom", L"Custom"},
+};
+
+// every table lists all values of its enum
+template <typename Enum, size_t N>
+const wchar_t* KeyOf(const Names<Enum> (&table)[N], Enum value)
+{
+    return std::ranges::find(table, value, &Names<Enum>::value)->key;
+}
+
+template <typename Enum, size_t N>
+const wchar_t* LabelOf(const Names<Enum> (&table)[N], Enum value)
+{
+    return std::ranges::find(table, value, &Names<Enum>::value)->label;
+}
 
 ThreadConfig MakeDefaultThread(size_t index);
 RunConfig MakeDefaultRun();

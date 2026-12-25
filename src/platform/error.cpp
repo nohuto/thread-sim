@@ -139,11 +139,6 @@ Error FormatError(std::wstring_view operation, std::wstring_view detail)
     return Make(ErrorDomain::kFormat, 0, operation, detail);
 }
 
-Error UnsupportedError(std::wstring_view operation, std::wstring_view detail)
-{
-    return Make(ErrorDomain::kUnsupported, 0, operation, detail);
-}
-
 Error InternalError(std::wstring_view operation, std::wstring_view detail)
 {
     return Make(ErrorDomain::kInternal, 0, operation, detail);

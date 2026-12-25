@@ -7,13 +7,11 @@
 #include "engine/snapshot.h"
 #include "engine/validation.h"
 #include "frame/formatting.h"
-#include "platform/environment.h"
 #include "platform/topology.h"
 
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
 #include <win32ui/system/strings.h>
-#include <win32ui/system_api.h>
 #include <win32ui/theme/palette.h>
 #include <win32ui/window_metrics.h>
 
@@ -86,7 +84,7 @@ std::wstring AffinitySortKey(const platform::GroupAffinity& affinity)
 
 std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn column, bool sort_key)
 {
-    const engine::ThreadSample* sample = thread.sample && !thread.sample->previous && !thread.sample->error ? &*thread.sample : nullptr;
+    const engine::ThreadSample& sample = thread.sample;
     switch (column)
     {
     case TableColumn::kName:
@@ -94,13 +92,13 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
     case TableColumn::kThreadId:
         return std::to_wstring(thread.thread_id);
     case TableColumn::kState:
-        return sample ? engine::DescribeThreadState(*sample, win32ui::OsVersion().dwBuildNumber) : std::wstring();
+        return engine::DescribeThreadState(sample);
     case TableColumn::kRelativePriority:
         return PriorityText(thread.relative_priority, sort_key);
     case TableColumn::kBasePriority:
-        return sample && sample->base_priority ? std::to_wstring(*sample->base_priority) : std::wstring();
+        return sample.base_priority ? std::to_wstring(*sample.base_priority) : std::wstring();
     case TableColumn::kCurrentPriority:
-        return sample && sample->current_priority ? std::to_wstring(*sample->current_priority) : std::wstring();
+        return sample.current_priority ? std::to_wstring(*sample.current_priority) : std::wstring();
     case TableColumn::kPriorityBoost:
         return thread.priority_boost_disabled ? (*thread.priority_boost_disabled ? L"Off" : L"On") : std::wstring();
     case TableColumn::kGroupAffinity:
@@ -118,7 +116,7 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
     case TableColumn::kCpuTime:
         return thread.user_time_100ns && thread.kernel_time_100ns ? win32ui::FormatFixed(static_cast<double>(*thread.user_time_100ns + *thread.kernel_time_100ns) / 1e7, 3) : std::wstring();
     case TableColumn::kContextSwitches:
-        return sample && sample->context_switches ? std::to_wstring(*sample->context_switches) : std::wstring();
+        return sample.context_switches ? std::to_wstring(*sample.context_switches) : std::wstring();
     default:
         return {};
     }
@@ -126,16 +124,13 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
 
 } // namespace
 
-HWND ThreadTable::Create(HWND parent, int id)
+HWND ThreadTable::Create(HWND parent, int id, const engine::RunConfig* config)
 {
+    config_ = config;
     list_ = CreateWindowExW(0, WC_LISTVIEWW, L"Threads", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_EDITLABELS, 0, 0, 10, 10, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
     // copy and text search need the full text even when the display buffer truncates it
     hooks_.context = this;
     hooks_.cell_text = [](void* context, HWND, int row, int subitem, std::wstring* text) {
-        if (subitem < 0 || static_cast<size_t>(subitem) >= kColumnCount)
-        {
-            return false;
-        }
         *text = static_cast<const ThreadTable*>(context)->RowText(row, static_cast<TableColumn>(subitem));
         return true;
     };
@@ -145,14 +140,6 @@ HWND ThreadTable::Create(HWND parent, int id)
     }
     win32ui::ShowListGridButton(list_);
     ListView_SetCallbackMask(list_, LVIS_STATEIMAGEMASK);
-    const UINT dpi = win32ui::WindowDpi(parent);
-    std::vector<int> widths;
-    for (const ColumnSpec& column : kColumns)
-    {
-        widths.push_back(win32ui::Scale(column.width_dip, dpi));
-    }
-    ApplyColumns(widths, dpi);
-    ApplyColumnOrder();
     return list_;
 }
 
@@ -164,16 +151,13 @@ void ThreadTable::ApplyColumns(const std::vector<int>& widths, UINT dpi)
     {
         win32ui::ListColumn& column = columns[index];
         column.title = kColumns[index].title;
-        column.format = kColumns[index].right && index != 0 ? LVCFMT_RIGHT : LVCFMT_LEFT;
+        column.format = kColumns[index].right ? LVCFMT_RIGHT : LVCFMT_LEFT;
         column.default_width_dip = win32ui::Unscale(defaults[index], dpi);
         column.width_dip = widths[index] > 0 ? win32ui::Unscale(widths[index], dpi) : column.default_width_dip;
         column.visible = widths[index] > 0;
     }
     win32ui::SetListColumns(list_, columns, widths);
-}
 
-void ThreadTable::ApplyColumnOrder()
-{
     constexpr TableColumn kOrder[] = {
         TableColumn::kIndex,
         TableColumn::kName,
@@ -201,9 +185,8 @@ void ThreadTable::ApplyColumnOrder()
     ListView_SetColumnOrderArray(list_, static_cast<int>(order.size()), order.data());
 }
 
-void ThreadTable::SetData(const engine::RunConfig* config, std::shared_ptr<const engine::RunSnapshot> snapshot)
+void ThreadTable::SetSnapshot(std::shared_ptr<const engine::RunSnapshot> snapshot)
 {
-    config_ = config;
     snapshot_ = std::move(snapshot);
 }
 
@@ -246,7 +229,7 @@ void ThreadTable::RefreshAll(bool others_only)
     {
         KeepOtherSelection();
     }
-    const size_t threads = config_ ? config_->threads.size() : 0;
+    const size_t threads = config_->threads.size();
     others_only = others_only && view_.size() == threads;
     if (!others_only)
     {
@@ -275,11 +258,11 @@ void ThreadTable::RefreshAll(bool others_only)
         {
             selection.rows.push_back(row);
         }
-        if (kept_focused_other_ && id == kept_focused_other_ && selection.focused < 0)
+        if (id == kept_focused_other_ && selection.focused < 0)
         {
             selection.focused = row;
         }
-        if (kept_mark_other_ && id == kept_mark_other_ && selection.mark < 0)
+        if (id == kept_mark_other_ && selection.mark < 0)
         {
             selection.mark = row;
         }
@@ -316,20 +299,10 @@ void ThreadTable::RefreshVisible(bool others_only)
     }
     const int top = ListView_GetTopIndex(list_);
     const int page = ListView_GetCountPerPage(list_);
-    const int count = ListView_GetItemCount(list_);
-    if (count <= 0)
-    {
-        return;
-    }
-    const int last = std::min(count - 1, top + page);
+    const int last = std::min(ListView_GetItemCount(list_) - 1, top + page);
     const int first = others_only ? std::max(top, static_cast<int>(view_.size())) : top;
     if (first > last)
     {
-        return;
-    }
-    if (shown_.size() != static_cast<size_t>(count))
-    {
-        ListView_RedrawItems(list_, first, last);
         return;
     }
     ReadColumnEdges();
@@ -393,23 +366,14 @@ std::wstring ThreadTable::RowText(int row, TableColumn column) const
     return other ? OtherText(*other, column, false) : CellText(ThreadAt(row), column, false);
 }
 
-const engine::ThreadSnapshot* ThreadTable::Observed(int thread) const
-{
-    if (!snapshot_ || thread < 0 || static_cast<size_t>(thread) >= snapshot_->threads.size())
-    {
-        return nullptr;
-    }
-    return &snapshot_->threads[static_cast<size_t>(thread)];
-}
-
 std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key) const
 {
-    if (!config_ || thread < 0 || static_cast<size_t>(thread) >= config_->threads.size())
+    if (thread < 0 || static_cast<size_t>(thread) >= config_->threads.size())
     {
         return {};
     }
     const engine::ThreadConfig& config = config_->threads[static_cast<size_t>(thread)];
-    const engine::ThreadSnapshot* observed = Observed(thread);
+    const engine::ThreadSnapshot* observed = snapshot_ ? &snapshot_->threads[static_cast<size_t>(thread)] : nullptr;
     const engine::ThreadSample* sample = observed && observed->sample ? &*observed->sample : nullptr;
     // during a run the settings columns of started threads show what Windows reports, the requested values are in Details
     const engine::AppliedSettings* applied = snapshot_ && !engine::IsTerminal(snapshot_->state) && observed && observed->thread_id ? &observed->applied : nullptr;
@@ -423,7 +387,7 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
     case TableColumn::kThreadId:
         return observed && observed->thread_id ? std::to_wstring(observed->thread_id) : std::wstring();
     case TableColumn::kState:
-        return observed ? ThreadStateText(*observed, snapshot_->environment ? snapshot_->environment->windows_build : 0) : std::wstring();
+        return observed ? ThreadStateText(*observed) : std::wstring();
     case TableColumn::kRelativePriority:
         return PriorityText(applied ? applied->relative_priority_readback : static_cast<int32_t>(config.scheduling.relative_priority), sort_key);
     case TableColumn::kBasePriority:
@@ -525,7 +489,7 @@ void ThreadTable::Resort(bool others_only)
 
 bool ThreadTable::OnNotify(NMHDR* header, LRESULT* result)
 {
-    if (!header || header->hwndFrom != list_)
+    if (header->hwndFrom != list_)
     {
         return false;
     }
@@ -542,12 +506,11 @@ bool ThreadTable::OnNotify(NMHDR* header, LRESULT* result)
             if (info->item.mask & LVIF_STATE)
             {
                 const int thread = ThreadAt(info->item.iItem);
-                const bool active = config_ && thread >= 0 && static_cast<size_t>(thread) < config_->threads.size() && config_->threads[static_cast<size_t>(thread)].active;
+                const bool active = thread >= 0 && static_cast<size_t>(thread) < config_->threads.size() && config_->threads[static_cast<size_t>(thread)].active;
                 info->item.state = INDEXTOSTATEIMAGEMASK(thread < 0 ? 0 : active ? 2
                                                                                  : 1);
                 info->item.stateMask = LVIS_STATEIMAGEMASK;
             }
-            *result = 0;
             return true;
         }
     case LVN_COLUMNCLICK:
@@ -555,7 +518,6 @@ bool ThreadTable::OnNotify(NMHDR* header, LRESULT* result)
             win32ui::UpdateListSortState(reinterpret_cast<NMLISTVIEW*>(header)->iSubItem, true, &sort_column_, &sort_ascending_, &sort_earlier_);
             win32ui::UpdateListViewSort(list_, sort_column_, sort_ascending_);
             RefreshAll();
-            *result = 0;
             return true;
         }
     case NM_CUSTOMDRAW:
@@ -629,15 +591,11 @@ std::vector<uint32_t> ThreadTable::SelectedThreads() const
 
 size_t ThreadTable::SelectedCount() const
 {
-    return list_ ? ListView_GetSelectedCount(list_) : 0;
+    return ListView_GetSelectedCount(list_);
 }
 
 int ThreadTable::FocusedThread() const
 {
-    if (!list_)
-    {
-        return -1;
-    }
     return ThreadAt(ListView_GetNextItem(list_, -1, LVNI_FOCUSED));
 }
 
@@ -667,15 +625,11 @@ int ThreadTable::CheckBoxAt(POINT point) const
 
 void ThreadTable::RedrawCheckBoxes(const std::vector<uint32_t>& threads)
 {
-    ReadColumnEdges();
-    const auto& name = column_edges_[static_cast<size_t>(TableColumn::kName)];
     for (uint32_t thread : threads)
     {
-        RECT bounds = {};
-        if (const int row = RowOf(static_cast<int>(thread)); row >= 0 && ListView_GetItemRect(list_, row, &bounds, LVIR_BOUNDS))
+        if (const int row = RowOf(static_cast<int>(thread)); row >= 0)
         {
-            const RECT cell = {name.first, bounds.top, name.second, bounds.bottom};
-            InvalidateRect(list_, &cell, FALSE);
+            ListView_RedrawItems(list_, row, row);
         }
     }
 }
@@ -755,7 +709,6 @@ std::vector<int> ThreadTable::DefaultWidths(UINT dpi) const
 void ThreadTable::ResetColumns(UINT dpi)
 {
     ApplyColumns(DefaultWidths(dpi), dpi);
-    ApplyColumnOrder();
 }
 
 } // namespace thread_sim::frame

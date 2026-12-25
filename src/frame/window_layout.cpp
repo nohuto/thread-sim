@@ -72,21 +72,13 @@ bool MainWindow::CreateChildren()
     win32ui::SetListGridChanged(
         [](void* context, bool shown) {
             auto* window = static_cast<MainWindow*>(context);
-            if (window->InputBlocked())
-            {
-                win32ui::SetAllListGridLines(window->settings_.show_grid_lines);
-                return;
-            }
             window->settings_.show_grid_lines = shown;
             window->SaveSettings();
         },
         this,
-        [](void* context, HWND list) {
-            DWORD_PTR data = 0;
-            return !GetWindowSubclass(list, TableProc, 1, &data) || !static_cast<MainWindow*>(context)->InputBlocked();
-        }
+        [](void* context, HWND) { return !static_cast<MainWindow*>(context)->InputBlocked(); }
     );
-    if (!table_.Create(hwnd_, ids::kThreadTable) || !AttachTable(table_.hwnd()))
+    if (!table_.Create(hwnd_, ids::kThreadTable, &config_) || !AttachTable(table_.hwnd()))
     {
         return false;
     }
@@ -105,7 +97,6 @@ bool MainWindow::CreateChildren()
 
     Revalidate();
     ResetThreadKeys();
-    table_.SetData(&config_, nullptr);
     table_.RefreshAll();
     table_.SelectThread(0, true);
     UpdateTitle();
@@ -182,7 +173,6 @@ void MainWindow::Layout()
     GetWindowRect(status_, &status_rect);
     const int status_height = settings_.show_status_bar ? status_rect.bottom - status_rect.top : 0;
     SetWindowPos(table_.hwnd(), nullptr, 0, toolbar_height, width, std::max(0, height - status_height - toolbar_height), flags);
-    UpdateStatus();
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE | RDW_UPDATENOW);
 }
 

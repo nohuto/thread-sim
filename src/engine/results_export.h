@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include "platform/environment.h"
 #include "platform/error.h"
 
 #if defined(THREAD_SIM_DEV)
@@ -11,11 +10,6 @@
 #endif
 #include <optional>
 #include <string>
-
-namespace thread_sim::platform
-{
-struct Topology;
-}
 
 namespace thread_sim::engine
 {
@@ -27,8 +21,6 @@ struct ExportInput
 {
     const RunConfig* config = nullptr;
     const RunSnapshot* snapshot = nullptr;
-    const platform::Topology* topology = nullptr;
-    platform::Environment environment;
     std::wstring app_version;
     bool replace_csv = true;
     bool replace_json = true;

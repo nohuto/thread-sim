@@ -24,7 +24,6 @@ enum class ErrorDomain : uint8_t
     kCrt,
     kValidation, // rejected input, code is unused
     kFormat,
-    kUnsupported,
     kInternal,
 };
 
@@ -50,7 +49,6 @@ Error NtStatusError(LONG status, std::wstring_view operation);
 Error CrtError(int error_number, std::wstring_view operation);
 Error ValidationError(std::wstring_view operation, std::wstring_view detail);
 Error FormatError(std::wstring_view operation, std::wstring_view detail);
-Error UnsupportedError(std::wstring_view operation, std::wstring_view detail);
 Error InternalError(std::wstring_view operation, std::wstring_view detail);
 
 template <typename T>

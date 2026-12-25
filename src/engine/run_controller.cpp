@@ -10,14 +10,13 @@
 #include <win32ui/system/clock.h>
 #include <win32ui/system/worker.h>
 
-#include <bcrypt.h>
 #include <process.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
-#include <exception>
 #include <iterator>
+#include <random>
 
 namespace thread_sim::engine
 {
@@ -92,14 +91,14 @@ platform::Status RunContext::Initialize()
         }
     }
     static_assert(static_cast<uint8_t>(ThreadRequest::kRun) == 0);
-    desired_ = std::make_unique<std::atomic<uint8_t>[]>(count);
+    desired_ = std::make_unique<std::atomic<ThreadRequest>[]>(count);
     live_change_counts_.resize(count);
     return platform::Status::Ok();
 }
 
 HANDLE RunContext::ThreadEvent(size_t thread) const noexcept
 {
-    return thread < thread_events_.size() ? thread_events_[thread].get() : nullptr;
+    return thread_events_[thread].get();
 }
 
 ThreadRequest RunContext::Desired(size_t thread) const noexcept
@@ -108,11 +107,7 @@ ThreadRequest RunContext::Desired(size_t thread) const noexcept
     {
         return ThreadRequest::kStop;
     }
-    if (thread >= plan_.config.threads.size())
-    {
-        return ThreadRequest::kStop;
-    }
-    return static_cast<ThreadRequest>(desired_[thread].load(std::memory_order_acquire));
+    return desired_[thread].load(std::memory_order_acquire);
 }
 
 void RunContext::SetRunOrigin(int64_t qpc) noexcept
@@ -158,18 +153,14 @@ void RunContext::Publish(RunSnapshot snapshot)
             {
                 thread = ThreadSnapshot{};
             }
-            thread.index = static_cast<uint32_t>(index);
             thread.active = plan_.config.threads[index].active;
-            thread.live_change_count = index < live_change_counts_.size() ? live_change_counts_[index] : 0;
+            thread.live_change_count = live_change_counts_[index];
         }
     }
     snapshot.topology = plan_.topology;
     snapshot.environment = plan_.environment;
-    if (snapshot.origin_qpc == 0)
-    {
-        snapshot.origin_qpc = origin_qpc_.load(std::memory_order_acquire);
-    }
-    if (final && snapshot.end_qpc == 0)
+    snapshot.origin_qpc = run_origin();
+    if (final)
     {
         snapshot.end_qpc = win32ui::QpcClock::Now();
     }
@@ -198,15 +189,13 @@ void RunContext::RequestThreads(std::span<const uint32_t> threads, ThreadRequest
         {
             continue;
         }
-        auto current = desired_[thread].load(std::memory_order_acquire);
-        while (current != static_cast<uint8_t>(ThreadRequest::kStop) && current != static_cast<uint8_t>(request))
+        // only the ui thread writes requests
+        const ThreadRequest current = desired_[thread].load(std::memory_order_relaxed);
+        if (current != ThreadRequest::kStop && current != request)
         {
-            if (desired_[thread].compare_exchange_weak(current, static_cast<uint8_t>(request), std::memory_order_acq_rel))
-            {
-                SetEvent(ThreadEvent(thread));
-                changed = true;
-                break;
-            }
+            desired_[thread].store(request, std::memory_order_release);
+            SetEvent(ThreadEvent(thread));
+            changed = true;
         }
     }
     if (changed)
@@ -247,7 +236,7 @@ void RunContext::RecordLiveChange(LiveChange change)
 void RunContext::AppendLiveChange(LiveChange change)
 {
     change.elapsed_us = ElapsedSinceOriginUs(win32ui::QpcClock::Now());
-    if (change.thread_index && *change.thread_index < live_change_counts_.size())
+    if (change.thread_index)
     {
         ++live_change_counts_[*change.thread_index];
     }
@@ -274,7 +263,6 @@ platform::Status RunContext::ApplyProcessChange(std::wstring setting, const std:
         LiveChange change;
         change.setting = std::move(setting);
         change.value = value();
-        change.succeeded = status.ok();
         if (!status)
         {
             change.error = status.error();
@@ -288,28 +276,12 @@ platform::Status RunContext::ApplyProcessChange(std::wstring setting, const std:
 namespace
 {
 
-std::wstring ExceptionText(const std::exception& exception)
-{
-    std::wstring text;
-    for (const char* ch = exception.what(); ch && *ch; ++ch)
-    {
-        text.push_back(static_cast<unsigned char>(*ch));
-    }
-    return text;
-}
-
 std::wstring MakeRunId()
 {
     SYSTEMTIME time = {};
     GetSystemTime(&time);
-    uint32_t random = 0;
-    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&random), sizeof(random), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
-    {
-        const uint64_t mix = static_cast<uint64_t>(win32ui::QpcClock::Now()) ^ (static_cast<uint64_t>(GetCurrentProcessId()) * 2654435761ull);
-        random = static_cast<uint32_t>(mix ^ (mix >> 32));
-    }
     wchar_t buffer[48] = {};
-    swprintf_s(buffer, L"%04u%02u%02u-%02u%02u%02u-%08X", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, random);
+    swprintf_s(buffer, L"%04u%02u%02u-%02u%02u%02u-%08X", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, std::random_device{}());
     return buffer;
 }
 
@@ -383,11 +355,7 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
     plan.config = config;
     plan.topology = std::make_shared<const platform::Topology>(topology);
     plan.environment = std::make_shared<const platform::Environment>(std::move(environment));
-    state->backend = factory_ ? factory_() : nullptr;
-    if (!state->backend)
-    {
-        return platform::InternalError(L"Start run", L"No execution backend is available.");
-    }
+    state->backend = factory_();
     if (auto status = state->context.Initialize(); !status)
     {
         return status;
@@ -410,12 +378,6 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
     if (thread == 0)
     {
         const platform::Error error = platform::CrtError(errno, L"_beginthreadex (run coordinator)");
-        RunSnapshot failed = *state_->context.last_published();
-        failed.state = RunState::kFailed;
-        failed.ended_utc = UtcNowIso8601();
-        failed.failure = error;
-        state_->context.Publish(std::move(failed));
-        state_->backend.reset();
         state_.reset();
         return error;
     }
@@ -437,22 +399,17 @@ unsigned __stdcall RunController::CoordinatorEntry(void* parameter)
 void RunController::Coordinate(CoordinatorState& state)
 {
     win32ui::NameThread(GetCurrentThread(), L"CoordThread");
-    std::optional<platform::Error> fault;
+    platform::Error fault = platform::InternalError(L"Run backend", L"An unknown exception interrupted the backend.");
     try
     {
         state.backend->Run(state.context);
     }
     catch (const std::bad_alloc&)
     {
-        fault = platform::InternalError(L"Run backend", L"Out of memory.");
-    }
-    catch (const std::exception& exception)
-    {
-        fault = platform::InternalError(L"Run backend", ExceptionText(exception));
+        fault.detail = L"Out of memory.";
     }
     catch (...)
     {
-        fault = platform::InternalError(L"Run backend", L"An unknown exception interrupted the backend.");
     }
     // destroy on the coordinator so backend destructor joins cannot block the ui
     state.backend.reset();
@@ -460,10 +417,8 @@ void RunController::Coordinate(CoordinatorState& state)
     {
         RunSnapshot failed = *state.context.last_published();
         failed.state = RunState::kFailed;
-        failed.run_id = state.plan.run_id;
-        failed.started_utc = state.plan.started_utc;
         failed.ended_utc = UtcNowIso8601();
-        failed.failure = fault ? *fault : platform::InternalError(L"Run backend", L"The backend returned without a final state.");
+        failed.failure = std::move(fault);
         state.context.TakeThreadPolicies(true);
         state.context.Publish(std::move(failed));
     }

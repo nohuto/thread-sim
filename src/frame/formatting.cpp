@@ -16,7 +16,7 @@
 namespace thread_sim::frame
 {
 
-std::wstring ThreadStateText(const engine::ThreadSnapshot& thread, uint32_t windows_build)
+std::wstring ThreadStateText(const engine::ThreadSnapshot& thread)
 {
     if (!thread.active)
     {
@@ -29,7 +29,7 @@ std::wstring ThreadStateText(const engine::ThreadSnapshot& thread, uint32_t wind
     case engine::ThreadRunState::kFailed:
         return engine::ThreadRunStateLabel(thread.state);
     default:
-        return thread.sample && !thread.sample->previous && !thread.sample->error ? engine::DescribeThreadState(*thread.sample, windows_build) : engine::ThreadRunStateLabel(thread.state);
+        return thread.sample && !thread.sample->previous && !thread.sample->error ? engine::DescribeThreadState(*thread.sample) : engine::ThreadRunStateLabel(thread.state);
     }
 }
 
@@ -45,7 +45,7 @@ std::wstring DescribeStatusError(std::wstring text, const platform::Error& error
 
 std::wstring DescribeActivity(const engine::ActivityConfig& activity, bool uses_shared_mutex)
 {
-    std::wstring text = engine::ActivityLevelLabel(engine::ActivityLevelOf(activity));
+    std::wstring text = engine::LabelOf(engine::kActivityLevelNames, engine::ActivityLevelOf(activity));
     if (engine::RelevanceOf(activity, uses_shared_mutex).period)
     {
         text += L", " + std::to_wstring(activity.work_percent) + L" % of " + std::to_wstring(activity.period_ms) + L" ms";

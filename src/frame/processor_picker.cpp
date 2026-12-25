@@ -102,7 +102,11 @@ class PickerDialog final : public win32ui::DialogWindow
             selection_.mask = 0;
         }
         win32ui::SetComboIndex(group_, shown == all.end() ? 0 : static_cast<int>(shown - all.begin()));
-        Populate(true);
+        Populate();
+        for (int column = 0; column < 8; ++column)
+        {
+            win32ui::FitListColumn(list_, column);
+        }
         if (live_)
         {
             SetTimer(hwnd(), kRunStateTimer, 250, nullptr);
@@ -162,7 +166,7 @@ class PickerDialog final : public win32ui::DialogWindow
                 {
                     selection_.group = topology_.groups[static_cast<size_t>(index)].index;
                     selection_.mask = 0;
-                    Populate(false);
+                    Populate();
                 }
             }
             return true;
@@ -273,7 +277,7 @@ class PickerDialog final : public win32ui::DialogWindow
         return flags;
     }
 
-    void Populate(bool fit_columns)
+    void Populate()
     {
         updating_ = true;
         cells_.clear();
@@ -312,7 +316,7 @@ class PickerDialog final : public win32ui::DialogWindow
                     continue;
                 }
                 const auto core_index = processor.core_record_index;
-                const auto* core = core_index != platform::kUnknownIndex && core_index < topology_.cores.size() ? &topology_.cores[core_index] : nullptr;
+                const auto* core = core_index < topology_.cores.size() ? &topology_.cores[core_index] : nullptr;
                 auto& row = cells_.emplace_back(8);
                 row[0] = platform::DescribeProcessor(processor.id);
                 row[1] = IndexText(core_index);
@@ -347,17 +351,6 @@ class PickerDialog final : public win32ui::DialogWindow
             else if (options_.mode == PickerMode::kSingleProcessor && selection_.has_processor && processor.id == selection_.processor)
             {
                 win32ui::SelectOnlyListRow(list_, item);
-            }
-        }
-        if (fit_columns)
-        {
-            const std::vector<win32ui::ListColumn> columns = win32ui::ListColumns(list_);
-            for (size_t column = 0; column < columns.size(); ++column)
-            {
-                if (columns[column].visible)
-                {
-                    win32ui::FitListColumn(list_, static_cast<int>(column));
-                }
             }
         }
         updating_ = false;

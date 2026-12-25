@@ -34,9 +34,9 @@ void WriteActivity(win32ui::JsonWriter& writer, const ActivityConfig& activity)
     writer.BeginObject(L"activity");
     writer.Unsigned(L"work_percent", activity.work_percent);
     writer.Unsigned(L"period_ms", activity.period_ms);
-    writer.String(L"waitable_timer_kind", WaitableTimerKindKey(activity.waitable_timer_kind));
+    writer.String(L"waitable_timer_kind", KeyOf(kWaitableTimerKindNames, activity.waitable_timer_kind));
     writer.Unsigned(L"start_delay_ms", activity.start_delay_ms);
-    writer.String(L"wake_source", WakeSourceKey(activity.wake_source));
+    writer.String(L"wake_source", KeyOf(kWakeSourceNames, activity.wake_source));
     writer.End();
 }
 
@@ -47,11 +47,11 @@ void WriteThread(win32ui::JsonWriter& writer, const ThreadConfig& thread)
     writer.Bool(L"active", thread.active);
     writer.Bool(L"shared_mutex", thread.uses_shared_mutex);
     writer.BeginObject(L"scheduling");
-    writer.String(L"relative_priority", RelativeThreadPriorityKey(thread.scheduling.relative_priority));
+    writer.String(L"relative_priority", KeyOf(kRelativeThreadPriorityNames, thread.scheduling.relative_priority));
     writer.Bool(L"priority_boost_enabled", thread.scheduling.priority_boost_enabled);
     writer.End();
     writer.BeginObject(L"affinity");
-    writer.String(L"mode", AffinityModeKey(thread.affinity.mode));
+    writer.String(L"mode", KeyOf(kAffinityModeNames, thread.affinity.mode));
     writer.Unsigned(L"group_affinity_group", thread.affinity.group_affinity.group);
     writer.BeginArray(L"group_affinity_processors");
     for (uint32_t bit = 0; bit < 64; ++bit)
@@ -237,18 +237,20 @@ class ConfigParser
         return true;
     }
 
-    template <typename Enum>
-    bool Key(Enum* out, bool (*parse)(std::wstring_view, Enum*), std::wstring_view what)
+    template <typename Enum, size_t N>
+    bool Key(Enum* out, const Names<Enum> (&names)[N], std::wstring_view what)
     {
         std::wstring key;
         if (!reader_.String(&key, 64))
         {
             return false;
         }
-        if (!parse(key, out))
+        const auto* name = std::ranges::find(names, std::wstring_view(key), &Names<Enum>::key);
+        if (name == std::end(names))
         {
             return reader_.Fail(std::wstring(L"Unknown ").append(what).append(L" \"").append(key).append(L"\"."));
         }
+        *out = name->value;
         return true;
     }
 
@@ -280,7 +282,7 @@ class ConfigParser
             }
             if (key == L"waitable_timer_kind")
             {
-                return Key(&out->waitable_timer_kind, &ParseWaitableTimerKindKey, L"waitable timer kind");
+                return Key(&out->waitable_timer_kind, kWaitableTimerKindNames, L"waitable timer kind");
             }
             if (key == L"start_delay_ms")
             {
@@ -288,7 +290,7 @@ class ConfigParser
             }
             if (key == L"wake_source")
             {
-                return Key(&out->wake_source, &ParseWakeSourceKey, L"wake source");
+                return Key(&out->wake_source, kWakeSourceNames, L"wake source");
             }
             return std::nullopt;
         });
@@ -299,7 +301,7 @@ class ConfigParser
         return Object(L"affinity", {L"mode", L"group_affinity_group", L"group_affinity_processors", L"selected_cpu_set_ids", L"ideal_processor"}, [&](const std::wstring& key) -> std::optional<bool> {
             if (key == L"mode")
             {
-                return Key(&out->mode, &ParseAffinityModeKey, L"affinity mode");
+                return Key(&out->mode, kAffinityModeNames, L"affinity mode");
             }
             if (key == L"group_affinity_group")
             {
@@ -370,7 +372,7 @@ class ConfigParser
                 return Object(L"scheduling", {L"relative_priority", L"priority_boost_enabled"}, [&](const std::wstring& inner) -> std::optional<bool> {
                     if (inner == L"relative_priority")
                     {
-                        return Key(&out->scheduling.relative_priority, &ParseRelativeThreadPriorityKey, L"relative priority");
+                        return Key(&out->scheduling.relative_priority, kRelativeThreadPriorityNames, L"relative priority");
                     }
                     if (inner == L"priority_boost_enabled")
                     {
@@ -409,12 +411,12 @@ class ConfigParser
                     uint64_t mask = 0;
                     if (!text.empty())
                     {
-                        auto parsed = platform::ParseMaskList(text, 64);
+                        auto parsed = platform::ParseMaskList(text);
                         if (!parsed)
                         {
                             return reader_.Fail(L"A saved group mask is malformed.");
                         }
-                        mask = parsed.value();
+                        mask = *parsed;
                     }
                     out->group_masks.push_back(mask);
                     return true;
@@ -514,7 +516,7 @@ platform::Result<LoadedConfig> ParseRunConfig(std::wstring_view text)
     ConfigParser parser(text, &error, loaded);
     if (!parser.Parse())
     {
-        return platform::FormatError(L"Read config", error.empty() ? L"The config is not valid." : error);
+        return platform::FormatError(L"Read config", error);
     }
     return loaded;
 }

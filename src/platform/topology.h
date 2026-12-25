@@ -99,13 +99,11 @@ struct Topology
     bool cpu_sets_known = false;
     std::vector<uint32_t> process_default_cpu_set_ids; // empty and known means no process default restriction
     bool process_default_cpu_set_ids_known = false;
-    std::vector<std::wstring> warnings;
     std::wstring source_label;
 
     const LogicalProcessorInfo* FindProcessor(ProcessorNumber id) const noexcept;
     const CpuSetInfo* FindCpuSet(uint32_t id) const noexcept;
     const ProcessorGroupInfo* FindGroup(uint16_t group) const noexcept;
-    uint32_t ActiveProcessorCount() const noexcept;
 #if defined(THREAD_SIM_DEV)
     std::vector<uint8_t> EfficiencyClasses() const;
 #endif
@@ -114,12 +112,12 @@ struct Topology
 Result<Topology> QueryTopology();
 Result<std::vector<uint32_t>> QueryProcessDefaultCpuSets();
 
-Result<Topology> ParseTopology(std::span<const std::byte> logical_processor_information_ex, std::span<const std::byte> cpu_set_information, std::span<const uint32_t> process_default_cpu_set_ids, bool cpu_sets_known, bool process_defaults_known);
+Result<Topology> ParseTopology(std::span<const std::byte> logical_processor_information_ex, std::optional<std::span<const std::byte>> cpu_set_information, std::optional<std::span<const uint32_t>> process_default_cpu_set_ids);
 
 std::wstring FormatProcessorNumber(ProcessorNumber id);
 std::wstring FormatMaskList(uint64_t mask);
 std::wstring DescribeProcessor(ProcessorNumber id);
 std::wstring DescribeGroupAffinity(uint16_t group, uint64_t mask);
-Result<uint64_t> ParseMaskList(std::wstring_view text, uint8_t maximum_processor_count);
+std::optional<uint64_t> ParseMaskList(std::wstring_view text);
 
 } // namespace thread_sim::platform
