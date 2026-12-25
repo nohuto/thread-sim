@@ -15,7 +15,6 @@
 #include <win32ui/system/strings.h>
 #include <win32ui/system_api.h>
 #include <win32ui/theme/palette.h>
-#include <win32ui/theme/theme.h>
 #include <win32ui/window_metrics.h>
 
 #include <algorithm>
@@ -131,7 +130,6 @@ HWND ThreadTable::Create(HWND parent, int id)
 {
     list_ = CreateWindowExW(0, WC_LISTVIEWW, L"Threads", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_EDITLABELS, 0, 0, 10, 10, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
     // copy and text search need the full text even when the display buffer truncates it
-    hooks_ = win32ui::DialogListHooks();
     hooks_.context = this;
     hooks_.cell_text = [](void* context, HWND, int row, int subitem, std::wstring* text) {
         if (subitem < 0 || static_cast<size_t>(subitem) >= kColumnCount)

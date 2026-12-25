@@ -90,7 +90,6 @@ bool MainWindow::CreateChildren()
     {
         return false;
     }
-    status_hooks_.frame = win32ui::ThemeDialogHooks();
     status_hooks_.context = this;
     status_hooks_.part_tip = [](void* context, int part) { return part == 0 ? static_cast<const MainWindow*>(context)->run_.TipText() : std::wstring(); };
     status_hooks_.message_ended = [](void* context) { static_cast<MainWindow*>(context)->UpdateStatus(); };
@@ -116,7 +115,6 @@ bool MainWindow::CreateChildren()
 
 void MainWindow::CreateToolbar()
 {
-    toolbar_hooks_.frame = win32ui::ThemeDialogHooks();
     toolbar_hooks_.context = this;
     toolbar_hooks_.icon = [](void*, int command, UINT dpi) -> HICON {
         const auto button = std::ranges::find(kToolButtons, command, &ToolButton::command);
