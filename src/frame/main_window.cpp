@@ -30,6 +30,7 @@
 #include <win32ui/system/paths.h>
 #include <win32ui/system/process_token.h>
 #include <win32ui/system/strings.h>
+#include <win32ui/theme/preset_editor.h>
 #include <win32ui/theme/theme_presets.h>
 #include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
@@ -57,6 +58,7 @@ namespace
 constexpr wchar_t kMainWindowClass[] = L"thread-sim.MainWindow";
 constexpr wchar_t kCopyFailed[] = L"Could not copy to the clipboard";
 constexpr wchar_t kSettingsFile[] = L"settings.json";
+constexpr wchar_t kPresetFile[] = L"theme_presets.rktheme";
 
 } // namespace
 
@@ -112,7 +114,7 @@ void PerfLog::Raw(const std::string& line)
 #endif
 
 MainWindow::MainWindow(HINSTANCE instance, ApplicationEnvironment environment)
-    : environment_(std::move(environment)), presets_(environment_.data_dir), config_(engine::MakeDefaultRun()), saved_config_(config_)
+    : environment_(std::move(environment)), config_(engine::MakeDefaultRun()), saved_config_(config_)
 {
     win32ui::RegisterWindowClass(instance, kMainWindowClass, &win32ui::ObjectWindowProc<MainWindow, &MainWindow::hwnd_, &MainWindow::Handle>, IDI_APPICON);
 }
@@ -150,13 +152,7 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
 #endif
     const DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
     // set mode before creating windows for dark popup menus and scroll bars
-    const win32ui::ThemePreset* preset = nullptr;
-    if (settings_.theme == win32ui::ThemeMode::kCustom)
-    {
-        presets_.Load(&settings_.theme_preset);
-        preset = win32ui::FindThemePreset(presets_.list(), settings_.theme_preset);
-    }
-    win32ui::SetThemeMode(settings_.theme, preset ? &preset->colors : nullptr);
+    const win32ui::ThemePresetResult preset_problem = win32ui::SetThemeMode(settings_.theme, PresetPath(), &settings_.theme_preset);
     CreateWindowExW(WS_EX_CONTROLPARENT, kMainWindowClass, L"ThreadSim", style, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, GetModuleHandleW(nullptr), this);
     if (!hwnd_)
     {
@@ -180,7 +176,7 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
     {
         ShowError(hwnd_, L"Read settings", L"The settings file could not be read. Default settings will be used and changes will not be saved.", *settings_problem);
     }
-    presets_.ShowProblems(hwnd_);
+    win32ui::ShowThemePresetProblem(hwnd_, PresetPath(), preset_problem);
     return true;
 }
 
@@ -488,10 +484,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         return 0;
     case kSelectionMessage:
-        if (selection_update_pending_)
-        {
-            OnSelectionChanged();
-        }
+        OnSelectionChanged();
         return 0;
     case kRunFailedMessage:
         if (!close_pending_ && run_.snapshot() && run_.snapshot()->generation == static_cast<uint64_t>(lparam) && run_.snapshot()->failure)
@@ -583,25 +576,6 @@ LRESULT MainWindow::OnNotify(WPARAM wparam, LPARAM lparam)
     if (table_.OnNotify(header, &result))
     {
         return result;
-    }
-    if (header->hwndFrom == table_.hwnd() && (header->code == LVN_ITEMCHANGED || header->code == LVN_ODSTATECHANGED))
-    {
-        UINT changed = 0;
-        if (header->code == LVN_ITEMCHANGED)
-        {
-            const auto* change = reinterpret_cast<NMLISTVIEW*>(lparam);
-            changed = (change->uChanged & LVIF_STATE) ? change->uOldState ^ change->uNewState : 0;
-        }
-        else
-        {
-            const auto* change = reinterpret_cast<NMLVODSTATECHANGE*>(lparam);
-            changed = change->uOldState ^ change->uNewState;
-        }
-        if ((changed & (LVIS_SELECTED | LVIS_FOCUSED)) && !selection_update_pending_ && PostMessageW(hwnd_, kSelectionMessage, 0, 0))
-        {
-            selection_update_pending_ = true;
-        }
-        return 0;
     }
     if (header->hwndFrom == table_.hwnd() && header->code == NM_DBLCLK)
     {
@@ -954,7 +928,6 @@ void MainWindow::OnConfigChanged(bool structural, bool policy_edit)
 
 void MainWindow::OnSelectionChanged()
 {
-    selection_update_pending_ = false;
     UpdateCommandStates();
     UpdateStatus();
 }
@@ -980,7 +953,6 @@ void MainWindow::ShowDetails(int row)
     auto window = std::make_unique<DetailsWindow>(key);
     if (!window->Open(hwnd_, run_.DetailsOf(config_.threads[static_cast<size_t>(row)], key)))
     {
-        ShowError(hwnd_, L"Details", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
         return;
     }
     if (!AttachTable(GetDlgItem(window->hwnd(), IDC_DETAILS_LIST)) ||
@@ -1171,18 +1143,16 @@ void MainWindow::OnCommand(int id)
     case cmd::kThemeSystem:
     case cmd::kThemeLight:
     case cmd::kThemeDark:
-        settings_.theme = id == cmd::kThemeSystem ? win32ui::ThemeMode::kSystem : id == cmd::kThemeLight ? win32ui::ThemeMode::kLight
-                                                                                                         : win32ui::ThemeMode::kDark;
-        win32ui::SetThemeMode(settings_.theme);
-        ApplyTheme();
-        SaveSettings();
-        break;
     case cmd::kThemeCustom:
-        ApplyThemePreset(settings_.theme_preset);
-        SaveSettings();
+        SetTheme(id == cmd::kThemeSystem ? win32ui::ThemeMode::kSystem : id == cmd::kThemeLight ? win32ui::ThemeMode::kLight
+                                                                     : id == cmd::kThemeDark    ? win32ui::ThemeMode::kDark
+                                                                                                : win32ui::ThemeMode::kCustom);
         break;
     case cmd::kThemePresets:
-        ShowThemePresets();
+        win32ui::ShowThemePresetEditor(hwnd_, PresetPath(), settings_.theme_preset, [this](const std::wstring& name) {
+            settings_.theme_preset = name;
+            SetTheme(win32ui::ThemeMode::kCustom);
+        });
         break;
     case cmd::kViewTopology:
         {
@@ -1192,7 +1162,7 @@ void MainWindow::OnCommand(int id)
             break;
         }
     case cmd::kViewResetLayout:
-        table_.ResetColumns(win32ui::WindowDpi(hwnd_));
+        table_.SetColumnWidths({});
         Layout();
         break;
     case cmd::kViewRefresh:
@@ -1777,10 +1747,7 @@ void MainWindow::ShowAbout()
         L"Website: <a href=\"https://www.noverse.dev/\">https://www.noverse.dev/</a>",
         L"Email: <a href=\"mailto:contact@noverse.dev\">contact@noverse.dev</a>",
     };
-    if (const DWORD error = win32ui::ShowAbout(hwnd_, spec); error != 0)
-    {
-        ShowError(hwnd_, L"About", L"The dialog could not be shown.", platform::Win32Error(error, L"Create dialog"));
-    }
+    win32ui::ShowAbout(hwnd_, spec);
 }
 
 void MainWindow::SetProcessPriorityClass(DWORD priority_class)
@@ -1973,6 +1940,20 @@ bool MainWindow::CheckDocumentPath(const std::wstring& path) const
     return false;
 }
 
+std::wstring MainWindow::PresetPath() const
+{
+    return environment_.data_dir.empty() ? std::wstring() : win32ui::JoinPath(environment_.data_dir, kPresetFile);
+}
+
+void MainWindow::SetTheme(win32ui::ThemeMode mode)
+{
+    settings_.theme = mode;
+    const win32ui::ThemePresetResult problem = win32ui::SetThemeMode(mode, PresetPath(), &settings_.theme_preset);
+    ApplyTheme();
+    SaveSettings();
+    win32ui::ShowThemePresetProblem(hwnd_, PresetPath(), problem);
+}
+
 void MainWindow::SaveSettings(bool report_failure)
 {
     if (settings_load_failed_ || environment_.data_dir.empty() || !hwnd_)
@@ -1989,7 +1970,7 @@ void MainWindow::SaveSettings(bool report_failure)
     }
     if (!win32ui::DpiOverride())
     {
-        settings_.column_widths_dip = table_.ColumnWidthsDip(win32ui::WindowDpi(hwnd_));
+        settings_.column_widths_dip = table_.ColumnWidthsDip();
     }
     const platform::Status status = SaveUiSettings(win32ui::JoinPath(environment_.data_dir, kSettingsFile), settings_);
     if (!status && report_failure)

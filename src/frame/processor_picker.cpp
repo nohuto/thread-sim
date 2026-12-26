@@ -7,7 +7,6 @@
 #include "resource.h"
 #include "ui/dialog.h"
 
-#include <win32ui/accessible_name.h>
 #include <win32ui/dialog/combo_box.h>
 #include <win32ui/dialog/dialog_layout.h>
 #include <win32ui/dialog/dialog_metrics.h>
@@ -68,7 +67,6 @@ class PickerDialog final : public win32ui::DialogWindow
         group_ = keep(IDC_PICKER_GROUP_COMBO, groups);
         if (group_)
         {
-            win32ui::SetAccessibleName(group_, L"Processor group");
             std::vector<std::wstring> texts;
             for (const auto& group : topology_.groups)
             {
@@ -184,10 +182,9 @@ class PickerDialog final : public win32ui::DialogWindow
                 {
                     ListView_SetItemState(list_, -1, 0, LVIS_SELECTED);
                 }
-                const int count = options_.mode == PickerMode::kSingleProcessor ? 0 : ListView_GetItemCount(list_);
-                for (int row = 0; row < count; ++row)
+                else
                 {
-                    ListView_SetCheckState(list_, row, id == IDC_PICKER_SELECT_ALL);
+                    ListView_SetCheckState(list_, -1, id == IDC_PICKER_SELECT_ALL);
                 }
                 updating_ = false;
                 Collect();
@@ -471,12 +468,7 @@ std::optional<PickerSelection> ShowProcessorPicker(HWND owner, const PickerOptio
 #else
     PickerDialog dialog(options, topology, initial);
 #endif
-    const INT_PTR result = dialog.RunModal(owner, MAKEINTRESOURCEW(IDD_PROCESSOR_PICKER));
-    if (result == -1)
-    {
-        ShowError(owner, options.title, L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
-    }
-    if (result != IDOK || options.mode == PickerMode::kBrowse)
+    if (dialog.RunModal(owner, MAKEINTRESOURCEW(IDD_PROCESSOR_PICKER)) != IDOK || options.mode == PickerMode::kBrowse)
     {
         return std::nullopt;
     }

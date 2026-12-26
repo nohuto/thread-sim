@@ -9,7 +9,6 @@
 #include "frame/details_window.h"
 #include "frame/main_menu.h"
 #include "frame/run_session.h"
-#include "frame/theme_presets.h"
 #include "frame/thread_table.h"
 #include "frame/window_settings.h"
 #include "platform/topology.h"
@@ -132,14 +131,13 @@ class MainWindow final
     void SetProcessPriorityClass(DWORD priority_class);
     void EditProcessPlacement(int command);
     void SaveSettings(bool report_failure = true);
-    void ApplyThemePreset(const std::wstring& name);
-    void ShowThemePresets();
+    std::wstring PresetPath() const;
+    void SetTheme(win32ui::ThemeMode mode);
     void RestorePlacement(int show_command);
     std::wstring DocumentName() const;
     void SetStatusMessage(std::wstring_view text);
 
     ApplicationEnvironment environment_;
-    ThemePresets presets_;
     HWND hwnd_ = nullptr;
     MainMenu menu_;
     HWND menu_owner_ = nullptr;
@@ -171,7 +169,6 @@ class MainWindow final
     bool close_retry_ = false;
     bool close_pending_ = false;
     bool end_session_pending_ = false;
-    bool selection_update_pending_ = false;
     bool children_ready_ = false;
     bool other_sampling_paused_ = false;
     uint32_t other_threads_interval_ms_ = 0;

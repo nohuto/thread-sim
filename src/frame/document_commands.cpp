@@ -25,17 +25,11 @@ std::optional<std::wstring> window_detail::FileDialog(HWND owner, bool save, con
 {
     std::wstring path;
     const win32ui::FileDialogSpec spec = {.filters = filters, .title = title, .initial_name = initial_name, .folder = folder, .overwrite_prompt = overwrite_prompt};
-    const DWORD error = save ? win32ui::ChooseFileToSave(owner, spec, &path) : win32ui::ChooseFileToOpen(owner, spec, &path);
-    if (error == ERROR_SUCCESS)
+    if (!(save ? win32ui::ChooseFileToSave : win32ui::ChooseFileToOpen)(owner, spec, &path))
     {
-        return path;
+        return std::nullopt;
     }
-    if (error != ERROR_CANCELLED)
-    {
-        // errors outside the win32 facility retain their hresult bits
-        ShowError(owner, title, L"The file dialog could not be shown.", (error & 0x80000000u) ? platform::HResultError(static_cast<HRESULT>(error), L"File dialog") : platform::Win32Error(error, L"File dialog"));
-    }
-    return std::nullopt;
+    return path;
 }
 
 bool MainWindow::ConfirmDiscard()

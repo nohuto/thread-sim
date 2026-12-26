@@ -6,9 +6,7 @@
 #include "engine/config.h"
 #include "engine/validation.h"
 #include "frame/formatting.h"
-#include "platform/error.h"
 #include "resource.h"
-#include "ui/dialog.h"
 
 #include <win32ui/accessible_name.h>
 #include <win32ui/dialog/combo_box.h>
@@ -25,8 +23,6 @@
 
 namespace thread_sim::frame
 {
-
-using namespace ui;
 
 namespace
 {
@@ -209,12 +205,7 @@ bool ShowActivityDialog(HWND owner, engine::RunConfig* config, const std::vector
     const std::wstring scope = threads.size() == 1 ? config->threads[static_cast<size_t>(focused)].name : std::to_wstring(threads.size()) + L" threads";
     const bool any_shared_mutex = std::any_of(threads.begin(), threads.end(), [&](uint32_t thread) { return config->threads[thread].uses_shared_mutex; });
     ActivityDialog dialog(*config, focused, any_shared_mutex, focus, L"Activity of " + scope);
-    const INT_PTR result = dialog.RunModal(owner, MAKEINTRESOURCEW(IDD_ACTIVITY));
-    if (result == -1)
-    {
-        ShowError(owner, L"Activity", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
-    }
-    if (result != IDOK)
+    if (dialog.RunModal(owner, MAKEINTRESOURCEW(IDD_ACTIVITY)) != IDOK)
     {
         return false;
     }

@@ -5,9 +5,7 @@
 
 #include "engine/config.h"
 #include "frame/formatting.h"
-#include "platform/error.h"
 #include "resource.h"
-#include "ui/dialog.h"
 
 #include <win32ui/accessible_name.h>
 #include <win32ui/dialog/dialog_window.h>
@@ -18,8 +16,6 @@
 
 namespace thread_sim::frame
 {
-
-using namespace ui;
 
 namespace
 {
@@ -86,12 +82,7 @@ bool ShowRunValueDialog(HWND owner, engine::RunConfig* config, bool duration)
 {
     uint32_t value = duration ? config->duration_s.value_or(30) : config->sample_interval_ms;
     RunValueDialog dialog(value, duration);
-    const INT_PTR result = dialog.RunModal(owner, MAKEINTRESOURCEW(duration ? IDD_RUN_DURATION : IDD_UPDATE_SPEED));
-    if (result == -1)
-    {
-        ShowError(owner, duration ? L"Run duration" : L"Update speed", L"The dialog could not be shown.", platform::LastWin32Error(L"Create dialog"));
-    }
-    if (result != IDOK)
+    if (dialog.RunModal(owner, MAKEINTRESOURCEW(duration ? IDD_RUN_DURATION : IDD_UPDATE_SPEED)) != IDOK)
     {
         return false;
     }

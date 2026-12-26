@@ -11,7 +11,6 @@
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/main_window.h>
 #include <win32ui/system/clock.h>
-#include <win32ui/window_metrics.h>
 
 #include <commctrl.h>
 
@@ -89,7 +88,7 @@ bool MainWindow::CreateChildren()
     ShowBars();
     ApplyTheme();
     // the default widths are measured with the font
-    table_.SetColumnWidths(settings_.column_widths_dip, win32ui::WindowDpi(hwnd_));
+    table_.SetColumnWidths(settings_.column_widths_dip);
     run_.SetPostTarget(hwnd_);
 
     Revalidate();
@@ -149,10 +148,7 @@ void MainWindow::Layout()
     const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
     const int toolbar_height = settings_.show_toolbar ? win32ui::ToolbarHeight(toolbar_) : 0;
     SetWindowPos(toolbar_, nullptr, 0, 0, width, toolbar_height, flags);
-    SendMessageW(status_, WM_SIZE, 0, 0);
-    RECT status_rect = {};
-    GetWindowRect(status_, &status_rect);
-    const int status_height = settings_.show_status_bar ? status_rect.bottom - status_rect.top : 0;
+    const int status_height = settings_.show_status_bar ? win32ui::PlaceStatusBar(status_) : 0;
     SetWindowPos(table_.hwnd(), nullptr, 0, toolbar_height, width, std::max(0, height - status_height - toolbar_height), flags);
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE | RDW_UPDATENOW);
 }

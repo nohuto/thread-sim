@@ -7,6 +7,7 @@
 #include "engine/snapshot.h"
 #include "engine/validation.h"
 #include "frame/formatting.h"
+#include "frame/window_detail.h"
 #include "platform/topology.h"
 
 #include <win32ui/list_view/keyed_selection.h>
@@ -134,6 +135,7 @@ HWND ThreadTable::Create(HWND parent, int id, const engine::RunConfig* config)
         *buffer = static_cast<const ThreadTable*>(context)->RowText(row, static_cast<TableColumn>(subitem));
         return buffer;
     };
+    hooks_.selection_changed = [](void*, HWND list) { SendMessageW(GetParent(list), window_detail::kSelectionMessage, 0, 0); };
     list_ = win32ui::CreateListView(parent, id, L"Threads", WS_TABSTOP | LVS_OWNERDATA | LVS_EDITLABELS, &hooks_, LVS_EX_CHECKBOXES);
     if (!list_)
     {
@@ -144,20 +146,43 @@ HWND ThreadTable::Create(HWND parent, int id, const engine::RunConfig* config)
     return list_;
 }
 
-void ThreadTable::ApplyColumns(const std::vector<int>& widths, UINT dpi)
+std::vector<int> ThreadTable::ColumnWidthsDip() const
 {
-    const std::vector<int> defaults = DefaultWidths(dpi);
+    std::vector<int> widths;
+    for (const win32ui::ListColumn& column : win32ui::ListColumns(list_))
+    {
+        // a default stays one with the font of the next start
+        const int width = column.width_dip == column.default_width_dip ? kColumns[widths.size()].width_dip : column.width_dip;
+        widths.push_back(column.visible ? width : 0);
+    }
+    return widths;
+}
+
+void ThreadTable::SetColumnWidths(const std::vector<int>& widths_dip)
+{
     std::vector<win32ui::ListColumn> columns(kColumnCount);
     for (size_t index = 0; index < kColumnCount; ++index)
     {
+        const ColumnSpec& spec = kColumns[index];
         win32ui::ListColumn& column = columns[index];
-        column.title = kColumns[index].title;
-        column.format = kColumns[index].right ? LVCFMT_RIGHT : LVCFMT_LEFT;
-        column.default_width_dip = win32ui::Unscale(defaults[index], dpi);
-        column.width_dip = widths[index] > 0 ? win32ui::Unscale(widths[index], dpi) : column.default_width_dip;
-        column.visible = widths[index] > 0;
+        column.title = spec.title;
+        column.format = spec.right ? LVCFMT_RIGHT : LVCFMT_LEFT;
+        column.default_width_dip = spec.width_dip;
+        if (static_cast<TableColumn>(index) == TableColumn::kActivity)
+        {
+            // sample percentages to leave room for timer kinds in wide fonts
+            for (const uint32_t work : {25u, 50u, 75u, 99u})
+            {
+                const engine::ActivityConfig longest = {work, 10000, engine::WaitableTimerKind::kHighResolution};
+                const int width = ListView_GetStringWidth(list_, ActivityText(longest, false).c_str());
+                column.default_width_dip = std::max(column.default_width_dip, win32ui::Unscale(width, win32ui::WindowDpi(list_)) + 24);
+            }
+        }
+        const int width = widths_dip.size() == kColumnCount ? widths_dip[index] : spec.width_dip;
+        column.width_dip = width > 0 && width != spec.width_dip ? width : column.default_width_dip;
+        column.visible = width > 0;
     }
-    win32ui::SetListColumns(list_, columns, widths);
+    win32ui::SetListColumns(list_, std::move(columns));
 
     constexpr TableColumn kOrder[] = {
         TableColumn::kIndex,
@@ -608,56 +633,6 @@ std::wstring ThreadTable::ThreadIdsText() const
         text += win32ui::SingleLineText(RowText(row, TableColumn::kName)) + L"\t" + RowText(row, TableColumn::kThreadId) + L"\r\n";
     }
     return text;
-}
-
-std::vector<int> ThreadTable::ColumnWidthsDip(UINT dpi) const
-{
-    std::vector<int> widths;
-    for (size_t column = 0; column < kColumnCount; ++column)
-    {
-        widths.push_back(win32ui::Unscale(ListView_GetColumnWidth(list_, static_cast<int>(column)), dpi));
-    }
-    return widths;
-}
-
-void ThreadTable::SetColumnWidths(const std::vector<int>& widths_dip, UINT dpi)
-{
-    if (widths_dip.size() != kColumnCount)
-    {
-        ResetColumns(dpi);
-        return;
-    }
-    std::vector<int> widths;
-    for (const int width : widths_dip)
-    {
-        widths.push_back(win32ui::Scale(width, dpi));
-    }
-    ApplyColumns(widths, dpi);
-}
-
-std::vector<int> ThreadTable::DefaultWidths(UINT dpi) const
-{
-    std::vector<int> widths;
-    for (size_t column = 0; column < kColumnCount; ++column)
-    {
-        int width = std::max(win32ui::Scale(kColumns[column].width_dip, dpi), ListView_GetStringWidth(list_, kColumns[column].title) + win32ui::Scale(24, dpi));
-        if (static_cast<TableColumn>(column) == TableColumn::kActivity)
-        {
-            // sample percentages to leave room for timer kinds in wide fonts
-            for (const uint32_t work : {25u, 50u, 75u, 99u})
-            {
-                const engine::ActivityConfig longest = {work, 10000, engine::WaitableTimerKind::kHighResolution};
-                width = std::max(width, ListView_GetStringWidth(list_, ActivityText(longest, false).c_str()) + win32ui::Scale(24, dpi));
-            }
-        }
-        widths.push_back(width);
-    }
-    return widths;
-}
-
-void ThreadTable::ResetColumns(UINT dpi)
-{
-    ApplyColumns(DefaultWidths(dpi), dpi);
 }
 
 } // namespace thread_sim::frame

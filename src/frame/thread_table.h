@@ -80,9 +80,9 @@ class ThreadTable
     void SelectThread(int thread, bool exclusive);
     void BeginRename(int thread);
     std::wstring ThreadIdsText() const;
-    std::vector<int> ColumnWidthsDip(UINT dpi) const;
-    void SetColumnWidths(const std::vector<int>& widths_dip, UINT dpi);
-    void ResetColumns(UINT dpi);
+    std::vector<int> ColumnWidthsDip() const;
+    // default widths without one for every column
+    void SetColumnWidths(const std::vector<int>& widths_dip);
     int CheckBoxAt(POINT point) const;
     void RedrawCheckBoxes(const std::vector<uint32_t>& threads);
 
@@ -94,8 +94,6 @@ class ThreadTable
     void Resort(bool others_only);
     LRESULT CustomDraw(NMLVCUSTOMDRAW* draw);
     void ReadColumnEdges();
-    std::vector<int> DefaultWidths(UINT dpi) const;
-    void ApplyColumns(const std::vector<int>& widths, UINT dpi);
 
     using CellTexts = std::array<std::wstring, static_cast<size_t>(TableColumn::kCount)>;
 
