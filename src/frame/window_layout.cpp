@@ -159,10 +159,6 @@ void MainWindow::Layout()
 
 void MainWindow::ShowBars()
 {
-    if (!settings_.show_toolbar && GetFocus() == toolbar_)
-    {
-        SetFocus(table_.hwnd());
-    }
     ShowWindow(toolbar_, settings_.show_toolbar ? SW_SHOWNA : SW_HIDE);
     ShowWindow(status_, settings_.show_status_bar ? SW_SHOWNA : SW_HIDE);
     Layout();

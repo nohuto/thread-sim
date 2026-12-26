@@ -138,8 +138,6 @@ void MainWindow::OpenDocument(const std::wstring& path)
         spec.title = L"Open config";
         spec.message = L"Opened with notes.";
         spec.details = notes;
-        spec.copy_text = L"&Copy details";
-        spec.buttons = {{IDOK, L"OK"}};
         win32ui::ShowMessage(hwnd_, spec);
     }
     SetStatusMessage(L"Opened " + win32ui::FileName(path));

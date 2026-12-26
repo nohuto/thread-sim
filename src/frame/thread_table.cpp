@@ -9,6 +9,7 @@
 #include "frame/formatting.h"
 #include "platform/topology.h"
 
+#include <win32ui/list_view/keyed_selection.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
 #include <win32ui/system/strings.h>
@@ -52,6 +53,7 @@ constexpr ColumnSpec kColumns[] = {
 static_assert(std::size(kColumns) == static_cast<size_t>(TableColumn::kCount));
 
 constexpr size_t kColumnCount = static_cast<size_t>(TableColumn::kCount);
+constexpr int64_t kOtherKey = int64_t{1} << 32;
 
 std::wstring ActivityText(const engine::ActivityConfig& activity, bool uses_shared_mutex)
 {
@@ -127,11 +129,10 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
 HWND ThreadTable::Create(HWND parent, int id, const engine::RunConfig* config)
 {
     config_ = config;
-    // copy and text search need the full text even when the display buffer truncates it
     hooks_.context = this;
-    hooks_.cell_text = [](void* context, HWND, int row, int subitem, std::wstring* text) {
-        *text = static_cast<const ThreadTable*>(context)->RowText(row, static_cast<TableColumn>(subitem));
-        return true;
+    hooks_.cell_text = [](void* context, HWND, int row, int subitem, std::wstring* buffer) -> const std::wstring* {
+        *buffer = static_cast<const ThreadTable*>(context)->RowText(row, static_cast<TableColumn>(subitem));
+        return buffer;
     };
     list_ = win32ui::CreateListView(parent, id, L"Threads", WS_TABSTOP | LVS_OWNERDATA | LVS_EDITLABELS, &hooks_, LVS_EX_CHECKBOXES);
     if (!list_)
@@ -192,43 +193,20 @@ void ThreadTable::SetSnapshot(std::shared_ptr<const engine::RunSnapshot> snapsho
 
 void ThreadTable::SetOtherThreads(std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>> threads)
 {
-    if (!others_moved_)
-    {
-        constexpr auto kThreadId = &engine::OtherThreadSnapshot::thread_id;
-        if ((!others_) != (!threads) || (threads && !std::ranges::equal(*threads, *others_, {}, kThreadId, kThreadId)))
-        {
-            KeepOtherSelection();
-            others_moved_ = true;
-        }
-    }
+    constexpr auto kThreadId = &engine::OtherThreadSnapshot::thread_id;
+    others_moved_ = others_moved_ || (!others_) != (!threads) || (threads && !std::ranges::equal(*threads, *others_, {}, kThreadId, kThreadId));
     others_ = std::move(threads);
-}
-
-void ThreadTable::KeepOtherSelection()
-{
-    kept_selected_others_.clear();
-    for (int row : win32ui::SelectedListItems(list_))
-    {
-        if (const engine::OtherThreadSnapshot* other = OtherAt(row))
-        {
-            kept_selected_others_.push_back(other->thread_id);
-        }
-    }
-    const engine::OtherThreadSnapshot* focused = OtherAt(ListView_GetNextItem(list_, -1, LVNI_FOCUSED));
-    kept_focused_other_ = focused ? focused->thread_id : 0;
-    const engine::OtherThreadSnapshot* mark = OtherAt(ListView_GetSelectionMark(list_));
-    kept_mark_other_ = mark ? mark->thread_id : 0;
 }
 
 void ThreadTable::RefreshAll(bool others_only)
 {
-    const std::vector<uint32_t> selected = SelectedThreads();
-    const int focused = FocusedThread();
-    const int mark = ThreadAt(ListView_GetSelectionMark(list_));
-    if (!others_moved_)
-    {
-        KeepOtherSelection();
-    }
+    // the rows still stand for the other threads of the last refresh
+    const auto key_at = [this](int row) -> int64_t {
+        const size_t index = static_cast<size_t>(row) - view_.size();
+        const bool other = static_cast<size_t>(row) >= view_.size() && index < other_view_.size() && refreshed_others_;
+        return other ? kOtherKey | (*refreshed_others_)[static_cast<size_t>(other_view_[index])].thread_id : ThreadAt(row);
+    };
+    const auto selection = win32ui::CaptureKeyedSelection(list_, key_at);
     const size_t threads = config_->threads.size();
     others_only = others_only && view_.size() == threads;
     if (!others_only)
@@ -242,32 +220,8 @@ void ThreadTable::RefreshAll(bool others_only)
     Resort(others_only);
     const int count = static_cast<int>(view_.size() + other_view_.size());
     ListView_SetItemCountEx(list_, count, LVSICF_NOSCROLL | (others_only ? LVSICF_NOINVALIDATEALL : 0));
-    win32ui::ListSelection selection;
-    for (uint32_t thread : selected)
-    {
-        selection.rows.push_back(RowOf(static_cast<int>(thread)));
-    }
-    selection.focused = RowOf(focused);
-    selection.mark = RowOf(mark);
-    std::sort(kept_selected_others_.begin(), kept_selected_others_.end());
-    for (size_t index = 0; index < other_view_.size(); ++index)
-    {
-        const uint32_t id = (*others_)[static_cast<size_t>(other_view_[index])].thread_id;
-        const int row = static_cast<int>(view_.size() + index);
-        if (std::binary_search(kept_selected_others_.begin(), kept_selected_others_.end(), id))
-        {
-            selection.rows.push_back(row);
-        }
-        if (id == kept_focused_other_ && selection.focused < 0)
-        {
-            selection.focused = row;
-        }
-        if (id == kept_mark_other_ && selection.mark < 0)
-        {
-            selection.mark = row;
-        }
-    }
-    win32ui::ApplyListSelection(list_, selection);
+    refreshed_others_ = others_;
+    win32ui::RestoreKeyedSelection(list_, selection, key_at);
     if (!others_only)
     {
         shown_.assign(static_cast<size_t>(count), CellTexts{});
@@ -498,11 +452,6 @@ bool ThreadTable::OnNotify(NMHDR* header, LRESULT* result)
     case LVN_GETDISPINFOW:
         {
             auto* info = reinterpret_cast<NMLVDISPINFOW*>(header);
-            if ((info->item.mask & LVIF_TEXT) && info->item.pszText && info->item.cchTextMax > 0)
-            {
-                const std::wstring text = RowText(info->item.iItem, static_cast<TableColumn>(info->item.iSubItem));
-                wcsncpy_s(info->item.pszText, static_cast<size_t>(info->item.cchTextMax), text.c_str(), _TRUNCATE);
-            }
             if (info->item.mask & LVIF_STATE)
             {
                 const int thread = ThreadAt(info->item.iItem);

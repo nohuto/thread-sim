@@ -91,7 +91,6 @@ class ThreadTable
     const engine::OtherThreadSnapshot* OtherAt(int row) const;
     std::wstring RowText(int row, TableColumn column) const;
     std::wstring CellText(int thread, TableColumn column, bool sort_key) const;
-    void KeepOtherSelection();
     void Resort(bool others_only);
     LRESULT CustomDraw(NMLVCUSTOMDRAW* draw);
     void ReadColumnEdges();
@@ -108,9 +107,7 @@ class ThreadTable
     std::vector<int> view_;
     std::vector<int> other_view_;
     bool others_moved_ = false; // other thread rows still index the replaced list
-    std::vector<uint32_t> kept_selected_others_;
-    uint32_t kept_focused_other_ = 0;
-    uint32_t kept_mark_other_ = 0;
+    std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>> refreshed_others_;
     int sort_column_ = -1;
     bool sort_ascending_ = true;
     win32ui::SortKeys sort_earlier_;

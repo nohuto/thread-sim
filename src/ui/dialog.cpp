@@ -19,10 +19,6 @@ void ShowError(HWND owner, std::wstring_view title, std::wstring_view summary, c
     spec.title = title;
     spec.message = summary;
     spec.details = error.Describe();
-    spec.copy_text = L"&Copy details";
-    spec.wrap_details = true;
-    spec.buttons = {{IDOK, L"OK"}};
-    spec.cancel_id = IDOK;
     win32ui::ShowMessage(owner, spec);
 }
 

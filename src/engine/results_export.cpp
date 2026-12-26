@@ -649,8 +649,8 @@ platform::Result<std::optional<platform::Error>> ExportResults(const std::wstrin
     bool published = false;
     if (status)
     {
-        const DWORD flags = MOVEFILE_WRITE_THROUGH | (input.replace_json ? MOVEFILE_REPLACE_EXISTING : 0);
-        if (MoveFileExW(staged_json.c_str(), json_path.c_str(), flags))
+        const DWORD moved = win32ui::MoveFileTo(staged_json.c_str(), json_path.c_str(), input.replace_json);
+        if (moved == ERROR_SUCCESS)
         {
             csv.reset();
             if (backed_up && !DeleteFileW(aside.c_str()))
@@ -659,7 +659,7 @@ platform::Result<std::optional<platform::Error>> ExportResults(const std::wstrin
             }
             return std::optional<platform::Error>();
         }
-        status = platform::LastWin32Error(L"Write file").WithContext(json_path);
+        status = platform::Win32Error(moved, L"Write file").WithContext(json_path);
         // a reader sharing delete can keep the name occupied until its handle closes
         if (!rename_csv(staged))
         {

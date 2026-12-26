@@ -12,7 +12,6 @@
 
 #include <win32ui/accessible_name.h>
 #include <win32ui/dialog/combo_box.h>
-#include <win32ui/dialog/dialog_layout.h>
 #include <win32ui/dialog/dialog_window.h>
 #include <win32ui/theme/theme.h>
 #include <win32ui/window.h>
@@ -97,11 +96,6 @@ class ActivityDialog final : public win32ui::DialogWindow
         win32ui::SetComboIndex(wake_, static_cast<int>(activity_.wake_source));
         loading_ = false;
         UpdateRelevance();
-    }
-
-    void OnLayout(int, int) override
-    {
-        win32ui::MatchComboHeights(work_, {timer_, wake_});
     }
 
     bool OnCommand(int id, int code, HWND control) override

@@ -10,7 +10,6 @@
 
 #include <win32ui/dialog/message_dialog.h>
 #include <win32ui/system/paths.h>
-#include <win32ui/theme/preset_editor.h>
 
 #include <utility>
 
@@ -35,63 +34,26 @@ void ThemePresets::Load(std::wstring* active_name)
         theme_presets_ = win32ui::BuiltInThemePresets();
         return;
     }
-    auto active = *active_name;
-    const win32ui::ThemePresetLoad load = win32ui::LoadThemePresetFile(path_, &theme_presets_, &active);
-    if (load.result.error != win32ui::ThemePresetError::kNone)
-    {
-        theme_presets_.clear();
-        problem_ = {L"The theme presets file could not be read.", load.result};
-        return;
-    }
-    active_name->swap(active);
-    if (load.save_needed)
-    {
-        Save(theme_presets_);
-    }
+    problem_ = win32ui::LoadThemePresetFile(path_, &theme_presets_, active_name);
 }
 
 void ThemePresets::ShowProblems(HWND owner)
 {
-    if (const auto problem = std::exchange(problem_, std::nullopt))
+    if (const auto problem = std::exchange(problem_, {}); problem.error != win32ui::ThemePresetError::kNone)
     {
-        const std::wstring text = win32ui::ThemePresetErrorText(problem->result);
+        const std::wstring text = win32ui::ThemePresetErrorText(problem);
         win32ui::MessageSpec spec;
         spec.title = L"ThreadSim";
-        spec.message = problem->message;
+        spec.message = problem.error == win32ui::ThemePresetError::kWriteFailed ? L"The theme presets could not be saved." : L"The theme presets file could not be read.";
         spec.details = (text.empty() ? std::wstring() : text + L"\n\n") + L"File: " + path_;
-        spec.copy_text = L"&Copy details";
-        spec.buttons = {{IDOK, L"OK"}};
-        spec.cancel_id = IDOK;
         spec.icon = IDI_WARNING;
         win32ui::ShowMessage(owner, spec);
     }
 }
 
-bool ThemePresets::Save(const std::vector<win32ui::ThemePreset>& presets)
+DWORD ThemePresets::Edit(HWND owner, const std::wstring& active_name, const win32ui::ApplyThemePreset& apply)
 {
-    const win32ui::ThemePresetResult result = win32ui::WriteThemePresets(path_, presets);
-    if (result.error == win32ui::ThemePresetError::kNone)
-    {
-        return true;
-    }
-    problem_ = {L"The theme presets could not be saved.", result};
-    return false;
-}
-
-bool ThemePresets::Replace(HWND owner, const std::vector<win32ui::ThemePreset>& presets)
-{
-    if (path_.empty())
-    {
-        ui::ShowError(owner, L"Theme presets", L"No save location is available for theme presets.", {});
-        return false;
-    }
-    if (!Save(presets))
-    {
-        ShowProblems(owner);
-        return false;
-    }
-    theme_presets_ = presets;
-    return true;
+    return win32ui::ShowThemePresetEditor(owner, path_, &theme_presets_, active_name, apply);
 }
 
 void MainWindow::ApplyThemePreset(const std::wstring& name)
@@ -113,16 +75,11 @@ void MainWindow::ShowThemePresets()
     {
         return;
     }
-    const auto apply = [this](const std::vector<win32ui::ThemePreset>& presets, const std::wstring& active_name) {
-        if (!presets_.Replace(hwnd_, presets))
-        {
-            return false;
-        }
+    const auto apply = [this](const std::wstring& active_name) {
         ApplyThemePreset(active_name);
         SaveSettings();
-        return true;
     };
-    if (const DWORD error = win32ui::ShowThemePresetEditor(hwnd_, presets_.list(), settings_.theme_preset, apply); error != 0)
+    if (const DWORD error = presets_.Edit(hwnd_, settings_.theme_preset, apply); error != 0)
     {
         ui::ShowError(hwnd_, L"Theme presets", L"The dialog could not be shown.", platform::Win32Error(error, L"Create dialog"));
     }

@@ -826,13 +826,7 @@ std::wstring MainWindow::CommandText(int id) const
 void MainWindow::UpdateCommandStates()
 {
     const std::vector<uint32_t> selected = table_.SelectedThreads();
-    for (const auto& button : kToolButtons)
-    {
-        if (button.command)
-        {
-            win32ui::EnableToolbarButton(toolbar_, button.command, CommandEnabled(button.command, selected));
-        }
-    }
+    win32ui::EnableToolbarButtons(toolbar_, [&](int command) { return CommandEnabled(command, selected); });
 }
 
 void MainWindow::SetStatusMessage(std::wstring_view text)
@@ -1031,7 +1025,7 @@ bool MainWindow::PreTranslate(MSG* message)
     }
     if (root != hwnd_)
     {
-        return win32ui::TranslateShortcuts(hwnd_, menu_.shortcuts(), message, nullptr);
+        return win32ui::TranslateShortcuts(hwnd_, menu_.shortcuts(), message);
     }
 
     if ((message->message == WM_LBUTTONDOWN || message->message == WM_LBUTTONDBLCLK) && message->hwnd == table_.hwnd())
@@ -1051,7 +1045,7 @@ bool MainWindow::PreTranslate(MSG* message)
         OnCommand(cmd::kThreadActive);
         return true;
     }
-    if (win32ui::TranslateShortcuts(hwnd_, menu_.shortcuts(), message, win32ui::TextInputOwnsKey))
+    if (win32ui::TranslateShortcuts(hwnd_, menu_.shortcuts(), message))
     {
         return true;
     }

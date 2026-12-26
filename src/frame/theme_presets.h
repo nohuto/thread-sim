@@ -3,11 +3,11 @@
 
 #pragma once
 
+#include <win32ui/theme/preset_editor.h>
 #include <win32ui/theme/theme_presets.h>
 
 #include <windows.h>
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,7 +23,7 @@ class ThemePresets
     explicit ThemePresets(std::wstring_view data_dir);
     void Load(std::wstring* active_name);
     void ShowProblems(HWND owner);
-    bool Replace(HWND owner, const std::vector<win32ui::ThemePreset>& presets);
+    DWORD Edit(HWND owner, const std::wstring& active_name, const win32ui::ApplyThemePreset& apply);
 
     const std::vector<win32ui::ThemePreset>& list() const noexcept
     {
@@ -31,17 +31,9 @@ class ThemePresets
     }
 
   private:
-    struct Problem
-    {
-        const wchar_t* message;
-        win32ui::ThemePresetResult result;
-    };
-
-    bool Save(const std::vector<win32ui::ThemePreset>& presets);
-
     std::wstring path_;
     std::vector<win32ui::ThemePreset> theme_presets_;
-    std::optional<Problem> problem_;
+    win32ui::ThemePresetResult problem_;
 };
 
 } // namespace thread_sim::frame
