@@ -20,25 +20,22 @@
 #include "ui/dialog.h"
 
 #include <win32ui/dialog/dialog_window.h>
-#include <win32ui/dialog/edit.h>
 #include <win32ui/dialog/message_dialog.h>
 #include <win32ui/focus.h>
-#include <win32ui/gdi/buffered_paint.h>
 #include <win32ui/list_view/list_view.h>
+#include <win32ui/main_window.h>
 #include <win32ui/menu/popup_menu.h>
 #include <win32ui/system/clock.h>
 #include <win32ui/system/date_time.h>
 #include <win32ui/system/paths.h>
 #include <win32ui/system/process_token.h>
 #include <win32ui/system/strings.h>
-#include <win32ui/theme/theme.h>
 #include <win32ui/theme/theme_presets.h>
 #include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
 #include <win32ui/window_placement.h>
 
 #include <commctrl.h>
-#include <dwmapi.h>
 #include <shtypes.h>
 #include <windowsx.h>
 
@@ -58,7 +55,6 @@ namespace
 {
 
 constexpr wchar_t kMainWindowClass[] = L"thread-sim.MainWindow";
-const UINT kColumnsResized = RegisterWindowMessageW(L"win32ui.list_view.columns_resized");
 constexpr wchar_t kCopyFailed[] = L"Could not copy to the clipboard";
 constexpr wchar_t kSettingsFile[] = L"settings.json";
 
@@ -118,7 +114,7 @@ void PerfLog::Raw(const std::string& line)
 MainWindow::MainWindow(HINSTANCE instance, ApplicationEnvironment environment)
     : environment_(std::move(environment)), presets_(environment_.data_dir), config_(engine::MakeDefaultRun()), saved_config_(config_)
 {
-    win32ui::RegisterWindowClass(instance, kMainWindowClass, &MainWindow::WindowProc, IDI_APPICON);
+    win32ui::RegisterWindowClass(instance, kMainWindowClass, &win32ui::ObjectWindowProc<MainWindow, &MainWindow::hwnd_, &MainWindow::Handle>, IDI_APPICON);
 }
 
 MainWindow::~MainWindow()
@@ -170,12 +166,7 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
     {
         OpenDocument(options.config_path);
     }
-    BOOL cloak = TRUE;
-    DwmSetWindowAttribute(hwnd_, DWMWA_CLOAK, &cloak, sizeof(cloak));
     RestorePlacement(show_command);
-    UpdateWindow(hwnd_);
-    cloak = FALSE;
-    DwmSetWindowAttribute(hwnd_, DWMWA_CLOAK, &cloak, sizeof(cloak));
     if (!environment_.topology_warning.empty())
     {
         SetStatusMessage(environment_.topology_warning);
@@ -201,29 +192,7 @@ void MainWindow::RestorePlacement(int show_command)
     {
         show = SW_SHOWNORMAL;
     }
-    ShowWindow(hwnd_, show);
-}
-
-LRESULT CALLBACK MainWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
-{
-    if (message == WM_NCCREATE)
-    {
-        auto* self = static_cast<MainWindow*>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
-        self->hwnd_ = hwnd;
-    }
-    auto* self = reinterpret_cast<MainWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-    if (!self)
-    {
-        return DefWindowProcW(hwnd, message, wparam, lparam);
-    }
-    if (message == WM_NCDESTROY)
-    {
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-        self->hwnd_ = nullptr;
-        return DefWindowProcW(hwnd, message, wparam, lparam);
-    }
-    return self->Handle(message, wparam, lparam);
+    win32ui::ShowMainWindow(hwnd_, show);
 }
 
 bool MainWindow::InModalLoop() const
@@ -293,7 +262,7 @@ bool MainWindow::FilterInput(HWND target, UINT message, WPARAM wparam, LPARAM lp
     {
         return false;
     }
-    if ((kColumnsResized && message == kColumnsResized) || run_failed)
+    if (message == win32ui::ColumnsResizedMessage() || run_failed)
     {
         deferred_.push_back({target, message, 0, lparam});
         return true;
@@ -395,40 +364,17 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         return 0;
     case WM_GETMINMAXINFO:
-        win32ui::RaiseMinTrackSize(hwnd_, reinterpret_cast<MINMAXINFO*>(lparam), {720, 520}, dpi_, false);
+        win32ui::RaiseMinTrackSize(hwnd_, reinterpret_cast<MINMAXINFO*>(lparam), {720, 520}, win32ui::WindowDpi(hwnd_), false);
         return 0;
-    case WM_ERASEBKGND:
-    case WM_PRINTCLIENT:
-        return win32ui::HandleFillPaint(hwnd_, message, wparam, win32ui::ThemeBrush(win32ui::ThemeFill::kBackground));
-    case WM_PAINT:
-        win32ui::PaintBuffered(hwnd_);
 #if defined(THREAD_SIM_DEV)
+    case WM_PAINT:
         if (!first_paint_logged_)
         {
             first_paint_logged_ = true;
             perf_.Event("first_paint_since_process_start", MsSinceProcessStart());
         }
+        break;
 #endif
-        return 0;
-    case WM_NCPAINT:
-    case WM_NCACTIVATE:
-        {
-            const LRESULT result = DefWindowProcW(hwnd_, message, wparam, lparam);
-            menu_.bar().PaintSeparator();
-            return result;
-        }
-    case WM_MEASUREITEM:
-        if (menu_.bar().Measure(reinterpret_cast<MEASUREITEMSTRUCT*>(lparam)))
-        {
-            return TRUE;
-        }
-        break;
-    case WM_DRAWITEM:
-        if (menu_.bar().Draw(reinterpret_cast<const DRAWITEMSTRUCT*>(lparam)))
-        {
-            return TRUE;
-        }
-        break;
     case WM_EXITMENULOOP:
         menu_owner_ = nullptr;
         popup_menu_ = false;
@@ -524,8 +470,13 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         return 0;
     case WM_QUERYENDSESSION:
         end_session_pending_ = close_pending_ || (win32ui::ModalDepth() == 0 && config_ == saved_config_);
+        if (!end_session_pending_)
+        {
+            ShutdownBlockReasonCreate(hwnd_, config_ == saved_config_ ? L"A dialog is open" : L"Unsaved changes");
+        }
         return end_session_pending_;
     case WM_ENDSESSION:
+        ShutdownBlockReasonDestroy(hwnd_);
         if (wparam)
         {
             SaveSettings(false);
@@ -609,33 +560,6 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             return 0;
         }
         break;
-    case WM_ACTIVATE:
-        if (const HWND last = win32ui::ActivationFocus(hwnd_, wparam, &last_focus_))
-        {
-            SetFocus(last);
-            return 0;
-        }
-        break;
-    case WM_SETTINGCHANGE:
-    case WM_SYSCOLORCHANGE:
-    case WM_THEMECHANGED:
-        if (message == WM_SETTINGCHANGE && wparam == SPI_SETNONCLIENTMETRICS)
-        {
-            ReplaceFonts(dpi_);
-            ApplyTheme();
-            Layout();
-        }
-        else if (win32ui::ThemeMessage(message, lparam))
-        {
-            ApplyTheme();
-        }
-        break;
-    case WM_DPICHANGED:
-        if (!win32ui::DpiOverride())
-        {
-            OnDpiChanged(HIWORD(wparam), reinterpret_cast<const RECT*>(lparam));
-        }
-        return 0;
     case WM_CLOSE:
         RequestClose();
         return 0;
@@ -645,12 +569,11 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
 #if defined(THREAD_SIM_DEV)
         perf_.Raw("{\"event\":\"exit\",\"snapshots_applied\":" + std::to_string(snapshots_applied_) + ",\"snapshots_stale\":" + std::to_string(snapshots_stale_) + ",\"published\":" + std::to_string(run_.controller().mailbox().published()) + ",\"notified\":" + std::to_string(run_.controller().mailbox().notified()) + ",\"max_apply_ms\":" + std::to_string(snapshot_apply_max_ms_) + "}");
 #endif
-        PostQuitMessage(0);
-        return 0;
+        break;
     default:
         break;
     }
-    return DefWindowProcW(hwnd_, message, wparam, lparam);
+    return win32ui::DefMainWindowProc(hwnd_, message, wparam, lparam);
 }
 
 LRESULT MainWindow::OnNotify(WPARAM wparam, LPARAM lparam)
@@ -697,7 +620,6 @@ LRESULT MainWindow::OnNotify(WPARAM wparam, LPARAM lparam)
             if (HWND edit = ListView_GetEditControl(table_.hwnd()))
             {
                 SendMessageW(edit, EM_LIMITTEXT, engine::kMaxNameLength, 0);
-                win32ui::AddSelectAllShortcut(edit);
             }
         }
         return allowed ? FALSE : TRUE;
@@ -711,10 +633,6 @@ LRESULT MainWindow::OnNotify(WPARAM wparam, LPARAM lparam)
         }
         return FALSE;
     }
-    if (LRESULT toolbar_result = 0; win32ui::ToolbarNotify(header, &toolbar_result))
-    {
-        return toolbar_result;
-    }
     if (header->hwndFrom == status_ && header->code == NM_DBLCLK)
     {
         const auto* click = reinterpret_cast<NMMOUSE*>(lparam);
@@ -724,7 +642,7 @@ LRESULT MainWindow::OnNotify(WPARAM wparam, LPARAM lparam)
         }
         return 0;
     }
-    return DefWindowProcW(hwnd_, WM_NOTIFY, wparam, lparam);
+    return win32ui::DefMainWindowProc(hwnd_, WM_NOTIFY, wparam, lparam);
 }
 
 bool MainWindow::CommandEnabled(int id, const std::vector<uint32_t>& selected) const
@@ -997,17 +915,9 @@ void MainWindow::UpdateTitle()
 {
     static const std::wstring app = [] {
         std::wstring text = L"ThreadSim V" THREAD_SIM_VERSION_TEXT;
-        if (win32ui::IsProcessTrustedInstaller())
+        if (const std::wstring rights = win32ui::ProcessRightsName(); !rights.empty())
         {
-            text += L" - [TrustedInstaller]";
-        }
-        else if (win32ui::IsProcessSystem())
-        {
-            text += L" - [SYSTEM]";
-        }
-        else if (win32ui::IsProcessElevated())
-        {
-            text += L" - [Administrator]";
+            text += L" - [" + rights + L"]";
         }
         return text;
     }();
@@ -1121,7 +1031,7 @@ bool MainWindow::PreTranslate(MSG* message)
     }
     if (root != hwnd_)
     {
-        return IsDialogMessageW(root, message) != FALSE;
+        return win32ui::TranslateShortcuts(hwnd_, menu_.shortcuts(), message, nullptr);
     }
 
     if ((message->message == WM_LBUTTONDOWN || message->message == WM_LBUTTONDBLCLK) && message->hwnd == table_.hwnd())
@@ -1288,7 +1198,7 @@ void MainWindow::OnCommand(int id)
             break;
         }
     case cmd::kViewResetLayout:
-        table_.ResetColumns(dpi_);
+        table_.ResetColumns(win32ui::WindowDpi(hwnd_));
         Layout();
         break;
     case cmd::kViewRefresh:
@@ -1362,10 +1272,12 @@ void MainWindow::OnCommand(int id)
             const UINT dpi = dpis[id - cmd::kDevSimulateDpiFirst];
             RECT window = {};
             GetWindowRect(hwnd_, &window);
-            RECT suggested = {window.left, window.top, window.left + MulDiv(window.right - window.left, static_cast<int>(dpi), static_cast<int>(dpi_)), window.top + MulDiv(window.bottom - window.top, static_cast<int>(dpi), static_cast<int>(dpi_))};
+            const int from = static_cast<int>(win32ui::WindowDpi(hwnd_));
+            RECT suggested = {window.left, window.top, window.left + MulDiv(window.right - window.left, static_cast<int>(dpi), from), window.top + MulDiv(window.bottom - window.top, static_cast<int>(dpi), from)};
             win32ui::ClampToWorkArea(&suggested);
             win32ui::SetDpiOverride(dpi);
-            OnDpiChanged(dpi, &suggested);
+            win32ui::ApplySuggestedRect(hwnd_, &suggested);
+            win32ui::RefreshMainWindow(hwnd_);
         }
 #endif
         break;
@@ -2083,7 +1995,7 @@ void MainWindow::SaveSettings(bool report_failure)
     }
     if (!win32ui::DpiOverride())
     {
-        settings_.column_widths_dip = table_.ColumnWidthsDip(dpi_);
+        settings_.column_widths_dip = table_.ColumnWidthsDip(win32ui::WindowDpi(hwnd_));
     }
     const platform::Status status = SaveUiSettings(win32ui::JoinPath(environment_.data_dir, kSettingsFile), settings_);
     if (!status && report_failure)

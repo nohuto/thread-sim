@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <win32ui/menu/menu_bar.h>
 #include <win32ui/menu/shortcuts.h>
 
 #include <windows.h>
@@ -30,11 +29,6 @@ class MainMenu
   public:
     DWORD Build(HWND window);
 
-    win32ui::MenuBar& bar() noexcept
-    {
-        return bar_;
-    }
-
     const win32ui::ShortcutTable& shortcuts() const noexcept
     {
         return shortcuts_;
@@ -47,7 +41,6 @@ class MainMenu
     }
 
   private:
-    win32ui::MenuBar bar_;
     win32ui::ShortcutTable shortcuts_;
     HMENU duration_ = nullptr;
 };

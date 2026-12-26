@@ -127,14 +127,14 @@ std::wstring OtherText(const engine::OtherThreadSnapshot& thread, TableColumn co
 HWND ThreadTable::Create(HWND parent, int id, const engine::RunConfig* config)
 {
     config_ = config;
-    list_ = CreateWindowExW(0, WC_LISTVIEWW, L"Threads", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_EDITLABELS, 0, 0, 10, 10, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
     // copy and text search need the full text even when the display buffer truncates it
     hooks_.context = this;
     hooks_.cell_text = [](void* context, HWND, int row, int subitem, std::wstring* text) {
         *text = static_cast<const ThreadTable*>(context)->RowText(row, static_cast<TableColumn>(subitem));
         return true;
     };
-    if (!win32ui::AttachListView(list_, &hooks_, LVS_EX_CHECKBOXES))
+    list_ = win32ui::CreateListView(parent, id, L"Threads", WS_TABSTOP | LVS_OWNERDATA | LVS_EDITLABELS, &hooks_, LVS_EX_CHECKBOXES);
+    if (!list_)
     {
         return nullptr;
     }
@@ -521,7 +521,7 @@ bool ThreadTable::OnNotify(NMHDR* header, LRESULT* result)
             return true;
         }
     case NM_CUSTOMDRAW:
-        *result = win32ui::DrawListGrid(list_, reinterpret_cast<NMLVCUSTOMDRAW*>(header), CustomDraw(reinterpret_cast<NMLVCUSTOMDRAW*>(header)));
+        *result = CustomDraw(reinterpret_cast<NMLVCUSTOMDRAW*>(header));
         return true;
     default:
         return false;

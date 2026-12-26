@@ -104,6 +104,7 @@ void DetailsWindow::OnCreate()
         End(-1);
         return;
     }
+    win32ui::SetListSort(list_, win32ui::CompareTextRows, &rows_);
     // measure the rows before centering the dialog
     Show(*opening_);
 }
@@ -114,7 +115,7 @@ void DetailsWindow::OnLayout(int width, int height)
     // bottom margin leaves room for the size grip
     const int bottom = height - std::max(margin, win32ui::SystemMetricForDpi(SM_CYHSCROLL, dpi()));
     win32ui::Place(list_, margin, margin, std::max(0, width - 2 * margin), std::max(Px(60), bottom - margin));
-    if (wanted_dpi_ != dpi())
+    if (measured_font_ != fonts().ui())
     {
         MeasureColumns(false);
     }
@@ -132,7 +133,7 @@ bool DetailsWindow::MeasureColumns(bool keep)
             wanted[column] = std::max(wanted[column], ListView_GetStringWidth(list_, row[column].c_str()) + Px(16));
         }
     }
-    wanted_dpi_ = dpi();
+    measured_font_ = fonts().ui();
     if (wanted == wanted_)
     {
         return false;
@@ -252,7 +253,7 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
                 {
                     continue;
                 }
-                const int item = sort_column_ >= 0 ? win32ui::FindListViewItemByData(list_, static_cast<LPARAM>(row)) : static_cast<int>(row);
+                const int item = win32ui::FindListViewItemByData(list_, static_cast<LPARAM>(row));
                 ListView_SetItemText(list_, item, column, const_cast<wchar_t*>(rows[row][static_cast<size_t>(column)].c_str()));
                 changed = true;
             }
@@ -260,9 +261,9 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
     }
     rows_ = std::move(rows);
     // earlier sort keys decide ties, so any changed cell can move a row
-    if (changed && sort_column_ >= 0)
+    if (changed)
     {
-        win32ui::SortListViewItems(list_, sort_column_, false, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &rows_);
+        win32ui::ResortList(list_);
     }
     // keep the measured maxima on incremental updates so shorter values do not force a refit
     if (MeasureColumns(!refilled))
@@ -291,16 +292,6 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
             SetWindowPos(hwnd(), nullptr, window.left, window.top, window.right - window.left, window.bottom - window.top, SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
-}
-
-LRESULT DetailsWindow::OnNotify(NMHDR* header, bool* handled)
-{
-    *handled = header->hwndFrom == list_ && header->code == LVN_COLUMNCLICK;
-    if (*handled)
-    {
-        win32ui::SortListViewItems(list_, reinterpret_cast<NMLISTVIEW*>(header)->iSubItem, true, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &rows_);
-    }
-    return 0;
 }
 
 } // namespace thread_sim::frame

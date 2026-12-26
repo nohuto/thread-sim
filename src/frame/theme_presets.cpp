@@ -9,11 +9,8 @@
 #include "ui/dialog.h"
 
 #include <win32ui/dialog/message_dialog.h>
-#include <win32ui/dialog/text_prompt.h>
 #include <win32ui/system/paths.h>
 #include <win32ui/theme/preset_editor.h>
-
-#include <shtypes.h>
 
 #include <utility>
 
@@ -21,27 +18,6 @@ namespace thread_sim::frame
 {
 
 using namespace window_detail;
-
-namespace
-{
-
-constexpr COMDLG_FILTERSPEC kPresetFilter[] = {{L"Theme presets", L"*.rktheme"}, {L"All files", L"*.*"}};
-
-void ShowPresetProblem(HWND owner, std::wstring_view message, const std::wstring& path, const win32ui::ThemePresetResult& result)
-{
-    const std::wstring problem = win32ui::ThemePresetErrorText(result);
-    win32ui::MessageSpec spec;
-    spec.title = L"ThreadSim";
-    spec.message = message;
-    spec.details = (problem.empty() ? std::wstring() : problem + L"\n\n") + L"File: " + path;
-    spec.copy_text = L"&Copy details";
-    spec.buttons = {{IDOK, L"OK"}};
-    spec.cancel_id = IDOK;
-    spec.icon = IDI_WARNING;
-    win32ui::ShowMessage(owner, spec);
-}
-
-} // namespace
 
 ThemePresets::ThemePresets(std::wstring_view data_dir)
     : path_(data_dir.empty() ? std::wstring() : win32ui::JoinPath(data_dir, kPresetFile))
@@ -78,7 +54,16 @@ void ThemePresets::ShowProblems(HWND owner)
 {
     if (const auto problem = std::exchange(problem_, std::nullopt))
     {
-        ShowPresetProblem(owner, problem->message, path_, problem->result);
+        const std::wstring text = win32ui::ThemePresetErrorText(problem->result);
+        win32ui::MessageSpec spec;
+        spec.title = L"ThreadSim";
+        spec.message = problem->message;
+        spec.details = (text.empty() ? std::wstring() : text + L"\n\n") + L"File: " + path_;
+        spec.copy_text = L"&Copy details";
+        spec.buttons = {{IDOK, L"OK"}};
+        spec.cancel_id = IDOK;
+        spec.icon = IDI_WARNING;
+        win32ui::ShowMessage(owner, spec);
     }
 }
 
@@ -128,57 +113,16 @@ void MainWindow::ShowThemePresets()
     {
         return;
     }
-    win32ui::PresetEditorHooks hooks;
-    hooks.prompt_name = [](HWND owner, const wchar_t* title, const std::wstring& initial, std::wstring* name) {
-        *name = initial;
-        return win32ui::PromptText(owner, {.title = title, .label = L"Name"}, name) == 0;
-    };
-    hooks.confirm_delete = [](HWND owner, const std::wstring& name) {
-        win32ui::MessageSpec spec;
-        spec.title = L"ThreadSim";
-        spec.message = L"Delete the theme preset " + name + L"?";
-        spec.buttons = {{IDYES, L"&Delete"}, {IDCANCEL, L"Cancel"}};
-        spec.default_id = IDCANCEL;
-        spec.cancel_id = IDCANCEL;
-        return win32ui::ShowMessage(owner, spec) == IDYES;
-    };
-    hooks.import_presets = [](HWND owner, std::vector<win32ui::ThemePreset>* presets) {
-        const std::optional<std::wstring> path = FileDialog(owner, false, L"Import theme presets", kPresetFilter, L"", L"");
-        if (!path)
+    const auto apply = [this](const std::vector<win32ui::ThemePreset>& presets, const std::wstring& active_name) {
+        if (!presets_.Replace(hwnd_, presets))
         {
             return false;
         }
-        const win32ui::ThemePresetResult result = win32ui::ReadThemePresets(*path, presets);
-        if (result.error == win32ui::ThemePresetError::kNone && !presets->empty())
-        {
-            return true;
-        }
-        ShowPresetProblem(owner, L"The file has no theme presets ThreadSim can read.", *path, result);
-        return false;
-    };
-    hooks.export_presets = [](HWND owner, const std::vector<win32ui::ThemePreset>& presets) {
-        const std::optional<std::wstring> path = FileDialog(owner, true, L"Export theme presets", kPresetFilter, kPresetFile, L"");
-        if (!path)
-        {
-            return;
-        }
-        if (const win32ui::ThemePresetResult result = win32ui::WriteThemePresets(*path, presets); result.error != win32ui::ThemePresetError::kNone)
-        {
-            ShowPresetProblem(owner, L"The theme presets could not be exported.", *path, result);
-        }
-    };
-    hooks.apply = [](void* context, const std::vector<win32ui::ThemePreset>& presets, const std::wstring& active_name) {
-        auto* window = static_cast<MainWindow*>(context);
-        if (!window->presets_.Replace(window->hwnd_, presets))
-        {
-            return false;
-        }
-        window->ApplyThemePreset(active_name);
-        window->SaveSettings();
+        ApplyThemePreset(active_name);
+        SaveSettings();
         return true;
     };
-    hooks.context = this;
-    if (const DWORD error = win32ui::ShowThemePresetEditor(hwnd_, presets_.list(), settings_.theme_preset, &hooks); error != 0)
+    if (const DWORD error = win32ui::ShowThemePresetEditor(hwnd_, presets_.list(), settings_.theme_preset, apply); error != 0)
     {
         ui::ShowError(hwnd_, L"Theme presets", L"The dialog could not be shown.", platform::Win32Error(error, L"Create dialog"));
     }

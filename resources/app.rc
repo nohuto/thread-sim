@@ -15,14 +15,11 @@ IDI_TOOLBAR_DUPLICATE ICON "icons/duplicate.ico"
 IDI_TOOLBAR_REMOVE ICON "icons/remove.ico"
 IDI_TOOLBAR_TOPOLOGY ICON "icons/topology.ico"
 IDI_TOOLBAR_EXPORT ICON "icons/export.ico"
-IDI_LIST_GRID_DARK ICON "icons/grid-dark.ico"
-IDI_LIST_GRID_LIGHT ICON "icons/grid-light.ico"
 
 1 RT_MANIFEST "app.manifest"
 
 #include "dialogs.rc"
-#include <win32ui/dialog/message_dialog.rc>
-#include <win32ui/theme/preset_editor.rc>
+#include <win32ui/win32ui.rc>
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION THREAD_SIM_VERSION_MAJOR, THREAD_SIM_VERSION_MINOR, THREAD_SIM_VERSION_PATCH, 0

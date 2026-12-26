@@ -67,7 +67,6 @@ class MainWindow final
     bool PreTranslate(MSG* message);
 
   private:
-    static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
     static LRESULT CALLBACK TableProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data);
     LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT OnNotify(WPARAM wparam, LPARAM lparam);
@@ -84,9 +83,6 @@ class MainWindow final
     void Layout();
     void ShowBars();
     void ApplyTheme();
-    void ApplyFontsAndMetrics();
-    void ReplaceFonts(UINT dpi);
-    void OnDpiChanged(UINT dpi, const RECT* suggested);
     void OnCommand(int id);
     bool CommandEnabled(int id, const std::vector<uint32_t>& selected) const;
     bool CommandChecked(int id, const std::vector<uint32_t>& selected) const;
@@ -145,8 +141,6 @@ class MainWindow final
     ApplicationEnvironment environment_;
     ThemePresets presets_;
     HWND hwnd_ = nullptr;
-    win32ui::FontSet fonts_;
-    UINT dpi_ = 96;
     MainMenu menu_;
     HWND menu_owner_ = nullptr;
     bool popup_menu_ = false;
@@ -158,7 +152,6 @@ class MainWindow final
     HWND toolbar_ = nullptr;
     win32ui::StatusBarHooks status_hooks_;
     HWND status_ = nullptr;
-    HWND last_focus_ = nullptr;
     ThreadTable table_;
     std::vector<std::unique_ptr<DetailsWindow>> details_;
     HWND modal_owner_ = nullptr;
@@ -180,7 +173,6 @@ class MainWindow final
     bool end_session_pending_ = false;
     bool selection_update_pending_ = false;
     bool children_ready_ = false;
-    bool laid_out_ = false;
     bool other_sampling_paused_ = false;
     uint32_t other_threads_interval_ms_ = 0;
 #if defined(THREAD_SIM_DEV)

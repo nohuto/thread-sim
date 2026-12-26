@@ -221,11 +221,6 @@ class PickerDialog final : public win32ui::DialogWindow
                 Collect();
             }
         }
-        else if (header->code == LVN_COLUMNCLICK)
-        {
-            win32ui::SortListViewItems(list_, reinterpret_cast<NMLISTVIEW*>(header)->iSubItem, true, &sort_column_, &sort_ascending_, &sort_earlier_, win32ui::CompareTextRows, &cells_);
-            *handled = true;
-        }
         else if (header->code == NM_DBLCLK && options_.mode == PickerMode::kSingleProcessor)
         {
             if (reinterpret_cast<const NMITEMACTIVATE*>(header)->iItem >= 0 && selection_.has_processor)
@@ -282,9 +277,7 @@ class PickerDialog final : public win32ui::DialogWindow
         updating_ = true;
         cells_.clear();
         source_.clear();
-        sort_column_ = -1;
-        sort_earlier_.clear();
-        win32ui::UpdateListViewSort(list_, -1, true);
+        win32ui::SetListSort(list_, win32ui::CompareTextRows, &cells_);
         if (options_.mode == PickerMode::kCpuSets)
         {
             for (size_t index = 0; index < topology_.cpu_sets.size(); ++index)
@@ -439,9 +432,6 @@ class PickerDialog final : public win32ui::DialogWindow
     bool cleared_ = false;
     win32ui::TextRows cells_;
     std::vector<size_t> source_;
-    int sort_column_ = -1;
-    bool sort_ascending_ = true;
-    win32ui::SortKeys sort_earlier_;
 };
 
 } // namespace

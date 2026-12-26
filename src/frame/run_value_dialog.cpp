@@ -33,11 +33,6 @@ class RunValueDialog final : public win32ui::DialogWindow
     }
 
   protected:
-    HWND initial_focus() const override
-    {
-        return edit_;
-    }
-
     void OnCreate() override
     {
         edit_ = GetDlgItem(hwnd(), IDC_RUN_VALUE_EDIT);

@@ -9,8 +9,8 @@
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/gdi/icon_loader.h>
 #include <win32ui/list_view/list_view.h>
+#include <win32ui/main_window.h>
 #include <win32ui/system/clock.h>
-#include <win32ui/theme/theme.h>
 #include <win32ui/window_metrics.h>
 
 #include <commctrl.h>
@@ -60,15 +60,12 @@ LRESULT CALLBACK MainWindow::TableProc(HWND hwnd, UINT message, WPARAM wparam, L
 
 bool MainWindow::CreateChildren()
 {
-    dpi_ = win32ui::WindowDpi(hwnd_);
-    fonts_.Create(dpi_);
     if (menu_.Build(hwnd_) != ERROR_SUCCESS)
     {
         return false;
     }
     CreateToolbar();
     win32ui::SetAllListGridLines(settings_.show_grid_lines);
-    win32ui::SetListGridIcons(IDI_LIST_GRID_DARK, IDI_LIST_GRID_LIGHT);
     win32ui::SetListGridChanged(
         [](void* context, bool shown) {
             auto* window = static_cast<MainWindow*>(context);
@@ -90,9 +87,9 @@ bool MainWindow::CreateChildren()
 
     children_ready_ = true;
     ShowBars();
-    ApplyFontsAndMetrics();
-    table_.SetColumnWidths(settings_.column_widths_dip, dpi_);
     ApplyTheme();
+    // the default widths are measured with the font
+    table_.SetColumnWidths(settings_.column_widths_dip, win32ui::WindowDpi(hwnd_));
     run_.SetPostTarget(hwnd_);
 
     Revalidate();
@@ -127,27 +124,12 @@ void MainWindow::CreateToolbar()
     toolbar_ = win32ui::CreateToolbar(hwnd_, ids::kToolbar, L"Toolbar", &toolbar_hooks_, buttons);
 }
 
-void MainWindow::ReplaceFonts(UINT dpi)
-{
-    win32ui::FontSet next;
-    next.Create(dpi);
-    std::swap(fonts_, next);
-    ApplyFontsAndMetrics();
-}
-
-void MainWindow::ApplyFontsAndMetrics()
-{
-    win32ui::ReapplyFonts(hwnd_, fonts_.ui());
-    menu_.bar().ApplyTheme();
-}
-
 void MainWindow::ApplyTheme()
 {
 #if defined(THREAD_SIM_DEV)
     const int64_t start = win32ui::QpcClock::Now();
 #endif
-    menu_.bar().ApplyTheme();
-    win32ui::ReapplyTheme(hwnd_);
+    win32ui::RefreshMainWindow(hwnd_);
 #if defined(THREAD_SIM_DEV)
     perf_.Event("theme_apply", ElapsedMs(start), "dark", win32ui::ThemeDark() ? 1 : 0);
 #endif
@@ -163,7 +145,6 @@ void MainWindow::Layout()
     GetClientRect(hwnd_, &client);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
-    laid_out_ = true;
     // batch toolbar and table moves for a single repaint
     const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
     const int toolbar_height = settings_.show_toolbar ? win32ui::ToolbarHeight(toolbar_) : 0;
@@ -185,19 +166,6 @@ void MainWindow::ShowBars()
     ShowWindow(toolbar_, settings_.show_toolbar ? SW_SHOWNA : SW_HIDE);
     ShowWindow(status_, settings_.show_status_bar ? SW_SHOWNA : SW_HIDE);
     Layout();
-}
-
-void MainWindow::OnDpiChanged(UINT dpi, const RECT* suggested)
-{
-    dpi_ = dpi;
-    ReplaceFonts(dpi_);
-    laid_out_ = false;
-    win32ui::ApplySuggestedRect(hwnd_, suggested);
-    if (!laid_out_)
-    {
-        Layout();
-    }
-    RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 
 } // namespace thread_sim::frame

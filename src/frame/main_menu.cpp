@@ -9,6 +9,7 @@
 #include "frame/formatting.h"
 #include "platform/environment.h"
 
+#include <win32ui/main_window.h>
 #include <win32ui/menu/popup_menu.h>
 
 namespace thread_sim::frame
@@ -221,9 +222,7 @@ DWORD MainMenu::Build(HWND window)
     }
 #endif
 
-    bar_.Attach(window, bar);
-    // a failed attach destroys the bar
-    if (GetMenu(window) != bar)
+    if (!win32ui::SetMainMenu(window, bar))
     {
         return ERROR_INVALID_MENU_HANDLE;
     }
