@@ -72,5 +72,5 @@ See '[Priority Separation, Duration Captures](https://noverse.dev/docs/win-confi
 thread-sim.exe [--data-dir <dir>] [--config <file.jsonc>]
 ```
 
-- `--data-dir` = `settings.json` location (default `%LOCALAPPDATA%\Noverse\ThreadSim`)
+- `--data-dir` = `settings.json` location (default `%LOCALAPPDATA%\Noverse\ThreadSim`, portable copies use `data` next to the exe, which you can toggle via `File > Store data next to ThreadSim`)
 - `--config` opens a config at startup
