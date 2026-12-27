@@ -166,7 +166,7 @@ Status ParseNumaRecord(const RawRecord& record, Topology& topology)
     }
     const DWORD node_number = Load<DWORD>(record.bytes, kInfoHeaderSize + offsetof(NUMA_NODE_RELATIONSHIP, NodeNumber));
     const WORD group_count = Load<WORD>(record.bytes, kInfoHeaderSize + offsetof(NUMA_NODE_RELATIONSHIP, GroupCount));
-    // zero group count indicates the single mask layout used before windows 11
+    // group count 0 is the single mask layout before windows 11
     auto masks = ReadGroupAffinities(record, kNumaFixedSize, group_count == 0 ? 1 : group_count);
     if (!masks)
     {
@@ -495,7 +495,6 @@ Result<Topology> QueryTopology()
         return std::move(information).error();
     }
     const auto cpu_sets = QueryRecords(L"GetSystemCpuSetInformation", [](std::byte* data, DWORD* length) {
-        // passing the current process lets the query identify its cpu set reservations
         return GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(data), *length, length, GetCurrentProcess(), 0);
     });
     const auto defaults = QueryProcessDefaultCpuSets();

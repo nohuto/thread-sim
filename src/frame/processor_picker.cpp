@@ -320,7 +320,7 @@ class PickerDialog final : public win32ui::DialogWindow
             }
         }
         win32ui::SetListRows(list_, cells_);
-        // the processor sorts as one number, its text puts 10 before 2
+        // sort key of the processor, its text puts 10 before 2
         for (size_t row = 0; row < source_.size(); ++row)
         {
             const int item = static_cast<int>(row);
@@ -391,7 +391,7 @@ class PickerDialog final : public win32ui::DialogWindow
             const bool can_clear = !live_ && (count || options_.has_ideal);
             EnableWindow(list_, count != 0);
             EnableWindow(clear_, can_clear);
-            // a filtered list can open without the current ideal, ok must not clear it unasked
+            // filtered list can open without the current ideal, ok must not clear it unasked
             complete = selection_.has_processor || (can_clear && (cleared_ || !options_.has_ideal));
         }
         EnableWindow(ok_, complete);

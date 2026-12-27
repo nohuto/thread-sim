@@ -82,7 +82,6 @@ class ThreadTable
     void BeginRename(int thread);
     std::wstring ThreadIdsText() const;
     std::vector<int> ColumnWidthsDip() const;
-    // default widths without one for every column
     void SetColumnWidths(const std::vector<int>& widths_dip);
     int CheckBoxAt(POINT point) const;
     void RedrawCheckBoxes(const std::vector<uint32_t>& threads);
@@ -105,7 +104,7 @@ class ThreadTable
     std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>> others_;
     std::vector<int> view_;
     std::vector<int> other_view_;
-    bool others_moved_ = false; // other thread rows still index the replaced list
+    bool others_moved_ = false;
     std::shared_ptr<const std::vector<engine::OtherThreadSnapshot>> refreshed_others_;
     int sort_column_ = -1;
     bool sort_ascending_ = true;

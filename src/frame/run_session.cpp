@@ -100,7 +100,6 @@ bool RunSession::live() const
 
 bool RunSession::LivePolicyEditable(const std::vector<uint32_t>& selected) const
 {
-    // live changes use config order at start, independent of table sorting
     if (selected.empty() || !live())
     {
         return false;

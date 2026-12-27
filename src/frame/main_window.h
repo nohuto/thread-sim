@@ -164,7 +164,7 @@ class MainWindow final
     std::deque<MSG> deferred_;
 
     engine::RunConfig config_;
-    // keys follow config_ threads through reorders so earlier results stay with their thread
+    // parallel to config_.threads, earlier results stay with their thread after a reorder
     std::vector<uint64_t> thread_keys_;
     uint64_t next_thread_key_ = 1;
     engine::RunConfig saved_config_;

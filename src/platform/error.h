@@ -22,7 +22,7 @@ enum class ErrorDomain : uint8_t
     kHResult,
     kNtStatus,
     kCrt,
-    kValidation, // rejected input, code is unused
+    kValidation,
     kFormat,
     kInternal,
 };
@@ -42,7 +42,6 @@ struct Error
 };
 
 Error Win32Error(DWORD code, std::wstring_view operation);
-// call immediately after the failing API
 Error LastWin32Error(std::wstring_view operation);
 Error HResultError(HRESULT hr, std::wstring_view operation);
 Error NtStatusError(LONG status, std::wstring_view operation);

@@ -111,7 +111,7 @@ void DetailsWindow::OnCreate()
 void DetailsWindow::OnLayout(int width, int height)
 {
     const int margin = Px(win32ui::metrics::kDialogContentMargin);
-    // bottom margin leaves room for the size grip
+    // room for the size grip
     const int bottom = height - std::max(margin, win32ui::SystemMetricForDpi(SM_CYHSCROLL, dpi()));
     win32ui::Place(list_, margin, margin, std::max(0, width - 2 * margin), std::max(Px(60), bottom - margin));
     if (measured_font_ != fonts().ui())
@@ -236,7 +236,6 @@ void DetailsWindow::Show(const DetailsContent& content)
 void DetailsWindow::SetRows(win32ui::TextRows rows)
 {
     const bool refilled = win32ui::UpdateListRows(list_, &rows_, std::move(rows));
-    // keep the measured maxima on incremental updates so shorter values do not force a refit
     if (MeasureColumns(!refilled))
     {
         FitColumns();

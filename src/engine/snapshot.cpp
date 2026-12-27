@@ -41,7 +41,7 @@ constexpr StateName kThreadRunStates[] = {
 };
 static_assert(std::size(kThreadRunStates) == static_cast<size_t>(ThreadRunState::kFailed) + 1);
 
-// kernel thread state and wait reason names in value order
+// KTHREAD_STATE and KWAIT_REASON names in value order
 constexpr const wchar_t* kThreadStates[] = {L"Initialized", L"Ready", L"Running", L"Standby", L"Terminated", L"Waiting", L"Transition", L"DeferredReady", L"GateWaitObsolete", L"WaitingForProcessInSwap"};
 constexpr const wchar_t* kWaitReasons[] = {
     L"Executive",
@@ -89,7 +89,7 @@ constexpr const wchar_t* kWaitReasons[] = {
     L"WrRcu",
 };
 
-// new reasons append to the list, moving MaximumWaitReason
+// MaximumWaitReason by build, new reasons are appended
 uint32_t WaitReasonLimit(uint32_t build)
 {
     if (build >= 26100)

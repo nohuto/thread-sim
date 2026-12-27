@@ -77,7 +77,6 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     }
     else
     {
-        // without topology, affinities cannot be validated, keep the app open and report it
         environment.topology_warning = DescribeStatusError(L"Topology query failed", topology.error());
         environment.topology.source_label = L"unavailable";
     }
@@ -86,7 +85,7 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     MainWindow window(instance, std::move(environment));
     if (!window.Create(options, show_command))
     {
-        // a queued quit message from failed creation would close the error box unseen
+        // queued WM_QUIT of the failed creation would close the error box unseen
         MSG quit;
         PeekMessageW(&quit, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE);
         return Fail(L"The main window could not be created.");
@@ -97,7 +96,7 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     MSG message = {};
     for (;;)
     {
-        // peek can dispatch a sent message that runs a modal loop and leaves the queue empty
+        // PeekMessageW can dispatch a sent message whose modal loop defers messages
         if (!window.TakeDeferred(&message) && !PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) && !window.TakeDeferred(&message))
         {
 #if defined(THREAD_SIM_DEV)

@@ -26,7 +26,7 @@ void AddIssue(ValidationResult& out, int thread, Field field, std::wstring messa
 
 using CpuSetIndex = std::unordered_map<uint32_t, const platform::CpuSetInfo*>;
 
-// a process mask below its whole group pins every thread there, an explicit full group mask reads like the multigroup default
+// process mask below its group pins every thread there, an explicit full mask reads like the multigroup default
 bool RestrictedAffinity(const platform::ProcessSettings& process)
 {
     return process.affinity && process.affinity != process.system_affinity;
@@ -37,7 +37,6 @@ bool Contains(const platform::GroupAffinity& affinity, ProcessorNumber processor
     return processor.group == affinity.group && processor.number < 64 && (affinity.mask & (1ull << processor.number)) != 0;
 }
 
-// listing every distinct id could put thousands of entries in one message
 void AddCpuSetIssue(ValidationResult& out, int thread, const std::set<uint32_t>& ids, const wchar_t* reason, IssueSeverity severity)
 {
     if (ids.empty())

@@ -11,7 +11,7 @@
 namespace thread_sim::engine
 {
 
-// one writer, a reader retries while a write overlaps its reads
+// only one writer thread
 class WriteVersion
 {
   public:
@@ -67,7 +67,7 @@ class LatencyHistogram
     WriteVersion version_;
 };
 
-// system_delta covers all processors, the result is a share of one
+// system_delta covers all processors, result is the share of one
 std::optional<double> CpuPercent(uint64_t from, uint64_t to, uint64_t system_delta, uint32_t processors) noexcept;
 
 uint64_t MultiplyDivide(uint64_t value, uint64_t multiplier, uint64_t divisor) noexcept;
@@ -86,7 +86,6 @@ class PeriodSchedule
     int64_t Boundary(uint64_t period) const noexcept;
     int64_t WorkEnd(uint64_t period) const noexcept;
     uint64_t Containing(int64_t now) const noexcept;
-    // the first period with work left
     uint64_t Upcoming(int64_t now) const noexcept;
     PeriodDecision Next(int64_t now, uint64_t expected) const noexcept;
 

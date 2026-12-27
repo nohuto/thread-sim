@@ -21,7 +21,7 @@ namespace
 {
 
 constexpr wchar_t kFormat[] = L"thread-sim.ui-settings";
-// a four megabyte preset file can double in size when quotes and backslashes are escaped
+// preset name can fill its 4 MB file, escaping can double it
 constexpr size_t kMaxSettingsBytes = 9 * 1024 * 1024;
 constexpr size_t kMaxLastDirectory = 4096;
 constexpr int kMaxColumnWidthDip = 4000;
@@ -188,7 +188,7 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
 
 platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& settings)
 {
-    // a run document can arrive here while another instance is open
+    // another instance can have saved a run document here, dont overwrite it
     if (auto current = LoadUiSettings(path); !current)
     {
         return std::move(current).error();

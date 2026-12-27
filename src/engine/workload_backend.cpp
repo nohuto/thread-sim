@@ -70,7 +70,7 @@ struct Thread
     std::optional<uint64_t> last_cycles;
 };
 
-// changing the inherited boost flag also affects existing threads, save their individual flags for restoration
+// SetProcessPriorityBoost also changes existing threads, keep their own flags for Restore
 class ProcessBoost
 {
   public:
@@ -127,7 +127,7 @@ class ProcessBoost
                     win32ui::UniqueHandle handle(OpenThread(THREAD_QUERY_LIMITED_INFORMATION | THREAD_SET_LIMITED_INFORMATION, FALSE, thread.thread_id));
                     if (!handle)
                     {
-                        // threads that exited since the query need no restore
+                        // exited since the query
                         if (GetLastError() != ERROR_INVALID_PARAMETER)
                         {
                             Unread(platform::LastWin32Error(L"OpenThread (other thread)"));
@@ -140,7 +140,6 @@ class ProcessBoost
                         Unread(platform::LastWin32Error(L"GetThreadTimes (other thread)"));
                         continue;
                     }
-                    // recycled ids can belong to another process
                     if (win32ui::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
                     {
                         continue;
@@ -488,7 +487,7 @@ class Execution
             return fail(platform::CrtError(errno, L"_beginthreadex (thread)").WithContext(identity));
         }
         thread.handle.reset(reinterpret_cast<HANDLE>(created));
-        // clearing affinity needs the original group on single group systems, an empty mask blocks the clear
+        // empty mask blocks clearing the group affinity later
         if (!GetThreadGroupAffinity(thread.handle.get(), &thread.initial_affinity))
         {
             thread.initial_affinity = {};
@@ -899,7 +898,6 @@ class Execution
                     }
                 }
             }
-            // events carry no period number, use the time sampled after the wait
             if (signaled && woke >= boundary)
             {
                 thread.counters.wake.Record(static_cast<uint64_t>(win32ui::QpcClock::TicksToMicroseconds(woke - boundary)));
@@ -929,7 +927,7 @@ class Execution
             Fail(thread, platform::LastWin32Error(L"WaitForMultipleObjects (activity timer)"));
             return false;
         }
-        // a default timer can fire before the boundary, the thread then rests again
+        // default timers can fire before the boundary, the thread then rests again
         const int64_t woke = win32ui::QpcClock::Now();
         if (wait == WAIT_OBJECT_0 && woke >= boundary)
         {
@@ -1069,7 +1067,7 @@ class Execution
                 }
             }
             const int64_t window_start = win32ui::QpcClock::Now();
-            // the wait for the mutex can end in a later period, without rest that one is worked too
+            // mutex wait can end in a later period, without rest that one is worked too
             if (continuous)
             {
                 period = schedule.Containing(window_start);
@@ -1115,7 +1113,7 @@ class Execution
             }
             if (!realign)
             {
-                // for noncontinuous work a mutex wait can consume the whole work window
+                // mutex wait can consume the whole work window
                 if (!continuous && last_worked != period)
                 {
                     thread.counters.missed.fetch_add(1, std::memory_order_relaxed);
@@ -1139,7 +1137,7 @@ class Execution
         rate_tsc_ = __rdtsc();
     }
 
-    // cycles are tsc ticks measured against qpc for cpu time estimates, thread times miss short bursts
+    // thread cycles are tsc ticks, thread times miss short bursts
     void MeasureCycleRate()
     {
         const int64_t now = win32ui::QpcClock::Now();
@@ -1160,7 +1158,6 @@ class Execution
         const auto system = system_query_.Query(GetCurrentProcessId());
         const int64_t queried = win32ui::QpcClock::Now();
         MeasureCycleRate();
-        // join can keep the last live cpu values while both cycle totals are available
         const auto system_cycles = system ? system_query_.system_cycles() : std::nullopt;
         const bool advance = system_cycles && advance_interval && (!cpu_system_cycles_ || started - cpu_qpc_ >= win32ui::QpcClock::Frequency() / 20);
         const uint64_t system_delta = advance && cpu_system_cycles_ ? *system_cycles - *cpu_system_cycles_ : 0;

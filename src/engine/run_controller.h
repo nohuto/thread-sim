@@ -24,14 +24,14 @@ namespace thread_sim::engine
 class NotificationSink
 {
   public:
-    // engine threads call this, must be cheap, thread safe and nonblocking
+    // called on engine threads, must be thread safe and not block
     virtual bool NotifySnapshotReady() noexcept = 0;
 
   protected:
     ~NotificationSink() = default;
 };
 
-// single replaceable slot, a publish notifies again after a take or a failed notification
+// notifies again only after a take or a failed notification
 class SnapshotMailbox
 {
   public:
@@ -70,7 +70,6 @@ enum class ThreadRequest : uint8_t
     kStop,
 };
 
-// topology and environment captured at Start, shared with every snapshot
 struct RunPlan
 {
     uint64_t generation = 0;
@@ -89,7 +88,6 @@ struct ThreadPolicyRequest
     bool apply_group_affinity = false;
 };
 
-// shared by ui, coordinator and workers
 class RunContext
 {
   public:
@@ -151,7 +149,7 @@ class RunContext
     bool QueueThreadPolicy(ThreadPolicyRequest request);
     std::vector<ThreadPolicyRequest> TakeThreadPolicies(bool close);
     void RecordLiveChange(LiveChange change);
-    // setter runs under the log lock, so a change is either logged or made after the log closed, value is read after it to name what Windows applied
+    // apply runs under the log lock so no change escapes an open log, value is read after it to name what Windows applied
     platform::Status ApplyProcessChange(std::wstring setting, const std::function<std::wstring()>& value, const std::function<platform::Status()>& apply);
     platform::Status Initialize();
 
@@ -182,9 +180,8 @@ class RunContext
 class Backend
 {
   public:
-    // must not throw, destroyed on the coordinator after Run or in Start when no coordinator starts
     virtual ~Backend() = default;
-    // runs on the coordinator, honors stop promptly, joins every thread, ends completed or failed
+    // runs on the coordinator, has to honor stop, join every thread and publish a final state
     virtual void Run(RunContext& context) = 0;
 };
 

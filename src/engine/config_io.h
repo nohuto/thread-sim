@@ -25,7 +25,7 @@ struct TopologyFingerprint
 {
     std::vector<uint64_t> group_masks;
     uint32_t cpu_set_count = 0;
-    uint64_t cpu_set_hash = 0; // id, group and logical processor of each CPU Set in enumeration order
+    uint64_t cpu_set_hash = 0;
 
     bool operator==(const TopologyFingerprint&) const = default;
 };

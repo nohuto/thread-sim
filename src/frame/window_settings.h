@@ -30,13 +30,12 @@ struct UiSettings
     bool show_toolbar = true;
     bool show_status_bar = true;
     bool auto_check_updates = false;
-    // read from the folder next to the exe of a portable copy
+    // only counts in the settings file next to the exe
     bool data_next_to_exe = true;
 };
 
 platform::Result<UiSettings> LoadUiSettings(const std::wstring& path);
 platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& settings);
-// portable is the folder next to the exe, empty for an installed copy
 std::wstring FindDataDirectory(const std::wstring& portable);
 platform::Status SaveDataChoice(const std::wstring& portable, bool next_to_exe);
 

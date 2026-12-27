@@ -660,7 +660,7 @@ platform::Result<std::optional<platform::Error>> ExportResults(const std::wstrin
             return std::optional<platform::Error>();
         }
         status = platform::Win32Error(moved, L"Write file").WithContext(json_path);
-        // a reader sharing delete can keep the name occupied until its handle closes
+        // rename before the delete, a deleted csv can keep its name until a reader closes it
         if (!rename_csv(staged))
         {
             staged = win32ui::JoinPath(folder, win32ui::RandomFileSuffix(L".tmp"));

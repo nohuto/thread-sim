@@ -69,7 +69,6 @@ enum class ActivityLevel : uint8_t
     kCustom,
 };
 
-// periods count from the run origin, a delayed thread starts in the period of its release
 struct ActivityConfig
 {
     uint32_t work_percent = 100;
@@ -89,12 +88,11 @@ struct SchedulingConfig
     bool operator==(const SchedulingConfig&) const = default;
 };
 
-// ideal processor preference is independent of group affinity and CPU Sets
 struct ThreadAffinityConfig
 {
     AffinityMode mode = AffinityMode::kDefault;
     platform::GroupAffinity group_affinity;
-    std::vector<uint32_t> selected_cpu_set_ids; // opaque IDs from GetSystemCpuSetInformation
+    std::vector<uint32_t> selected_cpu_set_ids;
     bool ideal_processor_enabled = false;
     ProcessorNumber ideal_processor;
 
@@ -169,7 +167,7 @@ inline constexpr Names<ActivityLevel> kActivityLevelNames[] = {
     {ActivityLevel::kCustom, L"custom", L"Custom"},
 };
 
-// every table lists all values of its enum
+// every table needs all values of its enum, the find is unchecked
 template <typename Enum, size_t N>
 const wchar_t* KeyOf(const Names<Enum> (&table)[N], Enum value)
 {

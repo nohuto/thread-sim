@@ -43,7 +43,6 @@ void SnapshotMailbox::Publish(std::shared_ptr<const RunSnapshot> snapshot)
         std::lock_guard sink_lock(sink_mutex_);
         if (!sink_ || !sink_->NotifySnapshotReady())
         {
-            // consumer polling recovers lost notifications during a run
             pending_.store(false, std::memory_order_release);
         }
     }
@@ -57,7 +56,7 @@ void SnapshotMailbox::DisconnectSink()
 
 std::shared_ptr<const RunSnapshot> SnapshotMailbox::Take()
 {
-    // clear before reading so the next publish can request a notification
+    // clear before reading, a publish in between has to notify again
     pending_.store(false, std::memory_order_release);
     std::lock_guard lock(mutex_);
     return latest_;
@@ -298,7 +297,7 @@ struct RunController::CoordinatorState
     RunPlan plan;
     std::unique_ptr<Backend> backend;
     RunContext context;
-    // first side to let go sets it, the second deletes, the controller lets go only after the stop timeout
+    // first side to let go sets it, the second deletes
     std::atomic<bool> released{false};
 };
 
@@ -364,7 +363,7 @@ platform::Status RunController::Start(const RunConfig& config, const platform::T
     generation_ = plan.generation;
     state_ = std::move(state);
 
-    // publish before coordinator creation to fix sequence order without suspending it
+    // publish before the coordinator starts, it continues the sequence
     RunSnapshot starting;
     starting.state = RunState::kStarting;
     starting.run_id = plan.run_id;
@@ -411,7 +410,7 @@ void RunController::Coordinate(CoordinatorState& state)
     catch (...)
     {
     }
-    // destroy on the coordinator so backend destructor joins cannot block the ui
+    // destroy here, joins in the backend destructor would block the ui
     state.backend.reset();
     if (!state.context.published_final())
     {

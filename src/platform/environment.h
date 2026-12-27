@@ -22,7 +22,7 @@ struct Environment
     uint32_t process_id = 0;
     std::optional<uint32_t> priority_class;
     std::optional<bool> on_ac_power;
-    std::optional<bool> hypervisor_present_cpuid; // CPUID hypervisor present bit, also set under VBS
+    std::optional<bool> hypervisor_present_cpuid; // also set under VBS
     std::optional<uint64_t> process_affinity_mask;
     std::optional<uint64_t> system_affinity_mask;
     std::optional<uint16_t> process_group_count;

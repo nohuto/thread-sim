@@ -79,7 +79,6 @@ std::wstring ProcessorText(const std::optional<platform::ProcessorNumber>& id, b
     return sort_key ? std::to_wstring(id->group * 256u + id->number) : platform::DescribeProcessor(*id);
 }
 
-// the padded mask keeps numeric order as text
 std::wstring AffinitySortKey(const platform::GroupAffinity& affinity)
 {
     return std::to_wstring(affinity.group) + L", " + win32ui::FormatHex(affinity.mask, 16);
@@ -151,7 +150,7 @@ std::vector<int> ThreadTable::ColumnWidthsDip() const
     std::vector<int> widths;
     for (const win32ui::ListColumn& column : win32ui::ListColumns(list_))
     {
-        // a default stays one with the font of the next start
+        // untouched default is saved as the spec width, the measured one depends on the font
         const int width = column.width_dip == column.default_width_dip ? kColumns[widths.size()].width_dip : column.width_dip;
         widths.push_back(column.visible ? width : 0);
     }
@@ -170,7 +169,6 @@ void ThreadTable::SetColumnWidths(const std::vector<int>& widths_dip)
         column.default_width_dip = spec.width_dip;
         if (static_cast<TableColumn>(index) == TableColumn::kActivity)
         {
-            // sample percentages to leave room for timer kinds in wide fonts
             for (const uint32_t work : {25u, 50u, 75u, 99u})
             {
                 const engine::ActivityConfig longest = {work, 10000, engine::WaitableTimerKind::kHighResolution};
@@ -225,7 +223,7 @@ void ThreadTable::SetOtherThreads(std::shared_ptr<const std::vector<engine::Othe
 
 void ThreadTable::RefreshAll(bool others_only)
 {
-    // the rows still stand for the other threads of the last refresh
+    // rows still stand for the other threads of the last refresh
     const auto key_at = [this](int row) -> int64_t {
         const size_t index = static_cast<size_t>(row) - view_.size();
         const bool other = static_cast<size_t>(row) >= view_.size() && index < other_view_.size() && refreshed_others_;
@@ -331,7 +329,7 @@ const engine::OtherThreadSnapshot* ThreadTable::OtherAt(int row) const
         return nullptr;
     }
     const size_t index = static_cast<size_t>(row) - view_.size();
-    // rows may point past a shortened thread list until refresh
+    // rows can point past a shortened list until the refresh
     if (index >= other_view_.size() || static_cast<size_t>(other_view_[index]) >= others_->size())
     {
         return nullptr;
@@ -354,7 +352,6 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
     const engine::ThreadConfig& config = config_->threads[static_cast<size_t>(thread)];
     const engine::ThreadSnapshot* observed = snapshot_ ? &snapshot_->threads[static_cast<size_t>(thread)] : nullptr;
     const engine::ThreadSample* sample = observed && observed->sample ? &*observed->sample : nullptr;
-    // during a run the settings columns of started threads show what Windows reports, the requested values are in Details
     const engine::AppliedSettings* applied = observed && !engine::IsTerminal(snapshot_->state) && observed->thread_id ? &observed->applied : nullptr;
     const auto sample_text = [&](int64_t value) { return sort_key ? std::to_wstring(value) : DescribeSampleValue(*sample, value); };
     switch (column)
@@ -577,7 +574,7 @@ void ThreadTable::FinishRename()
 {
     if (const HWND edit = ListView_GetEditControl(hwnd()))
     {
-        // enter keeps the text, losing the focus would answer WM_QUERYENDSESSION with 0
+        // losing the focus instead would answer WM_QUERYENDSESSION with 0
         SendMessageW(edit, WM_KEYDOWN, VK_RETURN, 0);
     }
 }

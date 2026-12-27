@@ -32,7 +32,6 @@ enum class RunState : uint8_t
     kFailed,
 };
 
-// app thread lifecycle, separate from kernel thread state
 enum class ThreadRunState : uint8_t
 {
     kPending = 0,
@@ -50,7 +49,7 @@ struct ThreadSample
 {
     int64_t sample_qpc = 0;
     std::optional<uint32_t> thread_state;
-    std::optional<uint32_t> wait_reason; // kept only while waiting
+    std::optional<uint32_t> wait_reason;
     std::optional<int32_t> base_priority;
     std::optional<int32_t> current_priority;
     std::optional<uint32_t> context_switches;
@@ -103,14 +102,12 @@ struct ThreadSnapshot
     ThreadRunState state = ThreadRunState::kPending;
     std::optional<ThreadSample> sample;
     AppliedSettings applied;
-    // share of all processor cycles in the last interval, 100 is one busy logical processor
     std::optional<double> cpu_percent_one_logical_processor;
     std::optional<uint64_t> user_time_100ns;
     std::optional<uint64_t> kernel_time_100ns;
     std::optional<uint64_t> cycles_total;
     std::optional<uint64_t> cycles_delta;
     std::optional<uint64_t> work_batches;
-    // missed periods, overruns and wake lateness apply only below 100 percent activity
     std::optional<uint32_t> missed_periods;
     std::optional<uint32_t> overruns;
     std::optional<LatencySummary> wake_lateness;
@@ -167,14 +164,13 @@ struct RunSnapshot
     uint32_t sample_interval_ms = 0;
     std::optional<int64_t> last_sample_interval_us;
     int64_t qpc_frequency = 0;
-    // thread cycles per second measured against qpc, only for cpu time estimates
     std::optional<double> cycle_counter_hz;
     bool coordinator_time_critical = false;
     int64_t origin_qpc = 0;
     int64_t end_qpc = 0;
     std::optional<platform::Error> failure;
     std::vector<ThreadSnapshot> threads;
-    // unset until sampled, a failed system query keeps the last list
+    // failed query keeps the last list
     std::optional<std::vector<OtherThreadSnapshot>> other_threads;
     std::optional<platform::Error> other_threads_error;
     std::shared_ptr<const std::vector<LiveChange>> live_changes;

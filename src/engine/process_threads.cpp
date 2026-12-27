@@ -27,7 +27,6 @@ std::wstring StartName(uintptr_t address)
     {
         return {};
     }
-    // keep the module loaded during the path lookup
     win32ui::UniqueNative<HMODULE, FreeLibrary> module;
     if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(address), module.put()))
     {
@@ -115,7 +114,6 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(s
                 result.push_back(std::move(snapshot));
                 continue;
             }
-            // recycled ids can belong to another process
             if (win32ui::FileTimeTicks(created) != static_cast<uint64_t>(thread.create_time))
             {
                 cache_.erase(found);
@@ -123,7 +121,6 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(s
             }
             found->create_time = thread.create_time;
         }
-        // exited threads can return the same code as running threads
         const DWORD wait = WaitForSingleObject(found->handle.get(), 0);
         if (wait == WAIT_OBJECT_0)
         {
@@ -148,7 +145,7 @@ std::vector<OtherThreadSnapshot> ProcessThreadSampler::SampleFromSystemThreads(s
 
 void ProcessThreadSampler::ReadName(CachedThread& cached, OtherThreadSnapshot& snapshot, int64_t now)
 {
-    // only kernelbase exports the thread description function on windows 10 version 1607
+    // windows 10 1607 exports GetThreadDescription only from kernelbase
     static const auto get_description = win32ui::ImportProc<HRESULT(WINAPI*)(HANDLE, PWSTR*)>(L"kernelbase.dll", "GetThreadDescription");
     if (get_description && (!cached.description_qpc || now - *cached.description_qpc >= 3 * win32ui::QpcClock::Frequency()))
     {

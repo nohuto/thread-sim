@@ -16,7 +16,7 @@ namespace thread_sim::engine
 
 void ReadSystemThread(const platform::SystemThread& thread, ThreadSample* sample);
 
-// the query passed in must be the one that listed the threads, its system cycles are the cpu denominator
+// query has to be the one that listed the threads, its system cycles are the cpu denominator
 class ProcessThreadSampler
 {
   public:

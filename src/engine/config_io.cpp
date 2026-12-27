@@ -202,7 +202,6 @@ class ConfigParser
         {
             return false;
         }
-        // even small files can contain thousands of unknown keys
         if (unknown == 1)
         {
             loaded_.warnings.push_back(L"Ignored unknown key \"" + first_unknown + L"\" in " + where + L".");

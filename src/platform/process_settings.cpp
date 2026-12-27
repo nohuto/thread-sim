@@ -11,7 +11,7 @@ namespace thread_sim::platform
 Result<ProcessSettings> QueryProcessSettings()
 {
     ProcessSettings settings;
-    // current process pseudo handle reports affinity in the calling primary group
+    // GetProcessAffinityMask on the pseudo handle reports the primary group of the calling thread
     GROUP_AFFINITY group{};
     if (!GetThreadGroupAffinity(GetCurrentThread(), &group))
     {
@@ -40,7 +40,7 @@ Status SetProcessPriorityClassValue(DWORD requested, Result<DWORD>* applied)
     {
         return LastWin32Error(L"SetPriorityClass");
     }
-    // without SeIncreaseBasePriorityPrivilege, Windows applies High for Realtime and still succeeds
+    // without SeIncreaseBasePriorityPrivilege Realtime becomes High and the call still succeeds
     if (const DWORD readback = GetPriorityClass(GetCurrentProcess()))
     {
         *applied = readback;

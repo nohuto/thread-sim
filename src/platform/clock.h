@@ -8,7 +8,6 @@
 namespace thread_sim::platform
 {
 
-// cycle to time conversion requires a time stamp counter invariant across frequency and power states
 inline bool InvariantTimeStampCounter() noexcept
 {
     static const bool invariant = [] {

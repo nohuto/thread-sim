@@ -84,7 +84,7 @@ void MainWindow::RequestClose()
 
 void MainWindow::FinishClose()
 {
-    // the end of a run can get here twice, the setup ends the session before it closes the app
+    // one run end can get here twice, the setup ends the session before it closes the app
     if (updates_.SetupRunning() && !end_session_pending_)
     {
         return;

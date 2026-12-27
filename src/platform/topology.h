@@ -95,9 +95,9 @@ struct Topology
     std::vector<CoreInfo> cores;
     std::vector<CacheInfo> caches;
     std::vector<NumaNodeInfo> numa_nodes;
-    std::vector<CpuSetInfo> cpu_sets; // empty when the CPU Set API is unavailable or failed
+    std::vector<CpuSetInfo> cpu_sets;
     bool cpu_sets_known = false;
-    std::vector<uint32_t> process_default_cpu_set_ids; // empty and known means no process default restriction
+    std::vector<uint32_t> process_default_cpu_set_ids;
     bool process_default_cpu_set_ids_known = false;
     std::wstring source_label;
 

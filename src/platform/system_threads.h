@@ -56,7 +56,7 @@ class SystemThreadQuery
         return process_;
     }
 
-    // only differences between queries are cpu time, the first query counts the lifetime cycles of every process
+    // only differences between queries are cpu time, the first one counts lifetime cycles
     std::optional<uint64_t> system_cycles() const noexcept
     {
         return system_cycles_;

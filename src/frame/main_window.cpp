@@ -152,7 +152,7 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
     }
 #endif
     const DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
-    // set mode before creating windows for dark popup menus and scroll bars
+    // before any window, else popup menus and scroll bars stay light
     const win32ui::ThemePresetResult preset_problem = win32ui::SetThemeMode(settings_.theme, PresetPath(), &settings_.theme_preset);
     CreateWindowExW(WS_EX_CONTROLPARENT, kMainWindowClass, L"ThreadSim", style, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, GetModuleHandleW(nullptr), this);
     if (!hwnd_)
@@ -311,9 +311,9 @@ bool MainWindow::FilterInput(HWND target, UINT message, WPARAM wparam, LPARAM lp
 
 void MainWindow::CancelModal()
 {
-    // a dialog control can own the tracking menu on this thread
+    // open menu can belong to a dialog control
     EndMenu();
-    // only the popup trackers contribute a menu scope
+    // popup menu counts as a modal scope, the menu bar does not
     if (win32ui::ModalDepth() <= (popup_menu_ ? 1 : 0))
     {
         return;
@@ -420,7 +420,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
     case WM_COMMAND:
         {
-            // only menus, buttons and shortcuts, the rename box reports its changes here too
+            // rename box reports its changes here too
             if (HIWORD(wparam) > 1)
             {
                 return 0;
@@ -501,7 +501,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         {
         case kPollTimer:
             OnSnapshotReady();
-            // if polling starts it can also reap on shutdown when the reap timer fails
+            // keep polling while closing, it also reaps when the reap timer fails
             if (!run_.controller().busy() && !close_pending_)
             {
                 KillTimer(hwnd_, kPollTimer);
@@ -841,7 +841,6 @@ void MainWindow::UpdateStatus()
                 process_cpu = L", CPU " + win32ui::FormatFixed(*snapshot->process->cpu_percent_one_logical_processor / processors, 1) + L" %";
             }
         }
-        // waker setup can fail after timing starts
         else if (engine::IsTerminal(snapshot->state) && snapshot->elapsed_us > 0)
         {
             state += L" after " + elapsed + L" s";
@@ -1291,7 +1290,7 @@ void MainWindow::StartRun()
     table_.SetSnapshot(nullptr);
     table_.RefreshVisible();
     UpdateDetails();
-    // mailbox keeps the newest snapshot if notification is lost
+    // covers a lost notification, the mailbox keeps the newest snapshot
     SetTimer(hwnd_, kPollTimer, 250, nullptr);
     // pauses idle sampling, its handles and cpu history would span the run
     SampleOtherThreads();
@@ -1365,7 +1364,7 @@ void MainWindow::OnRunFinished()
     if (!close_pending_ && run_.snapshot()->state == engine::RunState::kFailed && run_.snapshot()->failure)
     {
         SetStatusMessage(DescribeStatusError(L"Run failed", *run_.snapshot()->failure));
-        // avoid running a modal loop while applying the snapshot
+        // no modal loop while the snapshot is applied
         const auto generation = static_cast<LPARAM>(run_.generation());
         if (!PostMessageW(hwnd_, kRunFailedMessage, 0, generation))
         {
@@ -1399,7 +1398,6 @@ void MainWindow::AddThread(const std::vector<uint32_t>& selected, bool duplicate
                 --keep;
             }
             thread.name = stem.substr(0, keep) + suffix;
-            // validation compares trimmed names
             const std::wstring trimmed = win32ui::TrimWhitespace(thread.name);
             taken = std::ranges::any_of(config_.threads, [&](const engine::ThreadConfig& other) { return win32ui::TrimWhitespace(other.name) == trimmed; });
         }
@@ -1482,7 +1480,6 @@ std::wstring MainWindow::ToolTipText(int command) const
 
 void MainWindow::ShowDurationMenu(const RECT& button)
 {
-    // menu bar owns the popup
     const int command = win32ui::TrackDropdownMenu(menu_.duration_menu(), button, hwnd_);
     if (command && hwnd_)
     {
@@ -1616,7 +1613,7 @@ void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int c
     initial.group = current.group_affinity.group;
     initial.mask = current.mode == engine::AffinityMode::kGroupAffinity ? current.group_affinity.mask : 0;
     initial.selected_cpu_set_ids = current.mode == engine::AffinityMode::kCpuSets ? current.selected_cpu_set_ids : std::vector<uint32_t>{};
-    // the picker would preserve unlisted cpu set ids
+    // picker keeps ids it does not list
     std::erase_if(initial.selected_cpu_set_ids, [this](uint32_t id) { return environment_.topology.FindCpuSet(id) == nullptr; });
     initial.processor = current.ideal_processor;
     initial.has_processor = current.ideal_processor_enabled;
@@ -1711,7 +1708,7 @@ void MainWindow::FocusFirstIssue()
     {
         return;
     }
-    // a selection notification can finish a rename and replace the issues
+    // selecting can finish a rename and replace the issues
     const int thread = entry->thread;
     const engine::Field field = entry->field;
     if (thread < 0)
@@ -1730,7 +1727,6 @@ void MainWindow::FocusFirstIssue()
     }
     table_.SelectThread(thread, true);
     OnSelectionChanged();
-    // during a run only active threads take changes
     if (!ThreadPolicyEditable(table_.SelectedThreads()))
     {
         return;
@@ -1826,7 +1822,7 @@ void MainWindow::EditProcessPlacement(int command)
             return;
         }
         const uint64_t mask = picked->mask ? picked->mask : current->system_affinity;
-        // with the full mask already read the default multigroup state stays untouched
+        // setting the full mask again would end the default multigroup state
         if (mask == current->affinity)
         {
             return;
@@ -1911,7 +1907,6 @@ void MainWindow::SampleOtherThreads()
     {
         KillTimer(hwnd_, kOtherThreadsTimer);
         other_threads_interval_ms_ = 0;
-        // cached handles keep exited thread objects alive
         other_sampler_ = {};
         return;
     }
@@ -1985,7 +1980,7 @@ void MainWindow::SaveSettings(bool report_failure)
         return;
     }
     bool maximized = false;
-    // session end can arrive during a startup dialog before the frame is shown
+    // session can end during a startup dialog before the window is shown
     if (IsWindowVisible(hwnd_) && win32ui::CaptureNormalRect(hwnd_, &settings_.window, &maximized))
     {
         settings_.has_window = true;

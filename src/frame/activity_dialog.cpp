@@ -126,7 +126,7 @@ class ActivityDialog final : public win32ui::DialogWindow
         case IDOK:
             if (code == BN_CLICKED)
             {
-                // enter leaves focus in the field, so clamp here too
+                // enter sends IDOK without EN_KILLFOCUS
                 OnCommand(IDC_ACTIVITY_WORK_EDIT, EN_KILLFOCUS, work_);
                 OnCommand(IDC_ACTIVITY_PERIOD_EDIT, EN_KILLFOCUS, period_);
                 OnCommand(IDC_ACTIVITY_DELAY_EDIT, EN_KILLFOCUS, delay_);

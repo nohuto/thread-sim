@@ -87,7 +87,7 @@ bool MainWindow::CreateChildren()
     children_ready_ = true;
     ShowBars();
     ApplyTheme();
-    // the default widths are measured with the font
+    // after ApplyTheme, default widths are measured with its font
     table_.SetColumnWidths(settings_.column_widths_dip);
     run_.SetPostTarget(hwnd_);
 
@@ -144,7 +144,6 @@ void MainWindow::Layout()
     GetClientRect(hwnd_, &client);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
-    // batch toolbar and table moves for a single repaint
     const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
     const int toolbar_height = settings_.show_toolbar ? win32ui::ToolbarHeight(toolbar_) : 0;
     SetWindowPos(toolbar_, nullptr, 0, 0, width, toolbar_height, flags);
