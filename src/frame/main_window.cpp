@@ -1996,7 +1996,16 @@ void MainWindow::SaveSettings(bool report_failure)
     {
         settings_.column_widths_dip = table_.ColumnWidthsDip();
     }
-    const platform::Status status = SaveUiSettings(win32ui::JoinPath(environment_.data_dir, kSettingsFile), settings_);
+    const std::wstring path = win32ui::JoinPath(environment_.data_dir, kSettingsFile);
+    if (DataNextToExe())
+    {
+        // another window can have switched the data folder
+        if (const auto saved = LoadUiSettings(path))
+        {
+            settings_.data_next_to_exe = saved.value().data_next_to_exe;
+        }
+    }
+    const platform::Status status = SaveUiSettings(path, settings_);
     if (!status && report_failure)
     {
         ShowError(hwnd_, L"Save settings", L"The settings could not be saved.", status.error());
