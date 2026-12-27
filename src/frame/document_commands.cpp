@@ -124,7 +124,8 @@ void MainWindow::AskSwitchData()
 {
     win32ui::MessageSpec spec;
     spec.title = L"Data folder";
-    spec.message = L"Restart ThreadSim with the data in this folder? Nothing is copied.\n" + (DataNextToExe() ? platform::DefaultDataDirectory() : environment_.portable_dir);
+    spec.message = L"Restart ThreadSim with the data in this folder? Nothing is copied.";
+    spec.details = DataNextToExe() ? platform::DefaultDataDirectory() : environment_.portable_dir;
     spec.buttons = {{IDYES, L"Restart"}, {IDCANCEL, L"Cancel"}};
     spec.default_id = IDYES;
     spec.cancel_id = IDCANCEL;
