@@ -9,11 +9,14 @@
 #include "engine/snapshot.h"
 #include "frame/window_detail.h"
 #include "platform/error.h"
+#include "platform/file_io.h"
 #include "ui/dialog.h"
 
 #include <win32ui/dialog/file_dialog.h>
 #include <win32ui/dialog/message_dialog.h>
 #include <win32ui/system/paths.h>
+#include <win32ui/system/process_launch.h>
+#include <win32ui/system/strings.h>
 
 namespace thread_sim::frame
 {
@@ -62,6 +65,7 @@ void MainWindow::RequestClose()
     if (!close_pending_ && !ConfirmDiscard())
     {
         updates_.DropSetup();
+        switch_data_ = false;
         return;
     }
     if (run_.controller().busy())
@@ -86,6 +90,13 @@ void MainWindow::FinishClose()
         return;
     }
     SaveSettings();
+    if (switch_data_ && !SwitchDataDirectory())
+    {
+        switch_data_ = close_pending_ = false;
+        UpdateCommandStates();
+        UpdateStatus();
+        return;
+    }
     if (updates_.SetupPending())
     {
         close_pending_ = updates_.StartSetup();
@@ -102,6 +113,40 @@ void MainWindow::FinishClose()
         }
     }
     DestroyWindow(hwnd_);
+}
+
+bool MainWindow::DataNextToExe() const
+{
+    return win32ui::EqualsInsensitive(environment_.data_dir, environment_.portable_dir);
+}
+
+void MainWindow::AskSwitchData()
+{
+    win32ui::MessageSpec spec;
+    spec.title = L"Data folder";
+    spec.message = L"Restart ThreadSim with the data in this folder? Nothing is copied.\n" + (DataNextToExe() ? platform::DefaultDataDirectory() : environment_.portable_dir);
+    spec.buttons = {{IDYES, L"Restart"}, {IDCANCEL, L"Cancel"}};
+    spec.default_id = IDYES;
+    spec.cancel_id = IDCANCEL;
+    if (win32ui::ShowMessage(hwnd_, spec) == IDYES && hwnd_)
+    {
+        switch_data_ = PostMessageW(hwnd_, WM_CLOSE, 0, 0) != FALSE;
+    }
+}
+
+bool MainWindow::SwitchDataDirectory()
+{
+    if (const platform::Status saved = SaveDataChoice(environment_.portable_dir, !DataNextToExe()); !saved)
+    {
+        ShowError(hwnd_, L"Data folder", L"The data folder could not be used.", saved.error());
+        return false;
+    }
+    const DWORD error = win32ui::LaunchProcess(hwnd_, win32ui::ModulePath().c_str(), L"");
+    if (error != ERROR_SUCCESS)
+    {
+        ShowError(hwnd_, L"Data folder", L"ThreadSim could not be restarted.", platform::Win32Error(error, L"Start process"));
+    }
+    return error == ERROR_SUCCESS;
 }
 
 void MainWindow::NewDocument()

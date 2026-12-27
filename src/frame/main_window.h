@@ -51,6 +51,8 @@ struct ApplicationEnvironment
 {
     platform::Topology topology;
     std::wstring data_dir;
+    // empty for an installed copy
+    std::wstring portable_dir;
     std::wstring topology_warning;
 };
 
@@ -102,6 +104,9 @@ class MainWindow final
     void OnRunFinished();
     void StartRun();
     void RequestClose();
+    bool DataNextToExe() const;
+    void AskSwitchData();
+    bool SwitchDataDirectory();
     void FinishClose();
     bool ConfirmDiscard();
     bool CheckDocumentPath(const std::wstring& path) const;
@@ -171,6 +176,7 @@ class MainWindow final
     win32ui::UpdateChecker updates_;
     bool close_retry_ = false;
     bool close_pending_ = false;
+    bool switch_data_ = false;
     bool end_session_pending_ = false;
     bool children_ready_ = false;
     bool other_sampling_paused_ = false;

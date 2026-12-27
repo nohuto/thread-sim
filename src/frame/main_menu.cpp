@@ -103,7 +103,7 @@ HMENU BuildPriorityMenu()
     return menu;
 }
 
-DWORD MainMenu::Build(HWND window)
+DWORD MainMenu::Build(HWND window, bool portable)
 {
     HMENU bar = CreateMenu();
     HMENU file = CreatePopupMenu();
@@ -114,6 +114,11 @@ DWORD MainMenu::Build(HWND window)
     Separator(file);
     Append(file, cmd::kFileExport, L"&Export results...");
     Separator(file);
+    if (portable)
+    {
+        Append(file, cmd::kFilePortableData, L"Store &data next to ThreadSim");
+        Separator(file);
+    }
     Append(file, cmd::kFileExit, L"E&xit");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
 

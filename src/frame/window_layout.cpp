@@ -59,7 +59,7 @@ LRESULT CALLBACK MainWindow::TableProc(HWND hwnd, UINT message, WPARAM wparam, L
 
 bool MainWindow::CreateChildren()
 {
-    if (menu_.Build(hwnd_) != ERROR_SUCCESS)
+    if (menu_.Build(hwnd_, !environment_.portable_dir.empty()) != ERROR_SUCCESS)
     {
         return false;
     }

@@ -6,6 +6,7 @@
 #include "frame/formatting.h"
 #include "frame/main_window.h"
 #include "frame/processor_picker.h"
+#include "frame/window_settings.h"
 #include "platform/file_io.h"
 #include "resource.h"
 
@@ -13,6 +14,7 @@
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/system/app_runtime.h>
 #include <win32ui/system/paths.h>
+#include <win32ui/system/update_checker.h>
 #include <win32ui/system/worker.h>
 #include <win32ui/window_metrics.h>
 
@@ -40,7 +42,8 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     }
 
     ApplicationEnvironment environment;
-    environment.data_dir = options.data_dir.empty() ? platform::DefaultDataDirectory() : options.data_dir;
+    environment.portable_dir = win32ui::PortableDataDirectory(platform::kUninstallKey);
+    environment.data_dir = options.data_dir.empty() ? FindDataDirectory(environment.portable_dir) : options.data_dir;
     if (!environment.data_dir.empty())
     {
         if (const DWORD code = win32ui::EnsureDirectory(environment.data_dir.c_str()); code != ERROR_SUCCESS)

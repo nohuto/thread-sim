@@ -23,6 +23,7 @@ inline constexpr int kFileSave = 40003;
 inline constexpr int kFileSaveAs = 40004;
 inline constexpr int kFileExport = 40005;
 inline constexpr int kFileExit = 40006;
+inline constexpr int kFilePortableData = 40007;
 
 inline constexpr int kEditCopy = 40101;
 inline constexpr int kEditCopyIds = 40102;

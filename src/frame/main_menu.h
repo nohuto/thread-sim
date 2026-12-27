@@ -27,7 +27,7 @@ std::wstring CustomValueMenuText(std::wstring_view value);
 class MainMenu
 {
   public:
-    DWORD Build(HWND window);
+    DWORD Build(HWND window, bool portable);
 
     const win32ui::ShortcutTable& shortcuts() const noexcept
     {

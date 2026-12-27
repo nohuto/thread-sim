@@ -18,4 +18,6 @@ Result<std::wstring> ReadUtf8File(const std::wstring& path, uint64_t max_bytes =
 Status WriteUtf8FileAtomic(const std::wstring& path, std::wstring_view text, bool bom = false);
 std::wstring DefaultDataDirectory();
 
+inline constexpr wchar_t kUninstallKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\54994e2f-467a-4dcc-95ad-567b14d3bda6_is1";
+
 } // namespace thread_sim::platform

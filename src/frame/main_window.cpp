@@ -15,6 +15,7 @@
 #include "frame/window_detail.h"
 #include "platform/environment.h"
 #include "platform/error.h"
+#include "platform/file_io.h"
 #include "platform/process_settings.h"
 #include "resource.h"
 #include "ui/dialog.h"
@@ -58,7 +59,6 @@ namespace
 
 constexpr wchar_t kMainWindowClass[] = L"thread-sim.MainWindow";
 constexpr wchar_t kCopyFailed[] = L"Could not copy to the clipboard";
-constexpr wchar_t kSettingsFile[] = L"settings.json";
 constexpr wchar_t kPresetFile[] = L"theme_presets.rktheme";
 
 } // namespace
@@ -163,7 +163,7 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
                                .app = L"ThreadSim",
                                .repository = L"nohuto/thread-sim",
                                .version = THREAD_SIM_VERSION_TEXT,
-                               .uninstall_key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\54994e2f-467a-4dcc-95ad-567b14d3bda6_is1",
+                               .uninstall_key = platform::kUninstallKey,
                                .message = kUpdateMessage,
                                .status = [this](const std::wstring& text) { SetStatusMessage(text); },
                                .setup_arguments = [] { return std::wstring(L"/RELAUNCH=1"); },
@@ -790,6 +790,8 @@ bool MainWindow::CommandChecked(int id, const std::vector<uint32_t>& selected) c
         return settings_.show_toolbar;
     case cmd::kViewStatusBar:
         return settings_.show_status_bar;
+    case cmd::kFilePortableData:
+        return DataNextToExe();
     case cmd::kHelpAutoCheckUpdates:
         return settings_.auto_check_updates;
     default:
@@ -1080,6 +1082,9 @@ void MainWindow::OnCommand(int id)
         break;
     case cmd::kFileExport:
         ExportResults();
+        break;
+    case cmd::kFilePortableData:
+        AskSwitchData();
         break;
     case cmd::kFileExit:
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);

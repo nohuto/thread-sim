@@ -7,6 +7,8 @@
 
 #include <win32ui/json/reader.h>
 #include <win32ui/json/writer.h>
+#include <win32ui/system/file_io.h>
+#include <win32ui/system/paths.h>
 
 #include <algorithm>
 #include <set>
@@ -147,6 +149,10 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         {
             return reader.Bool(&settings.auto_check_updates);
         }
+        if (key == L"data_next_to_exe")
+        {
+            return reader.Bool(&settings.data_next_to_exe);
+        }
         if (key == L"column_widths_dip")
         {
             return reader.Array([&] {
@@ -215,8 +221,35 @@ platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& sett
     writer.Bool(L"show_toolbar", settings.show_toolbar);
     writer.Bool(L"show_status_bar", settings.show_status_bar);
     writer.Bool(L"auto_check_updates", settings.auto_check_updates);
+    writer.Bool(L"data_next_to_exe", settings.data_next_to_exe);
     writer.End();
     return platform::WriteUtf8FileAtomic(path, writer.Take());
+}
+
+std::wstring FindDataDirectory(const std::wstring& portable)
+{
+    if (!portable.empty())
+    {
+        const auto settings = LoadUiSettings(win32ui::JoinPath(portable, kSettingsFile));
+        if ((!settings || settings.value().data_next_to_exe) && win32ui::IsWritableDirectory(portable.c_str()))
+        {
+            return portable;
+        }
+    }
+    return platform::DefaultDataDirectory();
+}
+
+platform::Status SaveDataChoice(const std::wstring& portable, bool next_to_exe)
+{
+    win32ui::EnsureDirectory(portable.c_str());
+    const std::wstring path = win32ui::JoinPath(portable, kSettingsFile);
+    auto settings = LoadUiSettings(path);
+    if (!settings)
+    {
+        return std::move(settings).error();
+    }
+    settings.value().data_next_to_exe = next_to_exe;
+    return SaveUiSettings(path, settings.value());
 }
 
 } // namespace thread_sim::frame
