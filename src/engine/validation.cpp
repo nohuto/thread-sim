@@ -272,13 +272,13 @@ ValidationResult Validate(const RunConfig& run, const platform::Topology& topolo
     {
         AddIssue(result, -1, Field::kSampleInterval, L"Sample interval must be " + std::to_wstring(kMinSampleIntervalMs) + L"-" + std::to_wstring(kMaxSampleIntervalMs) + L" ms");
     }
-    if (std::none_of(run.threads.begin(), run.threads.end(), [](const ThreadConfig& thread) { return thread.active; }))
-    {
-        AddIssue(result, -1, Field::kThreadActive, L"No thread is active.");
-    }
     if (run.threads.empty())
     {
         AddIssue(result, -1, Field::kThreadCount, L"Add at least one thread.");
+    }
+    else if (std::none_of(run.threads.begin(), run.threads.end(), [](const ThreadConfig& thread) { return thread.active; }))
+    {
+        AddIssue(result, -1, Field::kThreadActive, L"No thread is active.");
     }
 
     if (std::count_if(run.threads.begin(), run.threads.end(), [](const ThreadConfig& thread) { return thread.active && thread.uses_shared_mutex; }) == 1)

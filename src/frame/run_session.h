@@ -43,7 +43,7 @@ class RunSession final : public engine::NotificationSink
     platform::Status Start(engine::RunConfig&& config, const std::vector<uint64_t>& thread_keys, const platform::Topology& topology, platform::Environment&& environment);
     bool ApplyDue(HWND hwnd);
     void EndApplyTimer(HWND hwnd);
-    bool ApplyLatest(int64_t start, bool& was_final, bool& wrong_generation);
+    bool ApplyLatest(int64_t start, bool& wrong_generation);
 
     void InvalidateResults()
     {
@@ -58,7 +58,7 @@ class RunSession final : public engine::NotificationSink
     }
 
     bool live() const;
-    bool LivePolicyEditable(size_t thread_count, const std::vector<uint32_t>& selected) const;
+    bool LivePolicyEditable(const std::vector<uint32_t>& selected) const;
     DetailsContent DetailsOf(const engine::ThreadConfig& current, uint64_t key) const;
     std::wstring TipText() const;
 

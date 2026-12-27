@@ -198,10 +198,6 @@ class ActivityDialog final : public win32ui::DialogWindow
 
 bool ShowActivityDialog(HWND owner, engine::RunConfig* config, const std::vector<uint32_t>& threads, int focused, engine::Field focus)
 {
-    if (focused < 0)
-    {
-        return false;
-    }
     const std::wstring scope = threads.size() == 1 ? config->threads[static_cast<size_t>(focused)].name : std::to_wstring(threads.size()) + L" threads";
     const bool any_shared_mutex = std::any_of(threads.begin(), threads.end(), [&](uint32_t thread) { return config->threads[thread].uses_shared_mutex; });
     ActivityDialog dialog(*config, focused, any_shared_mutex, focus, L"Activity of " + scope);

@@ -929,9 +929,11 @@ class Execution
             Fail(thread, platform::LastWin32Error(L"WaitForMultipleObjects (activity timer)"));
             return false;
         }
-        if (wait == WAIT_OBJECT_0)
+        // a default timer can fire before the boundary, the thread then rests again
+        const int64_t woke = win32ui::QpcClock::Now();
+        if (wait == WAIT_OBJECT_0 && woke >= boundary)
         {
-            thread.counters.wake.Record(static_cast<uint64_t>(std::max<int64_t>(0, win32ui::QpcClock::TicksToMicroseconds(win32ui::QpcClock::Now() - boundary))));
+            thread.counters.wake.Record(static_cast<uint64_t>(win32ui::QpcClock::TicksToMicroseconds(woke - boundary)));
         }
         return true;
     }
@@ -1002,11 +1004,7 @@ class Execution
                 if (now >= release)
                 {
                     // work window that ended during the delay is not a missed period
-                    expected = schedule.Containing(now);
-                    if (now >= schedule.WorkEnd(expected))
-                    {
-                        ++expected;
-                    }
+                    expected = schedule.Upcoming(now);
                     break;
                 }
                 const uint64_t remaining_ms = MultiplyDivide(static_cast<uint64_t>(release - now), 1000, static_cast<uint64_t>(win32ui::QpcClock::Frequency()));
@@ -1035,7 +1033,7 @@ class Execution
             int64_t now = win32ui::QpcClock::Now();
             if (resumed)
             {
-                expected = std::max(expected, schedule.Containing(now));
+                expected = std::max(expected, schedule.Upcoming(now));
             }
             uint64_t period = 0;
             if (!continuous || config.uses_shared_mutex)
@@ -1071,6 +1069,11 @@ class Execution
                 }
             }
             const int64_t window_start = win32ui::QpcClock::Now();
+            // the wait for the mutex can end in a later period, without rest that one is worked too
+            if (continuous)
+            {
+                period = schedule.Containing(window_start);
+            }
             const std::optional<int64_t> work_end = !continuous || config.uses_shared_mutex ? std::optional(schedule.WorkEnd(period)) : std::nullopt;
             int64_t next_priority = window_start;
             bool realign = false;
@@ -1084,7 +1087,7 @@ class Execution
                 now = win32ui::QpcClock::Now();
                 if (inner_resumed)
                 {
-                    expected = schedule.Containing(now);
+                    expected = schedule.Upcoming(now);
                     realign = true;
                     break;
                 }

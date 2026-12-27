@@ -78,6 +78,7 @@ class ThreadTable
     int FocusedThread() const;
     int ThreadAt(int row) const;
     void SelectThread(int thread, bool exclusive);
+    void FinishRename();
     void BeginRename(int thread);
     std::wstring ThreadIdsText() const;
     std::vector<int> ColumnWidthsDip() const;

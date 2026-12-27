@@ -86,6 +86,8 @@ class PeriodSchedule
     int64_t Boundary(uint64_t period) const noexcept;
     int64_t WorkEnd(uint64_t period) const noexcept;
     uint64_t Containing(int64_t now) const noexcept;
+    // the first period with work left
+    uint64_t Upcoming(int64_t now) const noexcept;
     PeriodDecision Next(int64_t now, uint64_t expected) const noexcept;
 
   private:

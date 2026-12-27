@@ -16,7 +16,6 @@
 #include <win32ui/list_view/sort.h>
 #include <win32ui/system/strings.h>
 #include <win32ui/theme/theme.h>
-#include <win32ui/window.h>
 #include <win32ui/window_metrics.h>
 
 #include <algorithm>
@@ -33,7 +32,7 @@ std::wstring Outcome(const engine::SettingOutcome& outcome, std::wstring_view re
 {
     if (outcome.attempted && !outcome.succeeded)
     {
-        return L"Failed: " + (outcome.error ? outcome.error->Describe() : std::wstring(L"unknown error"));
+        return L"Failed: " + outcome.error->Describe();
     }
     std::wstring text(readback);
     if (outcome.attempted && outcome.error)
@@ -236,35 +235,7 @@ void DetailsWindow::Show(const DetailsContent& content)
 
 void DetailsWindow::SetRows(win32ui::TextRows rows)
 {
-    const bool refilled = ListView_GetItemCount(list_) != static_cast<int>(rows.size());
-    bool changed = refilled;
-    if (refilled)
-    {
-        const win32ui::RedrawScope redraw(list_, RDW_INVALIDATE);
-        win32ui::SetListRows(list_, rows);
-    }
-    else
-    {
-        for (size_t row = 0; row < rows.size(); ++row)
-        {
-            for (int column = 0; column < 4; ++column)
-            {
-                if (rows[row][static_cast<size_t>(column)] == rows_[row][static_cast<size_t>(column)])
-                {
-                    continue;
-                }
-                const int item = win32ui::FindListViewItemByData(list_, static_cast<LPARAM>(row));
-                ListView_SetItemText(list_, item, column, const_cast<wchar_t*>(rows[row][static_cast<size_t>(column)].c_str()));
-                changed = true;
-            }
-        }
-    }
-    rows_ = std::move(rows);
-    // earlier sort keys decide ties, so any changed cell can move a row
-    if (changed)
-    {
-        win32ui::ResortList(list_);
-    }
+    const bool refilled = win32ui::UpdateListRows(list_, &rows_, std::move(rows));
     // keep the measured maxima on incremental updates so shorter values do not force a refit
     if (MeasureColumns(!refilled))
     {
@@ -272,25 +243,12 @@ void DetailsWindow::SetRows(win32ui::TextRows rows)
     }
     if (refilled)
     {
-        RECT window = {};
-        GetWindowRect(hwnd(), &window);
-        MONITORINFO monitor = {sizeof(monitor)};
-        GetMonitorInfoW(MonitorFromWindow(hwnd(), MONITOR_DEFAULTTONEAREST), &monitor);
-        RECT client = {};
-        GetClientRect(hwnd(), &client);
-        const int frame = (window.right - window.left) - client.right;
         int needed = 2 * Px(win32ui::metrics::kDialogContentMargin) + win32ui::SystemMetricForDpi(SM_CXVSCROLL, dpi()) + Px(4);
         for (int value : wanted_)
         {
             needed += std::max(value, Px(60));
         }
-        needed = std::min<int>(needed, monitor.rcWork.right - monitor.rcWork.left - frame);
-        if (win32ui::GrowDialogWidth(hwnd(), needed))
-        {
-            GetWindowRect(hwnd(), &window);
-            win32ui::ClampToWorkArea(&window);
-            SetWindowPos(hwnd(), nullptr, window.left, window.top, window.right - window.left, window.bottom - window.top, SWP_NOZORDER | SWP_NOACTIVATE);
-        }
+        win32ui::GrowDialogWidth(hwnd(), needed);
     }
 }
 

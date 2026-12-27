@@ -21,17 +21,6 @@ namespace thread_sim::frame
 using namespace ui;
 using namespace window_detail;
 
-std::optional<std::wstring> window_detail::FileDialog(HWND owner, bool save, const wchar_t* title, std::span<const COMDLG_FILTERSPEC> filters, std::wstring_view initial_name, std::wstring_view folder, bool overwrite_prompt)
-{
-    std::wstring path;
-    const win32ui::FileDialogSpec spec = {.filters = filters, .title = title, .initial_name = initial_name, .folder = folder, .overwrite_prompt = overwrite_prompt};
-    if (!(save ? win32ui::ChooseFileToSave : win32ui::ChooseFileToOpen)(owner, spec, &path))
-    {
-        return std::nullopt;
-    }
-    return path;
-}
-
 bool MainWindow::ConfirmDiscard()
 {
     if (config_ == saved_config_)
@@ -69,6 +58,7 @@ void MainWindow::RequestClose()
         KillTimer(hwnd_, kCloseRetryTimer);
         close_retry_ = false;
     }
+    table_.FinishRename();
     if (!close_pending_ && !ConfirmDiscard())
     {
         return;
@@ -145,12 +135,10 @@ bool MainWindow::SaveDocument(bool save_as)
         const std::wstring name = win32ui::SafeFileName(config_.name);
         const std::wstring suggested = (name.empty() ? std::wstring(L"thread-sim-run") : name) + L".jsonc";
         static constexpr COMDLG_FILTERSPEC kConfigFilter[] = {{L"ThreadSim config (*.jsonc)", L"*.jsonc"}, {L"All files", L"*.*"}};
-        const auto chosen = FileDialog(hwnd_, true, L"Save config", kConfigFilter, suggested, settings_.last_directory);
-        if (!chosen)
+        if (!win32ui::ChooseFileToSave(hwnd_, {.filters = kConfigFilter, .title = L"Save config", .initial_name = suggested, .folder = settings_.last_directory}, &path))
         {
             return false;
         }
-        path = *chosen;
     }
     if (!CheckDocumentPath(path))
     {
@@ -172,18 +160,13 @@ bool MainWindow::SaveDocument(bool save_as)
 
 void MainWindow::ExportResults()
 {
-    if (!run_.snapshot() || !engine::IsTerminal(run_.snapshot()->state))
-    {
-        return;
-    }
     const std::wstring suggested = L"thread-sim-" + run_.snapshot()->run_id + L".csv";
     static constexpr COMDLG_FILTERSPEC kResultsFilter[] = {{L"CSV results (*.csv)", L"*.csv"}, {L"All files", L"*.*"}};
-    const auto chosen = FileDialog(hwnd_, true, L"Export results", kResultsFilter, suggested, settings_.last_directory, false);
-    if (!chosen)
+    std::wstring base;
+    if (!win32ui::ChooseFileToSave(hwnd_, {.filters = kResultsFilter, .title = L"Export results", .initial_name = suggested, .folder = settings_.last_directory, .overwrite_prompt = false}, &base))
     {
         return;
     }
-    std::wstring base = *chosen;
     if (win32ui::HasFileExtension(base, L".csv"))
     {
         base.resize(base.size() - 4);

@@ -71,7 +71,7 @@ void RunSession::EndApplyTimer(HWND hwnd)
     apply_timer_armed_ = false;
 }
 
-bool RunSession::ApplyLatest(int64_t start, bool& was_final, bool& wrong_generation)
+bool RunSession::ApplyLatest(int64_t start, bool& wrong_generation)
 {
     last_apply_qpc_ = start;
     std::shared_ptr<const engine::RunSnapshot> snapshot = controller_->TakeLatest();
@@ -80,7 +80,6 @@ bool RunSession::ApplyLatest(int64_t start, bool& was_final, bool& wrong_generat
     {
         return false;
     }
-    was_final = snapshot_ && engine::IsTerminal(snapshot_->state);
     snapshot_ = std::move(snapshot);
     return true;
 }
@@ -99,10 +98,10 @@ bool RunSession::live() const
     return snapshot_ && (snapshot_->state == engine::RunState::kStarting || snapshot_->state == engine::RunState::kActive);
 }
 
-bool RunSession::LivePolicyEditable(size_t thread_count, const std::vector<uint32_t>& selected) const
+bool RunSession::LivePolicyEditable(const std::vector<uint32_t>& selected) const
 {
     // live changes use config order at start, independent of table sorting
-    if (selected.empty() || !live() || thread_count != run_config_.threads.size())
+    if (selected.empty() || !live())
     {
         return false;
     }

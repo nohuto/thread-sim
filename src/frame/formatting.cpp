@@ -46,11 +46,12 @@ std::wstring DescribeStatusError(std::wstring text, const platform::Error& error
 std::wstring DescribeActivity(const engine::ActivityConfig& activity, bool uses_shared_mutex)
 {
     std::wstring text = engine::LabelOf(engine::kActivityLevelNames, engine::ActivityLevelOf(activity));
-    if (engine::RelevanceOf(activity, uses_shared_mutex).period)
+    const engine::ActivityRelevance relevance = engine::RelevanceOf(activity, uses_shared_mutex);
+    if (relevance.period)
     {
         text += L", " + std::to_wstring(activity.work_percent) + L" % of " + std::to_wstring(activity.period_ms) + L" ms";
     }
-    if (engine::RelevanceOf(activity, uses_shared_mutex).wake_source && activity.wake_source != engine::WakeSource::kTimer)
+    if (relevance.wake_source && activity.wake_source != engine::WakeSource::kTimer)
     {
         text += activity.wake_source == engine::WakeSource::kEvent ? L", event wake" : L", window message wake";
     }

@@ -20,10 +20,10 @@ namespace thread_sim::platform
 namespace
 {
 
-std::wstring RegistryString(HKEY root, const wchar_t* path, const wchar_t* name)
+std::wstring MachineRegistryString(const wchar_t* path, const wchar_t* name)
 {
     std::wstring value;
-    win32ui::ReadRegistryString(root, path, name, &value);
+    win32ui::ReadRegistryString(HKEY_LOCAL_MACHINE, path, name, &value);
     return win32ui::TrimWhitespace(value);
 }
 
@@ -51,8 +51,8 @@ Environment QueryEnvironment()
     }
     environment.windows_version = buffer;
     environment.windows_build = version.dwBuildNumber;
-    environment.windows_display = RegistryString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"DisplayVersion");
-    environment.processor_name = RegistryString(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString");
+    environment.windows_display = MachineRegistryString(L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"DisplayVersion");
+    environment.processor_name = MachineRegistryString(L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString");
 
     SYSTEM_INFO info = {};
     GetNativeSystemInfo(&info);

@@ -116,6 +116,12 @@ uint64_t PeriodSchedule::Containing(int64_t now) const noexcept
     return period;
 }
 
+uint64_t PeriodSchedule::Upcoming(int64_t now) const noexcept
+{
+    const uint64_t period = Containing(now);
+    return now >= WorkEnd(period) ? period + 1 : period;
+}
+
 PeriodDecision PeriodSchedule::Next(int64_t now, uint64_t expected) const noexcept
 {
     const uint64_t current = Containing(now);

@@ -20,6 +20,7 @@
 #include "ui/dialog.h"
 
 #include <win32ui/dialog/dialog_window.h>
+#include <win32ui/dialog/file_dialog.h>
 #include <win32ui/dialog/message_dialog.h>
 #include <win32ui/focus.h>
 #include <win32ui/list_view/list_view.h>
@@ -183,12 +184,7 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
 void MainWindow::RestorePlacement(int show_command)
 {
     win32ui::RestoreNormalRect(hwnd_, settings_.has_window ? &settings_.window : nullptr, settings_.window_dpi, {1240, 780});
-    int show = settings_.has_window && settings_.maximized ? SW_SHOWMAXIMIZED : (show_command == SW_SHOWMINIMIZED || show_command == SW_MINIMIZE ? SW_SHOWNORMAL : show_command);
-    if (show == SW_SHOWDEFAULT || show == SW_HIDE)
-    {
-        show = SW_SHOWNORMAL;
-    }
-    win32ui::ShowMainWindow(hwnd_, show);
+    win32ui::ShowMainWindow(hwnd_, show_command, settings_.has_window && settings_.maximized);
 }
 
 bool MainWindow::InModalLoop() const
@@ -314,31 +310,7 @@ void MainWindow::CancelModal()
         PostMessageW(popup, WM_CLOSE, 0, 0);
         return;
     }
-
-    // preserve independent close requests before cancellation posts to registered dialogs
-    MSG message = {};
-    for (const auto& detail : details_)
-    {
-        const HWND window = detail->hwnd();
-        while (window && PeekMessageW(&message, window, WM_CLOSE, WM_CLOSE, PM_REMOVE | PM_QS_POSTMESSAGE))
-        {
-            if (message.message == WM_QUIT)
-            {
-                PostQuitMessage(static_cast<int>(message.wParam));
-                return;
-            }
-            deferred_.push_back(message);
-        }
-    }
     win32ui::CancelOpenDialogs();
-    for (const auto& detail : details_)
-    {
-        if (detail->hwnd() && PeekMessageW(&message, detail->hwnd(), WM_CLOSE, WM_CLOSE, PM_REMOVE | PM_QS_POSTMESSAGE) && message.message == WM_QUIT)
-        {
-            PostQuitMessage(static_cast<int>(message.wParam));
-            break;
-        }
-    }
 }
 
 LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
@@ -435,6 +407,11 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
     case WM_COMMAND:
         {
+            // only menus, buttons and shortcuts, the rename box reports its changes here too
+            if (HIWORD(wparam) > 1)
+            {
+                return 0;
+            }
             const int id = LOWORD(wparam);
             const bool from_accelerator = HIWORD(wparam) == 1 && lparam == 0;
             if (from_accelerator && (id == cmd::kThreadRemove || id == cmd::kThreadRename || id == cmd::kEditCopy || id == cmd::kEditSelectAll) && GetFocus() != table_.hwnd())
@@ -465,6 +442,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         OnSnapshotReady();
         return 0;
     case WM_QUERYENDSESSION:
+        table_.FinishRename();
         end_session_pending_ = close_pending_ || (win32ui::ModalDepth() == 0 && config_ == saved_config_);
         if (!end_session_pending_)
         {
@@ -820,14 +798,14 @@ void MainWindow::UpdateStatus()
         if (snapshot->state == engine::RunState::kActive || snapshot->state == engine::RunState::kStopping)
         {
             state += L" " + elapsed + (snapshot->requested_duration_s ? L" of " + std::to_wstring(*snapshot->requested_duration_s) : std::wstring()) + L" s";
-            const uint32_t processors = snapshot->topology ? static_cast<uint32_t>(snapshot->topology->processors.size()) : 0;
+            const auto processors = static_cast<uint32_t>(snapshot->topology->processors.size());
             if (snapshot->process && snapshot->process->cpu_percent_one_logical_processor && processors > 0)
             {
                 process_cpu = L", CPU " + win32ui::FormatFixed(*snapshot->process->cpu_percent_one_logical_processor / processors, 1) + L" %";
             }
         }
         // waker setup can fail after timing starts
-        else if (engine::IsTerminal(snapshot->state) && snapshot->origin_qpc != 0 && snapshot->elapsed_us > 0)
+        else if (engine::IsTerminal(snapshot->state) && snapshot->elapsed_us > 0)
         {
             state += L" after " + elapsed + L" s";
         }
@@ -848,8 +826,7 @@ void MainWindow::UpdateStatus()
     if (errors == 1)
     {
         const auto error = std::ranges::find(validation_.issues, engine::IssueSeverity::kError, &engine::ValidationIssue::severity);
-        const bool named = error->thread >= 0 && static_cast<size_t>(error->thread) < config_.threads.size();
-        issues = (named ? config_.threads[static_cast<size_t>(error->thread)].name + L": " : std::wstring()) + error->message;
+        issues = (error->thread >= 0 ? config_.threads[static_cast<size_t>(error->thread)].name + L": " : std::wstring()) + error->message;
     }
     else if (errors > 1)
     {
@@ -1040,6 +1017,7 @@ bool MainWindow::PreTranslate(MSG* message)
 
 void MainWindow::OnCommand(int id)
 {
+    table_.FinishRename();
     const auto selected = table_.SelectedThreads();
     if (!CommandEnabled(id, selected))
     {
@@ -1054,9 +1032,10 @@ void MainWindow::OnCommand(int id)
         if (ConfirmDiscard())
         {
             static constexpr COMDLG_FILTERSPEC kConfigFilter[] = {{L"ThreadSim config (*.jsonc, *.json)", L"*.jsonc;*.json"}, {L"All files", L"*.*"}};
-            if (const auto path = FileDialog(hwnd_, false, L"Open config", kConfigFilter, L"", settings_.last_directory))
+            std::wstring path;
+            if (win32ui::ChooseFileToOpen(hwnd_, {.filters = kConfigFilter, .title = L"Open config", .folder = settings_.last_directory}, &path))
             {
-                OpenDocument(*path);
+                OpenDocument(path);
             }
         }
         break;
@@ -1285,9 +1264,8 @@ void MainWindow::OnSnapshotReady()
 void MainWindow::OnSnapshot()
 {
     const int64_t start = win32ui::QpcClock::Now();
-    bool was_final;
     bool wrong_generation;
-    if (!run_.ApplyLatest(start, was_final, wrong_generation))
+    if (!run_.ApplyLatest(start, wrong_generation))
     {
 #if defined(THREAD_SIM_DEV)
         if (wrong_generation)
@@ -1308,7 +1286,7 @@ void MainWindow::OnSnapshot()
     }
     table_.RefreshVisible();
     UpdateDetails();
-    if (engine::IsTerminal(run_.snapshot()->state) && !was_final)
+    if (engine::IsTerminal(run_.snapshot()->state))
     {
         OnRunFinished();
     }
@@ -1355,13 +1333,14 @@ void MainWindow::OnRunFinished()
 
 void MainWindow::AddThread(const std::vector<uint32_t>& selected, bool duplicate)
 {
-    engine::ThreadConfig thread = duplicate ? config_.threads[selected.front()] : engine::MakeDefaultThread(config_.threads.size());
+    engine::ThreadConfig thread;
     if (!duplicate)
     {
         thread.name = engine::NextThreadName(config_);
     }
     else
     {
+        thread = config_.threads[selected.front()];
         const std::wstring stem = thread.name;
         bool taken = true;
         for (int number = 1; taken; ++number)
@@ -1395,10 +1374,7 @@ void MainWindow::RemoveThreads(const std::vector<uint32_t>& selected)
     }
     OnConfigChanged(true);
     const int next = std::min<int>(static_cast<int>(selected.front()), static_cast<int>(config_.threads.size()) - 1);
-    if (next >= 0)
-    {
-        table_.SelectThread(next, true);
-    }
+    table_.SelectThread(next, true);
     OnSelectionChanged();
 }
 
@@ -1478,7 +1454,7 @@ bool MainWindow::ThreadPolicyEditable(const std::vector<uint32_t>& selected) con
     {
         return ThreadSettingEditable(selected);
     }
-    return run_.LivePolicyEditable(config_.threads.size(), selected);
+    return run_.LivePolicyEditable(selected);
 }
 
 void MainWindow::SetThreadRelativePriority(const std::vector<uint32_t>& selected, engine::RelativeThreadPriority relative_priority)
@@ -1561,10 +1537,6 @@ void MainWindow::RenameThread(int thread, std::wstring name)
 void MainWindow::EditThreadAffinity(const std::vector<uint32_t>& selected, int command)
 {
     const int focused = RepresentativeThread(selected);
-    if (focused < 0)
-    {
-        return;
-    }
     const engine::ThreadAffinityConfig& current = config_.threads[static_cast<size_t>(focused)].affinity;
     PickerOptions options;
     options.mode = command == cmd::kThreadAffinity ? PickerMode::kGroupAffinity : command == cmd::kThreadCpuSets ? PickerMode::kCpuSets
@@ -1711,6 +1683,11 @@ void MainWindow::FocusFirstIssue()
     }
     table_.SelectThread(thread, true);
     OnSelectionChanged();
+    // during a run only active threads take changes
+    if (!ThreadPolicyEditable(table_.SelectedThreads()))
+    {
+        return;
+    }
     switch (field)
     {
     case engine::Field::kThreadName:
@@ -1755,7 +1732,7 @@ void MainWindow::SetProcessPriorityClass(DWORD priority_class)
     platform::Result<DWORD> applied = priority_class;
     const auto apply = [&] { return platform::SetProcessPriorityClassValue(priority_class, &applied); };
     const auto value = [&] { return applied ? platform::PriorityClassLabel(applied.value()) : L"Unknown, " + applied.error().Describe(); };
-    const platform::Status status = run_.live() ? run_.controller().ApplyProcessChange(L"priority_class", value, apply) : apply();
+    const platform::Status status = run_.controller().ApplyProcessChange(L"priority_class", value, apply);
     if (!status)
     {
         ShowError(hwnd_, L"Priority Class", L"The priority class could not be set.", status.error());
@@ -1808,7 +1785,7 @@ void MainWindow::EditProcessPlacement(int command)
             return;
         }
         const auto apply = [&] { return platform::SetProcessAffinity(mask); };
-        status = run_.live() ? run_.controller().ApplyProcessChange(L"process_affinity", [&] { return platform::DescribeGroupAffinity(current->group, mask); }, apply) : apply();
+        status = run_.controller().ApplyProcessChange(L"process_affinity", [&] { return platform::DescribeGroupAffinity(current->group, mask); }, apply);
         current->affinity = mask;
     }
     else
@@ -1821,7 +1798,7 @@ void MainWindow::EditProcessPlacement(int command)
             return;
         }
         const auto apply = [&] { return platform::SetProcessDefaultCpuSetIds(ids); };
-        status = run_.live() ? run_.controller().ApplyProcessChange(L"process_default_cpu_sets", [&] { return DescribeCpuSetIds(ids); }, apply) : apply();
+        status = run_.controller().ApplyProcessChange(L"process_default_cpu_sets", [&] { return DescribeCpuSetIds(ids); }, apply);
     }
     if (!status)
     {

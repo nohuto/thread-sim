@@ -5,6 +5,7 @@
 
 #include <win32ui/system/app_runtime.h>
 #include <win32ui/system/error_text.h>
+#include <win32ui/system/paths.h>
 #include <win32ui/system/process_launch.h>
 #include <win32ui/system/strings.h>
 
@@ -54,7 +55,7 @@ ParseResult ParseCommandLine()
         {
             if (const auto* text = value())
             {
-                options.config_path = *text;
+                options.config_path = win32ui::FullPath(text->c_str());
             }
         }
 #if defined(THREAD_SIM_DEV)

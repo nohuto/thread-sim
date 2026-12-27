@@ -355,7 +355,7 @@ std::wstring ThreadTable::CellText(int thread, TableColumn column, bool sort_key
     const engine::ThreadSnapshot* observed = snapshot_ ? &snapshot_->threads[static_cast<size_t>(thread)] : nullptr;
     const engine::ThreadSample* sample = observed && observed->sample ? &*observed->sample : nullptr;
     // during a run the settings columns of started threads show what Windows reports, the requested values are in Details
-    const engine::AppliedSettings* applied = snapshot_ && !engine::IsTerminal(snapshot_->state) && observed && observed->thread_id ? &observed->applied : nullptr;
+    const engine::AppliedSettings* applied = observed && !engine::IsTerminal(snapshot_->state) && observed->thread_id ? &observed->applied : nullptr;
     const auto sample_text = [&](int64_t value) { return sort_key ? std::to_wstring(value) : DescribeSampleValue(*sample, value); };
     switch (column)
     {
@@ -571,6 +571,15 @@ size_t ThreadTable::SelectedCount() const
 int ThreadTable::FocusedThread() const
 {
     return ThreadAt(ListView_GetNextItem(list_, -1, LVNI_FOCUSED));
+}
+
+void ThreadTable::FinishRename()
+{
+    if (const HWND edit = ListView_GetEditControl(hwnd()))
+    {
+        // enter keeps the text, losing the focus would answer WM_QUERYENDSESSION with 0
+        SendMessageW(edit, WM_KEYDOWN, VK_RETURN, 0);
+    }
 }
 
 void ThreadTable::SelectThread(int thread, bool exclusive)
