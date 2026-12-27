@@ -205,6 +205,9 @@ DWORD MainMenu::Build(HWND window)
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(view), L"&View");
 
     HMENU help = CreatePopupMenu();
+    Append(help, cmd::kHelpCheckUpdates, L"Check &for updates");
+    Append(help, cmd::kHelpAutoCheckUpdates, L"&Check for updates automatically");
+    Separator(help);
     Append(help, cmd::kHelpAbout, L"&About ThreadSim");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(help), L"&Help");
 

@@ -143,6 +143,10 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         {
             return reader.Bool(&settings.show_status_bar);
         }
+        if (key == L"auto_check_updates")
+        {
+            return reader.Bool(&settings.auto_check_updates);
+        }
         if (key == L"column_widths_dip")
         {
             return reader.Array([&] {
@@ -210,6 +214,7 @@ platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& sett
     writer.Bool(L"show_grid_lines", settings.show_grid_lines);
     writer.Bool(L"show_toolbar", settings.show_toolbar);
     writer.Bool(L"show_status_bar", settings.show_status_bar);
+    writer.Bool(L"auto_check_updates", settings.auto_check_updates);
     writer.End();
     return platform::WriteUtf8FileAtomic(path, writer.Take());
 }

@@ -27,6 +27,7 @@ struct UiSettings
     bool show_grid_lines = false;
     bool show_toolbar = true;
     bool show_status_bar = true;
+    bool auto_check_updates = false;
 };
 
 platform::Result<UiSettings> LoadUiSettings(const std::wstring& path);

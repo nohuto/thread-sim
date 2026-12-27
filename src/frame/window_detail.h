@@ -23,6 +23,7 @@ inline constexpr double kMinSnapshotApplyMs = 100.0;
 inline constexpr UINT kSnapshotMessage = WM_APP + 1;
 inline constexpr UINT kRunFailedMessage = WM_APP + 3;
 inline constexpr UINT kSelectionMessage = WM_APP + 4;
+inline constexpr UINT kUpdateMessage = WM_APP + 5;
 
 struct ToolButton
 {

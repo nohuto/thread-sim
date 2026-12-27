@@ -159,6 +159,15 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
     {
         return false;
     }
+    updates_.Attach(hwnd_, {
+                               .app = L"ThreadSim",
+                               .repository = L"nohuto/thread-sim",
+                               .version = THREAD_SIM_VERSION_TEXT,
+                               .uninstall_key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\54994e2f-467a-4dcc-95ad-567b14d3bda6_is1",
+                               .message = kUpdateMessage,
+                               .status = [this](const std::wstring& text) { SetStatusMessage(text); },
+                               .setup_arguments = [] { return std::wstring(L"/RELAUNCH=1"); },
+                           });
     if (!options.config_path.empty())
     {
         OpenDocument(options.config_path);
@@ -178,6 +187,10 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
         ShowError(hwnd_, L"Read settings", L"The settings file could not be read. Default settings will be used and changes will not be saved.", *settings_problem);
     }
     win32ui::ShowThemePresetProblem(hwnd_, PresetPath(), preset_problem);
+    if (settings_.auto_check_updates)
+    {
+        updates_.Check(true);
+    }
     return true;
 }
 
@@ -236,7 +249,7 @@ bool MainWindow::TakeDeferred(MSG* message)
         return false;
     }
     const auto next = std::ranges::find_if(deferred_, [this](const MSG& pending) {
-        return !close_retry_ || pending.message != kRunFailedMessage;
+        return !close_retry_ || (pending.message != kRunFailedMessage && pending.message != kUpdateMessage);
     });
     if (next == deferred_.end())
     {
@@ -249,12 +262,12 @@ bool MainWindow::TakeDeferred(MSG* message)
 
 bool MainWindow::FilterInput(HWND target, UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result)
 {
-    const bool run_failed = target == hwnd_ && message == kRunFailedMessage;
-    if (!InputBlocked() && !(run_failed && close_retry_))
+    const bool shows_box = target == hwnd_ && (message == kRunFailedMessage || (message == kUpdateMessage && !updates_.SetupRunning()));
+    if (!InputBlocked() && !(shows_box && close_retry_))
     {
         return false;
     }
-    if (message == win32ui::ColumnsResizedMessage() || run_failed)
+    if (message == win32ui::ColumnsResizedMessage() || shows_box)
     {
         deferred_.push_back({target, message, 0, lparam});
         return true;
@@ -471,6 +484,18 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             ShowError(hwnd_, L"Run failed", L"The run failed.", failure);
         }
         return 0;
+    case kUpdateMessage:
+        if (std::exchange(close_pending_, false))
+        {
+            UpdateCommandStates();
+            UpdateStatus();
+        }
+        updates_.Apply(lparam);
+        if (updates_.SetupPending())
+        {
+            RequestClose();
+        }
+        return 0;
     case WM_TIMER:
         switch (wparam)
         {
@@ -499,8 +524,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
                 KillTimer(hwnd_, kPollTimer);
                 if (close_pending_)
                 {
-                    SaveSettings();
-                    DestroyWindow(hwnd_);
+                    FinishClose();
                     return 0;
                 }
                 SampleOtherThreads();
@@ -537,6 +561,15 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_DESTROY:
         win32ui::SetListGridChanged(nullptr, nullptr);
         run_.SetPostTarget(nullptr);
+        updates_.Cancel();
+        win32ui::DiscardPayloads(hwnd_, kUpdateMessage);
+        for (const MSG& pending : deferred_)
+        {
+            if (pending.message == kUpdateMessage)
+            {
+                win32ui::TakePayload<win32ui::PostedPayload>(pending.lParam);
+            }
+        }
 #if defined(THREAD_SIM_DEV)
         perf_.Raw("{\"event\":\"exit\",\"snapshots_applied\":" + std::to_string(snapshots_applied_) + ",\"snapshots_stale\":" + std::to_string(snapshots_stale_) + ",\"published\":" + std::to_string(run_.controller().mailbox().published()) + ",\"notified\":" + std::to_string(run_.controller().mailbox().notified()) + ",\"max_apply_ms\":" + std::to_string(snapshot_apply_max_ms_) + "}");
 #endif
@@ -757,6 +790,8 @@ bool MainWindow::CommandChecked(int id, const std::vector<uint32_t>& selected) c
         return settings_.show_toolbar;
     case cmd::kViewStatusBar:
         return settings_.show_status_bar;
+    case cmd::kHelpAutoCheckUpdates:
+        return settings_.auto_check_updates;
     default:
         return false;
     }
@@ -1174,6 +1209,13 @@ void MainWindow::OnCommand(int id)
             SaveSettings();
             break;
         }
+    case cmd::kHelpCheckUpdates:
+        updates_.Check(false);
+        break;
+    case cmd::kHelpAutoCheckUpdates:
+        settings_.auto_check_updates = !settings_.auto_check_updates;
+        SaveSettings();
+        break;
     case cmd::kHelpAbout:
         ShowAbout();
         break;

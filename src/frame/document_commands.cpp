@@ -61,6 +61,7 @@ void MainWindow::RequestClose()
     table_.FinishRename();
     if (!close_pending_ && !ConfirmDiscard())
     {
+        updates_.DropSetup();
         return;
     }
     if (run_.controller().busy())
@@ -74,7 +75,32 @@ void MainWindow::RequestClose()
         }
         return;
     }
+    FinishClose();
+}
+
+void MainWindow::FinishClose()
+{
+    // the end of a run can get here twice, the setup ends the session before it closes the app
+    if (updates_.SetupRunning() && !end_session_pending_)
+    {
+        return;
+    }
     SaveSettings();
+    if (updates_.SetupPending())
+    {
+        close_pending_ = updates_.StartSetup();
+        if (close_pending_)
+        {
+            EnableWindow(hwnd_, FALSE);
+            return;
+        }
+        if (!updates_.SetupRunning())
+        {
+            UpdateCommandStates();
+            UpdateStatus();
+            return;
+        }
+    }
     DestroyWindow(hwnd_);
 }
 

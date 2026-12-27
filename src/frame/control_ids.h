@@ -74,6 +74,8 @@ inline constexpr int kThemeCustom = 40418;
 inline constexpr int kThemePresets = 40419;
 
 inline constexpr int kHelpAbout = 40501;
+inline constexpr int kHelpCheckUpdates = 40502;
+inline constexpr int kHelpAutoCheckUpdates = 40503;
 
 inline constexpr int kProcessPriorityFirst = 40701;
 inline constexpr int kProcessPriorityLast = 40706;

@@ -15,6 +15,7 @@
 
 #include <win32ui/gdi/fonts.h>
 #include <win32ui/status_bar/status_bar.h>
+#include <win32ui/system/update_checker.h>
 #include <win32ui/toolbar/toolbar.h>
 
 #include <windows.h>
@@ -101,6 +102,7 @@ class MainWindow final
     void OnRunFinished();
     void StartRun();
     void RequestClose();
+    void FinishClose();
     bool ConfirmDiscard();
     bool CheckDocumentPath(const std::wstring& path) const;
     bool SaveDocument(bool save_as);
@@ -166,6 +168,7 @@ class MainWindow final
 
     RunSession run_;
     engine::ProcessThreadSampler other_sampler_;
+    win32ui::UpdateChecker updates_;
     bool close_retry_ = false;
     bool close_pending_ = false;
     bool end_session_pending_ = false;

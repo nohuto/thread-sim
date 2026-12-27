@@ -170,6 +170,11 @@ begin
   Result := False;
 end;
 
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
 function GetDefaultDir(Param: String): String;
 begin
   if IsAdminInstallMode then begin
@@ -181,6 +186,7 @@ end;
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Open ThreadSim"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Flags: nowait runasoriginaluser skipifnotsilent; Check: Relaunch
 
 [UninstallDelete]
 Type: files; Name: "{app}\is-*.tmp"
