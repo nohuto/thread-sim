@@ -40,6 +40,10 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
     {
         return Fail(L"COM initialization failed.");
     }
+    if (!win32ui::RegisterDialogClass(instance, L"thread-sim.Dialog", false, IDI_APPICON))
+    {
+        return Fail(L"The dialog class could not be registered.");
+    }
 
     ApplicationEnvironment environment;
     environment.portable_dir = win32ui::PortableDataDirectory(platform::kUninstallKey);
@@ -81,7 +85,6 @@ int RunApplication(HINSTANCE instance, const AppOptions& options, int show_comma
         environment.topology.source_label = L"unavailable";
     }
 
-    win32ui::RegisterDialogClass(instance, L"thread-sim.Dialog", false, IDI_APPICON);
     MainWindow window(instance, std::move(environment));
     if (!window.Create(options, show_command))
     {
