@@ -140,6 +140,7 @@ class MainWindow final
     void SaveSettings(bool report_failure = true);
     std::wstring PresetPath() const;
     void SetTheme(win32ui::ThemeMode mode);
+    void AskFont();
     void RestorePlacement(int show_command);
     std::wstring DocumentName() const;
     void SetStatusMessage(std::wstring_view text);

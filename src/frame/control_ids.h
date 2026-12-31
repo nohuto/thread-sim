@@ -73,6 +73,7 @@ inline constexpr int kViewUpdateSpeedCustom = 40416;
 inline constexpr int kViewStatusBar = 40417;
 inline constexpr int kThemeCustom = 40418;
 inline constexpr int kThemePresets = 40419;
+inline constexpr int kViewFont = 40420;
 
 inline constexpr int kHelpAbout = 40501;
 inline constexpr int kHelpCheckUpdates = 40502;

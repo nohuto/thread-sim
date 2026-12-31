@@ -195,6 +195,7 @@ DWORD MainMenu::Build(HWND window, bool portable)
     Separator(theme);
     Append(theme, cmd::kThemePresets, L"Theme &presets...");
     AppendMenuW(view, MF_POPUP, reinterpret_cast<UINT_PTR>(theme), L"&Theme");
+    Append(view, cmd::kViewFont, L"Fo&nt...");
     static_assert(std::size(kUpdateSpeedPresets) == cmd::kViewUpdateSpeedLast - cmd::kViewUpdateSpeedFirst + 1);
     HMENU speed = CreatePopupMenu();
     for (size_t index = 0; index < std::size(kUpdateSpeedPresets); ++index)

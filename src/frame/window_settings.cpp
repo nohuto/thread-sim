@@ -5,6 +5,7 @@
 
 #include "platform/file_io.h"
 
+#include <win32ui/gdi/fonts.h>
 #include <win32ui/json/reader.h>
 #include <win32ui/json/writer.h>
 #include <win32ui/system/file_io.h>
@@ -86,6 +87,41 @@ platform::Result<UiSettings> LoadUiSettings(const std::wstring& path)
         if (key == L"theme_preset")
         {
             return reader.String(&settings.theme_preset);
+        }
+        if (key == L"font")
+        {
+            LOGFONTW& font = settings.font.emplace(win32ui::MessageFontLogFont(0));
+            font.lfCharSet = DEFAULT_CHARSET;
+            return reader.Object([&](const std::wstring& field) {
+                int value = 0;
+                if (field == L"face")
+                {
+                    std::wstring face;
+                    const bool read = reader.String(&face, LF_FACESIZE - 1);
+                    font.lfFaceName[face.copy(font.lfFaceName, LF_FACESIZE - 1)] = L'\0';
+                    return read;
+                }
+                if (field == L"size")
+                {
+                    const bool read = ReadInt(reader, &value, 1, kMaxFontSize);
+                    font.lfHeight = win32ui::FontHeight(value);
+                    return read;
+                }
+                if (field == L"weight")
+                {
+                    const bool read = ReadInt(reader, &value, 1, 1000);
+                    font.lfWeight = value;
+                    return read;
+                }
+                if (field == L"italic")
+                {
+                    bool italic = false;
+                    const bool read = reader.Bool(&italic);
+                    font.lfItalic = italic;
+                    return read;
+                }
+                return reader.Skip();
+            });
         }
         if (key == L"window")
         {
@@ -198,6 +234,15 @@ platform::Status SaveUiSettings(const std::wstring& path, const UiSettings& sett
     writer.String(L"format", kFormat);
     writer.String(L"theme", win32ui::ThemeModeName(settings.theme));
     writer.String(L"theme_preset", settings.theme_preset);
+    if (settings.font)
+    {
+        writer.BeginObject(L"font");
+        writer.String(L"face", settings.font->lfFaceName);
+        writer.Signed(L"size", win32ui::FontPointSize(*settings.font, 9));
+        writer.Signed(L"weight", settings.font->lfWeight);
+        writer.Bool(L"italic", settings.font->lfItalic != FALSE);
+        writer.End();
+    }
     if (settings.has_window)
     {
         writer.BeginObject(L"window");

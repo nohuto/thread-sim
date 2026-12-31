@@ -7,6 +7,7 @@
 
 #include <win32ui/theme/palette.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,10 +16,13 @@ namespace thread_sim::frame
 
 inline constexpr wchar_t kSettingsFile[] = L"settings.json";
 
+inline constexpr int kMaxFontSize = 72;
+
 struct UiSettings
 {
     win32ui::ThemeMode theme = win32ui::ThemeMode::kSystem;
     std::wstring theme_preset;
+    std::optional<LOGFONTW> font;
     bool has_window = false;
     RECT window = {};
     UINT window_dpi = 96;

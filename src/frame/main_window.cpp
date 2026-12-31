@@ -22,8 +22,10 @@
 
 #include <win32ui/dialog/dialog_window.h>
 #include <win32ui/dialog/file_dialog.h>
+#include <win32ui/dialog/font_picker.h>
 #include <win32ui/dialog/message_dialog.h>
 #include <win32ui/focus.h>
+#include <win32ui/gdi/fonts.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/main_window.h>
 #include <win32ui/menu/popup_menu.h>
@@ -152,6 +154,10 @@ bool MainWindow::Create(const AppOptions& options, int show_command)
     }
 #endif
     const DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+    if (settings_.font)
+    {
+        win32ui::SetCustomFont(&*settings_.font);
+    }
     // before any window, else popup menus and scroll bars stay light
     const win32ui::ThemePresetResult preset_problem = win32ui::SetThemeMode(settings_.theme, PresetPath(), &settings_.theme_preset);
     CreateWindowExW(WS_EX_CONTROLPARENT, kMainWindowClass, L"ThreadSim", style, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, GetModuleHandleW(nullptr), this);
@@ -1172,6 +1178,9 @@ void MainWindow::OnCommand(int id)
             SetTheme(win32ui::ThemeMode::kCustom);
         });
         break;
+    case cmd::kViewFont:
+        AskFont();
+        break;
     case cmd::kViewTopology:
         {
             PickerOptions options;
@@ -1971,6 +1980,23 @@ void MainWindow::SetTheme(win32ui::ThemeMode mode)
     ApplyTheme();
     SaveSettings();
     win32ui::ShowThemePresetProblem(hwnd_, PresetPath(), problem);
+}
+
+void MainWindow::AskFont()
+{
+    const LOGFONTW default_font = win32ui::MessageFontLogFont(0);
+    win32ui::FontChoice choice;
+    if (!win32ui::ChooseUiFont(hwnd_, settings_.font.value_or(default_font), default_font, &choice) || !hwnd_)
+    {
+        return;
+    }
+    choice.font.lfHeight = win32ui::FontHeight(std::clamp(win32ui::FontPointSize(choice.font), 1, kMaxFontSize));
+    settings_.font = choice.use_default ? std::nullopt : std::optional(choice.font);
+    win32ui::SetCustomFont(settings_.font ? &*settings_.font : nullptr);
+    ApplyTheme();
+    // default widths depend on the font
+    table_.SetColumnWidths(table_.ColumnWidthsDip());
+    SaveSettings();
 }
 
 void MainWindow::SaveSettings(bool report_failure)

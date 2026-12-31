@@ -10,6 +10,7 @@
 #include "frame/window_detail.h"
 #include "platform/topology.h"
 
+#include <win32ui/gdi/fonts.h>
 #include <win32ui/list_view/keyed_selection.h>
 #include <win32ui/list_view/list_view.h>
 #include <win32ui/list_view/sort.h>
@@ -159,6 +160,8 @@ std::vector<int> ThreadTable::ColumnWidthsDip() const
 
 void ThreadTable::SetColumnWidths(const std::vector<int>& widths_dip)
 {
+    win32ui::FontSet fonts;
+    fonts.Create(win32ui::WindowDpi(list_));
     std::vector<win32ui::ListColumn> columns(kColumnCount);
     for (size_t index = 0; index < kColumnCount; ++index)
     {
@@ -166,7 +169,7 @@ void ThreadTable::SetColumnWidths(const std::vector<int>& widths_dip)
         win32ui::ListColumn& column = columns[index];
         column.title = spec.title;
         column.format = spec.right ? LVCFMT_RIGHT : LVCFMT_LEFT;
-        column.default_width_dip = spec.width_dip;
+        column.default_width_dip = fonts.Grow(spec.width_dip);
         if (static_cast<TableColumn>(index) == TableColumn::kActivity)
         {
             for (const uint32_t work : {25u, 50u, 75u, 99u})
