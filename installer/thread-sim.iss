@@ -28,7 +28,6 @@ WizardSmallImageFileDynamicDark=images\small-*.png
 WizardImageFileDynamicDark=images\large-*.png
 SolidCompression=yes
 ChangesAssociations=yes
-ChangesEnvironment=yes
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.14393
@@ -47,14 +46,10 @@ PrivilegesRequiredOverrideCurrentUser=&Only me
 Name: "startmenu"; Description: "Start menu shortcut"; GroupDescription: "Shortcuts:"; Flags: checkedonce
 Name: "desktopicon"; Description: "Desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: checkedonce
 Name: "open_with"; Description: "Add to ""Open with"" for .jsonc"; GroupDescription: "Integration:"
-Name: "add_path"; Description: "Add to PATH"; GroupDescription: "Integration:"; Flags: unchecked
 
 [Files]
 Source: "..\assets\examples\*.jsonc"; DestDir: "{app}\examples"
 Source: "{#BuildDir}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-
-[InstallDelete]
-Type: files; Name: "{app}\is-*.tmp"
 
 [Icons]
 Name: "{autoprograms}\ThreadSim"; Filename: "{app}\{#AppExeName}"; Tasks: startmenu
@@ -66,75 +61,8 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\SupportedTypes";
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExeName}"" --config ""%1"""; Tasks: open_with
 
 [Code]
-function EnvironmentKey: String;
-begin
-  if IsAdminInstallMode then
-    Result := 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
-  else
-    Result := 'Environment';
-end;
-
-procedure AddToPath;
-var
-  Paths, App: String;
-begin
-  if not WizardIsTaskSelected('add_path') then
-    Exit;
-  App := ExpandConstant('{app}');
-  if not RegQueryStringValue(HKA, EnvironmentKey, 'Path', Paths) then
-    Paths := '';
-  if (Pos(';' + Uppercase(App) + ';', ';' + Uppercase(Paths) + ';') > 0) or (Pos(';' + Uppercase(App) + '\;', ';' + Uppercase(Paths) + ';') > 0) then
-    Exit;
-  if (Paths <> '') and (Copy(Paths, Length(Paths), 1) <> ';') then
-    Paths := Paths + ';';
-  if not RegWriteExpandStringValue(HKA, EnvironmentKey, 'Path', Paths + App) then
-    SuppressibleMsgBox('ThreadSim couldn''t be added to PATH.', mbError, MB_OK, IDOK);
-end;
-
-procedure RemoveFromPath;
-var
-  Paths, App: String;
-begin
-  if not RegQueryStringValue(HKA, EnvironmentKey, 'Path', Paths) then
-    Exit;
-  App := ExpandConstant('{app}');
-  Paths := ';' + Paths + ';';
-  if StringChangeEx(Paths, ';' + App + ';', ';', True) + StringChangeEx(Paths, ';' + App + '\;', ';', True) > 0 then
-    RegWriteExpandStringValue(HKA, EnvironmentKey, 'Path', Copy(Paths, 2, Length(Paths) - 2));
-end;
-
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppId}_is1';
-
-procedure RemoveEmptyUninstallLogs;
-var
-  Folder: String;
-  Find: TFindRec;
-begin
-  Folder := AddBackslash(ExpandConstant('{app}'));
-  if not FindFirst(Folder + 'unins???.dat', Find) then
-    Exit;
-  try
-    repeat
-      if (Find.SizeHigh = 0) and (Find.SizeLow = 0) then begin
-        Log('removing empty uninstall log ' + Find.Name);
-        DeleteFile(Folder + Find.Name);
-        DeleteFile(Folder + ChangeFileExt(Find.Name, '.exe'));
-        DeleteFile(Folder + ChangeFileExt(Find.Name, '.msg'));
-      end;
-    until not FindNext(Find);
-  finally
-    FindClose(Find);
-  end;
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssInstall then
-    RemoveEmptyUninstallLogs;
-  if CurStep = ssPostInstall then
-    AddToPath;
-end;
 
 function DataFolder: String;
 begin
@@ -143,8 +71,6 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if CurUninstallStep = usUninstall then
-    RemoveFromPath;
   if CurUninstallStep <> usPostUninstall then
     Exit;
   if not RemoveDir(DataFolder) and DirExists(DataFolder) and not UninstallSilent then
@@ -189,6 +115,5 @@ Filename: "{app}\{#AppExeName}"; Description: "Open ThreadSim"; Flags: nowait po
 Filename: "{app}\{#AppExeName}"; Flags: nowait runasoriginaluser skipifnotsilent; Check: Relaunch
 
 [UninstallDelete]
-Type: files; Name: "{app}\is-*.tmp"
 Type: dirifempty; Name: "{app}"
 Type: dirifempty; Name: "{autopf}\Noverse"
