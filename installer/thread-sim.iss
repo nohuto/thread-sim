@@ -64,6 +64,9 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\shell\open\comma
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppId}_is1';
 
+var
+  Interrupted: Boolean;
+
 function DataFolder: String;
 begin
   Result := ExpandConstant('{localappdata}\Noverse\ThreadSim');
@@ -99,6 +102,19 @@ end;
 function Relaunch: Boolean;
 begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  Interrupted := CurStep = ssInstall;
+end;
+
+procedure DeinitializeSetup;
+var
+  ResultCode: Integer;
+begin
+  if Interrupted and Relaunch and (FindWindowByClassName('thread-sim.MainWindow') = 0) then
+    ExecAsOriginalUser(ExpandConstant('{app}\{#AppExeName}'), '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 
 function GetDefaultDir(Param: String): String;
