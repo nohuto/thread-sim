@@ -2,6 +2,16 @@
 
 Tool for experimenting with thread scheduling, inspired by [CPUStress](https://github.com/zodiacon/CPUStress).
 
+## Installation
+
+The binaries can be downloaded via the [releases](https://github.com/nohuto/thread-sim/releases), winget, or by building them on your own.
+
+```powershell
+winget install nohuto.ThreadSim
+```
+
+Installed copies have their data in `%LOCALAPPDATA%\Noverse\Threadsim`, portable ones in `data` next to `thread-sim.exe`, which you can toggle via `Options > Store data next to ThreadSim`.
+
 ## Verify Binaries
 
 All releases have a detached GPG sig, import the [public key](https://pgp.noverse.dev) and verify the file next to its sig:
