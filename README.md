@@ -10,7 +10,7 @@ The binaries can be downloaded via the [releases](https://github.com/nohuto/thre
 winget install nohuto.ThreadSim
 ```
 
-Installed copies have their data in `%LOCALAPPDATA%\Noverse\Threadsim`, portable ones in `data` next to `thread-sim.exe`, which you can toggle via `Options > Store data next to ThreadSim`.
+Installed copies have their data in `%LOCALAPPDATA%\Noverse\ThreadSim`, portable ones in `data` next to `thread-sim.exe`, which you can toggle via `File > Store data next to ThreadSim`.
 
 ## Verify Binaries
 
