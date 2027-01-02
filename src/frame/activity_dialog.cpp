@@ -11,6 +11,7 @@
 #include <win32ui/accessible_name.h>
 #include <win32ui/dialog/combo_box.h>
 #include <win32ui/dialog/dialog_window.h>
+#include <win32ui/dialog/tooltip.h>
 #include <win32ui/theme/theme.h>
 #include <win32ui/window.h>
 
@@ -77,6 +78,9 @@ class ActivityDialog final : public win32ui::DialogWindow
         win32ui::SetAccessibleName(timer_, L"Waitable timer kind");
         win32ui::SetAccessibleName(delay_, L"Start delay milliseconds");
         win32ui::SetAccessibleName(wake_, L"Wake source");
+        win32ui::AddTooltip(hwnd(), work_, DescribeRange(engine::kMinWorkPercent, engine::kMaxWorkPercent, L"%").c_str());
+        win32ui::AddTooltip(hwnd(), period_, DescribeRange(engine::kMinPeriodMs, engine::kMaxPeriodMs, L"ms").c_str());
+        win32ui::AddTooltip(hwnd(), delay_, DescribeRange(0, engine::kMaxStartDelayMs, L"ms").c_str());
         win32ui::SetComboItems(wake_, {engine::kWakeSourceNames[0].label, engine::kWakeSourceNames[1].label, engine::kWakeSourceNames[2].label});
         win32ui::SetComboItems(timer_, {engine::kWaitableTimerKindNames[0].label, engine::kWaitableTimerKindNames[1].label});
         RECT combo = {};

@@ -9,6 +9,7 @@
 
 #include <win32ui/accessible_name.h>
 #include <win32ui/dialog/dialog_window.h>
+#include <win32ui/dialog/tooltip.h>
 #include <win32ui/window.h>
 
 #include <string>
@@ -33,6 +34,8 @@ class RunValueDialog final : public win32ui::DialogWindow
     {
         edit_ = GetDlgItem(hwnd(), IDC_RUN_VALUE_EDIT);
         win32ui::SetAccessibleName(edit_, duration_ ? L"Run duration seconds" : L"Sample interval milliseconds");
+        const auto range = duration_ ? DescribeRange(engine::kMinRunDurationS, engine::kMaxRunDurationS, L"s") : DescribeRange(engine::kMinSampleIntervalMs, engine::kMaxSampleIntervalMs, L"ms");
+        win32ui::AddTooltip(hwnd(), edit_, range.c_str());
         win32ui::SetTextIfChanged(edit_, std::to_wstring(value_).c_str());
         SendMessageW(edit_, EM_SETSEL, 0, -1);
     }

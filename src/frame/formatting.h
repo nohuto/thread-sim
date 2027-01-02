@@ -30,6 +30,7 @@ std::wstring DescribeStatusError(std::wstring text, const platform::Error& error
 std::wstring DescribeActivity(const engine::ActivityConfig& activity, bool uses_shared_mutex);
 std::wstring DescribeDuration(uint32_t seconds);
 std::wstring DescribeInterval(uint32_t milliseconds);
+std::wstring DescribeRange(uint32_t minimum, uint32_t maximum, std::wstring_view unit);
 std::wstring DescribeCpuSetIds(const std::vector<uint32_t>& ids);
 std::wstring DescribeSampleValue(const engine::ThreadSample& sample, int64_t value);
 std::wstring DescribeAffinityReadback(const platform::GroupAffinity& affinity);

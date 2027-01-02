@@ -84,6 +84,11 @@ std::wstring DescribeInterval(uint32_t milliseconds)
     return std::to_wstring(milliseconds) + L" ms";
 }
 
+std::wstring DescribeRange(uint32_t minimum, uint32_t maximum, std::wstring_view unit)
+{
+    return std::to_wstring(minimum).append(L" to ").append(std::to_wstring(maximum)).append(L" ").append(unit);
+}
+
 std::wstring DescribeCpuSetIds(const std::vector<uint32_t>& ids)
 {
     std::wstring text;
